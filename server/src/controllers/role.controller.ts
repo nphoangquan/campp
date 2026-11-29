@@ -4,6 +4,7 @@ import { Role } from '../models/Role';
 import { AuditLog } from '../models/AuditLog';
 import { ADMIN_PERMISSIONS, MODERATOR_PERMISSIONS, MEMBER_PERMISSIONS } from '../utils/permissions';
 import type { MemberRole } from '../models/Server';
+import { notifyPermissionsChanged } from '../utils/memberPermissions';
 
 export async function getRoles(req: Request, res: Response): Promise<void> {
   const { serverId } = req.params;
@@ -116,6 +117,7 @@ export async function updateRole(req: Request, res: Response): Promise<void> {
       }
     }
     await role.save();
+    notifyPermissionsChanged(role.serverId);
 
     res.json({ role });
   } catch (error) {
@@ -139,6 +141,7 @@ export async function deleteRole(req: Request, res: Response): Promise<void> {
     }
 
     await Role.findByIdAndDelete(roleId);
+    notifyPermissionsChanged(role.serverId);
 
     await AuditLog.create({
       serverId: role.serverId, action: 'ROLE_DELETE', moderatorId: userId,
@@ -185,6 +188,7 @@ export async function assignRole(req: Request, res: Response): Promise<void> {
 
     member.role = role;
     await server.save();
+    notifyPermissionsChanged(server._id);
 
     await AuditLog.create({
       serverId: String(server._id), action: 'ROLE_ASSIGN', moderatorId: userId, targetId: memberIdStr,
@@ -227,6 +231,7 @@ export async function addCustomRoleToMember(req: Request, res: Response): Promis
     }
     member.customRoleIds.push(roleIdObj as any);
     await server.save();
+    notifyPermissionsChanged(server._id);
 
     res.json({ message: 'Custom role added to member', member });
   } catch (error) {
@@ -263,6 +268,7 @@ export async function removeCustomRoleFromMember(req: Request, res: Response): P
       res.json({ message: 'Member did not have this role', member }); return;
     }
     await server.save();
+    notifyPermissionsChanged(server._id);
 
     res.json({ message: 'Custom role removed from member', member });
   } catch (error) {

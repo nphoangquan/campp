@@ -2,6 +2,9 @@ import { Request, Response } from 'express';
 import { Server } from '../models/Server';
 import { Category } from '../models/Category';
 import { Channel } from '../models/Channel';
+import type { IChannel } from '../models/Channel';
+import type { IServer } from '../models/Server';
+import { canViewChannel, getMemberAccess } from '../utils/memberPermissions';
 import { User } from '../models/User';
 import { Ban } from '../models/Ban';
 import { initDefaultRoles } from './role.controller';
@@ -91,7 +94,9 @@ export async function getServer(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    res.json({ server });
+    const access = await getMemberAccess(server as unknown as IServer, userId);
+    const channels = (server.channels as unknown as IChannel[]).filter((ch) => canViewChannel(access, ch));
+    res.json({ server: { ...server, channels } });
   } catch (error) {
     console.error('Get server error:', error);
     res.status(500).json({ error: 'Failed to get server' });

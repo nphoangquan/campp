@@ -11,7 +11,9 @@ function loadMasterVolume(): number {
       const n = parseFloat(v);
       if (n >= 0 && n <= 1) return n;
     }
-  } catch {}
+  } catch {
+    /* storage blocked or unreadable: fall back to the default */
+  }
   return 1;
 }
 
@@ -28,7 +30,9 @@ function loadUserVolumes(): Record<string, number> {
         return out;
       }
     }
-  } catch {}
+  } catch {
+    /* storage blocked or unreadable: fall back to the default */
+  }
   return {};
 }
 
@@ -39,7 +43,9 @@ function loadInputVolume(): number {
       const n = parseFloat(v);
       if (n >= 0 && n <= 1) return n;
     }
-  } catch {}
+  } catch {
+    /* storage blocked or unreadable: fall back to the default */
+  }
   return 1;
 }
 
@@ -152,18 +158,18 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   }),
   setMasterVolume: (masterVolume) => {
     const v = Math.max(0, Math.min(1, masterVolume));
-    try { localStorage.setItem(VOICE_MASTER_KEY, String(v)); } catch {}
+    try { localStorage.setItem(VOICE_MASTER_KEY, String(v)); } catch { /* storage blocked or full: the setting just won't persist */ }
     set({ masterVolume: v });
   },
   setUserVolume: (userId, volume) => set((s) => {
     const v = Math.max(0, Math.min(1, volume));
     const next = { ...s.userVolumes, [userId]: v };
-    try { localStorage.setItem(VOICE_USER_VOLUMES_KEY, JSON.stringify(next)); } catch {}
+    try { localStorage.setItem(VOICE_USER_VOLUMES_KEY, JSON.stringify(next)); } catch { /* storage blocked or full: the setting just won't persist */ }
     return { userVolumes: next };
   }),
   setInputVolume: (volume) => {
     const v = Math.max(0, Math.min(1, volume));
-    try { localStorage.setItem(VOICE_INPUT_VOLUME_KEY, String(v)); } catch {}
+    try { localStorage.setItem(VOICE_INPUT_VOLUME_KEY, String(v)); } catch { /* storage blocked or full: the setting just won't persist */ }
     set({ inputVolume: v });
   },
 }));

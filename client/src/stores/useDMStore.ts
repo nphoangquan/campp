@@ -22,6 +22,7 @@ interface DMState {
   clearMessages: () => void;
   updateConversationLastMessage: (conversationId: string, message: DirectMessage) => void;
   updateParticipantStatus: (userId: string, status: string) => void;
+  updateReactions: (messageId: string, reactions: { emoji: string; users: string[] }[]) => void;
 }
 
 export const useDMStore = create<DMState>((set) => ({
@@ -47,6 +48,9 @@ export const useDMStore = create<DMState>((set) => ({
   setLoading: (loading) => set({ loading }),
   setHasMore: (hasMore) => set({ hasMore }),
   clearMessages: () => set({ messages: [], hasMore: false }),
+  updateReactions: (messageId, reactions) => set((s) => ({
+    messages: s.messages.map((m) => (m._id === messageId ? { ...m, reactions } : m)),
+  })),
   updateConversationLastMessage: (conversationId, message) => set((s) => ({
     conversations: s.conversations.map((c) =>
       c._id === conversationId

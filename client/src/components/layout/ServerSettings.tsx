@@ -7,7 +7,7 @@ import {
 import ServerEmojiPage from '../settings/ServerEmojiPage';
 import { SettingsShell, NavSection, NavItem, Page, Card, Field, Switch, SettingRow, Swatch, SaveBar, Tile, labelCls } from '../settings/kit';
 import { avatarStyle, nameStyle } from '../../utils/identity';
-import { usePermissions, invalidateRoles } from '../../hooks/usePermissions';
+import { usePermissions, invalidateRoles, outranks } from '../../hooks/usePermissions';
 import { useServerStore } from '../../stores/useServerStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { roleApi, moderationApi } from '../../services/api/moderation.api';
@@ -41,7 +41,7 @@ const PERMISSION_DESCRIPTIONS: Record<number, string> = {
   [Permissions.BAN_MEMBERS]: 'Permanently ban members from the server.',
   [Permissions.MANAGE_MESSAGES]: 'Delete or pin messages from other members.',
   [Permissions.SEND_MESSAGES]: 'Send messages in text channels.',
-  [Permissions.READ_MESSAGES]: 'View messages in text channels.',
+  [Permissions.READ_MESSAGES]: 'See channels and read their messages. Channels can override this.',
   [Permissions.ATTACH_FILES]: 'Upload files and media in messages.',
   [Permissions.ADD_REACTIONS]: 'Add emoji reactions to messages.',
   [Permissions.MUTE_MEMBERS]: 'Temporarily mute members in the server.',
@@ -87,8 +87,7 @@ export default function ServerSettings({ onClose }: Props) {
     overview: perms.canManageServer,
     invites: perms.canManageServer,
     roles: perms.canManageRoles,
-    // Server emoji packs come later; the page (settings/ServerEmojiPage.tsx) stays hidden until then.
-    emoji: false,
+    emoji: perms.canManageServer,
     members: perms.canModerate || perms.canManageRoles,
     bans: perms.canBan,
     'audit-log': perms.canModerate || perms.canManageRoles,
@@ -1319,7 +1318,7 @@ function MembersPage({
           {rows.map(({ sm, user: u }) => {
             const isOwnerRow = sm.userId === ownerId;
             const isMe = sm.userId === meId;
-            const canTouch = !isOwnerRow && !isMe;
+            const canTouch = !isOwnerRow && !isMe && outranks(currentServer, meId, sm.userId);
             return (
               <li key={sm.userId} className="flex items-center gap-3 px-2 min-h-[56px] py-2 rounded-lg hover:bg-surface-2 transition-colors">
                 <Tile src={u!.avatar} letter={u!.displayName.charAt(0).toUpperCase()} style={avatarStyle(u!._id)} size={36} round />

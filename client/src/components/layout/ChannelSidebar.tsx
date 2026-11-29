@@ -3,10 +3,12 @@ import { createPortal } from 'react-dom';
 import {
   Hash, Volume2, Plus, ChevronDown, ChevronRight,
   Settings, X, Trash2, Edit2, UserPlus, DoorOpen, Bell, MoreHorizontal,
+  Lock,
 } from '../ui/icons';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useServerStore } from '../../stores/useServerStore';
 import { usePermissions } from '../../hooks/usePermissions';
+import ChannelPermissionsDialog, { isPrivateChannel, useEveryoneRoleId } from './ChannelPermissionsDialog';
 import { useUIStore } from '../../stores/useUIStore';
 import { useVoiceStore } from '../../stores/useVoiceStore';
 import { serverApi } from '../../services/api/server.api';
@@ -105,6 +107,11 @@ export default function ChannelSidebar({ onLogout, onClose, onChannelSelect, onR
   // What this person may do here, from their roles (owner and Administrator can do everything).
   const perms = usePermissions();
   const canManageChannels = perms.canManageChannels;
+  // Channel permissions need Manage Roles (Discord's "Manage Permissions"); the "⋯" menu opens for either.
+  const canEditChannelPerms = perms.canManageRoles;
+  const canChannelMenu = canManageChannels || canEditChannelPerms;
+  const everyoneRoleId = useEveryoneRoleId(currentServer?._id);
+  const [permTarget, setPermTarget] = useState<Channel | null>(null);
   const canOpenSettings = perms.canManageServer || perms.canManageRoles || perms.canModerate;
   const serverMenuListRef = useRef<HTMLDivElement>(null);
   const serverMenuButtonRef = useRef<HTMLButtonElement>(null);
@@ -206,7 +213,7 @@ const handleSelectChannel = (channel: Channel) => {
   };
 
   const handleContextMenu = (e: React.MouseEvent, type: 'channel' | 'category', target: Channel | Category) => {
-    if (!canManageChannels) return;
+    if (type === 'channel' ? !canChannelMenu : !canManageChannels) return;
     e.preventDefault();
     e.stopPropagation();
     setContextMenu({ x: e.clientX, y: e.clientY, type, target });
@@ -307,6 +314,8 @@ const handleSelectChannel = (channel: Channel) => {
     const isVoice = channel.type === 'voice';
     const voiceParticipants = isVoice ? getVoiceParticipants(channel._id) : [];
     const isInThisVoice = voiceChannelId === channel._id;
+    const isPrivate = isPrivateChannel(channel, everyoneRoleId);
+    const ChIcon = isVoice ? Volume2 : Hash;
 
     return (
       <div key={channel._id}>
@@ -331,16 +340,19 @@ const handleSelectChannel = (channel: Channel) => {
             aria-current={!isVoice && currentChannel?._id === channel._id ? 'page' : undefined}
             aria-label={
               isVoice
-                ? `${channel.name}, voice channel${isInThisVoice ? ', connected' : ''}${voiceParticipants.length ? `, ${voiceParticipants.length} in voice` : ''}`
-                : `${channel.name}${(unreadCounts[channel._id] ?? 0) > 0 ? `, ${unreadCounts[channel._id]} unread` : ''}`
+                ? `${channel.name}, ${isPrivate ? 'private ' : ''}voice channel${isInThisVoice ? ', connected' : ''}${voiceParticipants.length ? `, ${voiceParticipants.length} in voice` : ''}`
+                : `${channel.name}${isPrivate ? ', private' : ''}${(unreadCounts[channel._id] ?? 0) > 0 ? `, ${unreadCounts[channel._id]} unread` : ''}`
             }
             className="flex-1 min-w-0 flex items-center gap-2 pl-2 pr-1 h-8 rounded-lg text-[14px] text-left cursor-pointer"
           >
-            {isVoice ? (
-              <Volume2 aria-hidden="true" className={`w-4 h-4 shrink-0 ${isInThisVoice ? 'text-online' : 'opacity-70'}`} />
-            ) : (
-              <Hash aria-hidden="true" className="w-4 h-4 shrink-0 opacity-70" />
-            )}
+            <span aria-hidden="true" className="relative w-4 h-4 shrink-0">
+              <ChIcon className={`w-4 h-4 ${isVoice && isInThisVoice ? 'text-online' : 'opacity-70'}`} />
+              {isPrivate && (
+                <span title="Private channel" className="absolute -right-[5px] -top-[5px] w-[13px] h-[13px] rounded-full bg-surface flex items-center justify-center">
+                  <Lock weight="fill" className="w-[10px] h-[10px]" />
+                </span>
+              )}
+            </span>
             <span className="truncate flex-1">{channel.name}</span>
             {!isVoice && (unreadCounts[channel._id] ?? 0) > 0 ? (
               <span aria-hidden="true" className="shrink-0 min-w-[20px] h-[18px] rounded-full bg-unread text-[#121314] text-[11px] font-semibold tabular-nums flex items-center justify-center px-1.5">
@@ -349,8 +361,8 @@ const handleSelectChannel = (channel: Channel) => {
             ) : null}
           </button>
 
-          {/* Channel actions for people who can manage channels: visible on hover or keyboard focus */}
-          {canManageChannels && (
+          {/* Channel actions (manage channels or permissions): visible on hover or keyboard focus */}
+          {canChannelMenu && (
             <button
               type="button"
               onClick={(e) => {
@@ -803,6 +815,7 @@ const handleSelectChannel = (channel: Channel) => {
         >
           {contextMenu.type === 'channel' && (
             <>
+              {canManageChannels && (
               <button
                 onClick={() => {
                   const ch = contextMenu.target as Channel;
@@ -817,6 +830,22 @@ const handleSelectChannel = (channel: Channel) => {
                 <Edit2 className="w-4 h-4" />
                 Edit channel
               </button>
+              )}
+              {canEditChannelPerms && (
+              <button
+                onClick={() => {
+                  setPermTarget(contextMenu.target as Channel);
+                  setContextMenu(null);
+                }}
+                role="menuitem"
+              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+              >
+                <Lock className="w-4 h-4" />
+                Permissions
+              </button>
+              )}
+              {canManageChannels && (
+              <>
               <div className="mx-2.5 my-1 h-px bg-line" />
               <button
                 onClick={() => {
@@ -830,6 +859,8 @@ const handleSelectChannel = (channel: Channel) => {
                 <Trash2 className="w-4 h-4" />
                 Delete channel
               </button>
+              </>
+              )}
             </>
           )}
           {contextMenu.type === 'category' && (
@@ -918,6 +949,8 @@ const handleSelectChannel = (channel: Channel) => {
       )}
 
       {/* Edit Channel/Category Modal */}
+      {permTarget && <ChannelPermissionsDialog channel={permTarget} onClose={() => setPermTarget(null)} />}
+
       {editTarget && createPortal(
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4" onClick={() => setEditTarget(null)}>
           <div className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none" onClick={(e) => e.stopPropagation()}>

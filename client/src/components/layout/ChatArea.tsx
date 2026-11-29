@@ -1,6 +1,6 @@
 import { useRef, useEffect, useState, useCallback, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Hash, X, Reply, Smile, Pin, Paperclip, Search, FileText, Menu, Users, Eye, EyeOff, Trash2, Pencil, ArrowUp, ArrowDown, MoreVertical, MoreHorizontal, SmilePlus, Copy } from '../ui/icons';
+import { Lock, Hash, X, Reply, Smile, Pin, Paperclip, Search, FileText, Menu, Users, Eye, EyeOff, Trash2, Pencil, ArrowUp, ArrowDown, MoreVertical, MoreHorizontal, SmilePlus, Copy } from '../ui/icons';
 import { usePermissions } from '../../hooks/usePermissions';
 import { Permissions } from '../../types';
 import InboxButton from '../ui/InboxButton';
@@ -544,6 +544,11 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
+    if (!canAttachHere) {
+      e.target.value = '';
+      toast.error("You can't attach files in this channel.");
+      return;
+    }
     e.target.value = '';
     setIsUploading(true);
     try {
@@ -577,7 +582,12 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
   const isDifferentDay = (curr: string, prev: string) =>
     new Date(curr).toDateString() !== new Date(prev).toDateString();
 
-  const canManageMessages = perms.can(Permissions.MANAGE_MESSAGES);
+  // What this person may do in the open channel (role bits with the channel's overrides applied).
+  const chCan = perms.inChannel(currentChannel);
+  const canManageMessages = chCan(Permissions.MANAGE_MESSAGES);
+  const canSendHere = chCan(Permissions.SEND_MESSAGES);
+  const canAttachHere = chCan(Permissions.ATTACH_FILES);
+  const canReactHere = chCan(Permissions.ADD_REACTIONS);
   // Tint a row when it mentions me by the server's record or by the text itself (the same
   // @handle the chip shows), so two identical messages never disagree.
   const mentionsMe = (m: Message) => {
@@ -834,6 +844,7 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
                   );
                 })}
                 {/* Quick add reaction button */}
+                {canReactHere && (
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
@@ -851,6 +862,7 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
                 >
                   <SmilePlus className="w-4 h-4" />
                 </button>
+                )}
               </div>
             )}
           </div>
@@ -865,7 +877,7 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
               moreMenu?.id === msg._id ? 'flex' : 'hidden group-hover/msg:flex group-focus-within/msg:flex'
             }`}
           >
-            {quickReactions.slice(0, 3).map((emoji) => (
+            {canReactHere && quickReactions.slice(0, 3).map((emoji) => (
               <button
                 key={emoji}
                 onClick={(e) => {
@@ -879,7 +891,8 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
                 <AnyEmoji value={emoji} className="w-5 h-5 object-contain transition-transform duration-100 group-hover/q:scale-110 motion-reduce:transform-none" />
               </button>
             ))}
-            <span aria-hidden="true" className="w-px h-5 mx-0.5 bg-line-strong" />
+            {canReactHere && <span aria-hidden="true" className="w-px h-5 mx-0.5 bg-line-strong" />}
+            {canReactHere && (
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -897,6 +910,8 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
             >
               <SmilePlus className="w-[18px] h-[18px]" />
             </button>
+            )}
+            {canSendHere && (
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -908,6 +923,7 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
             >
               <Reply className="w-[18px] h-[18px]" />
             </button>
+            )}
             {msg.authorId._id === user?._id && (
               <button
                 onClick={(e) => {
@@ -949,6 +965,8 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
             canEdit={msg.authorId._id === user?._id}
             canDelete={msg.authorId._id === user?._id || canManageMessages}
             onClose={() => setMoreMenu(null)}
+            canReact={canReactHere}
+            canReply={canSendHere}
             onReact={(emoji) => handleReaction(msg._id, emoji)}
             onOpenPicker={() => {
               setEmojiPickerMsgId(msg._id);
@@ -1121,7 +1139,7 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
                 </span>
                 <h2 className="text-[28px] leading-tight font-bold tracking-[-0.02em] text-fg">Welcome to #{currentChannel.name}</h2>
                 <p className="text-fg-3 text-[15px] mt-1">
-                  This is the start of #{currentChannel.name}. {currentChannel.topic ? currentChannel.topic : 'Say hi and get the conversation going.'}
+                  This is the start of #{currentChannel.name}. {currentChannel.topic ? currentChannel.topic : canSendHere ? 'Say hi and get the conversation going.' : ''}
                 </p>
               </div>
             )}
@@ -1248,6 +1266,12 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
 
           {/* Message input; a reply strip joins its top edge so the two read as one control */}
           <div className="px-4 pb-4 flex-shrink-0">
+            {!canSendHere ? (
+              <div role="status" className="flex items-center gap-2.5 h-[52px] px-4 rounded-xl bg-surface-2 text-sm text-fg-3">
+                <Lock aria-hidden="true" className="w-4 h-4 shrink-0" />
+                <span className="truncate">You don't have permission to send messages in #{currentChannel.name}.</span>
+              </div>
+            ) : (
             <div className="bg-surface shadow-[var(--shadow-soft)] ring-1 ring-line focus-within:ring-line-strong transition-shadow duration-150 rounded-xl">
             {replyingTo && (
               <div className="flex items-center gap-2 pl-3 pr-1.5 h-9 bg-surface-2 rounded-t-xl text-[13px]">
@@ -1269,6 +1293,7 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
               </div>
             )}
             <div className="flex items-center gap-1 pl-2 pr-2 min-h-[52px]">
+              {canAttachHere && (
               <button
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isUploading}
@@ -1282,6 +1307,7 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
                   <Paperclip className="w-5 h-5" />
                 )}
               </button>
+              )}
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1355,6 +1381,7 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
               )}
             </div>
             </div>
+            )}
           </div>
         </div>
 
@@ -1566,9 +1593,11 @@ function Highlight({ text, term }: { text: string; term: string }) {
 
 /** The per-message "More" menu: quick reactions, then actions, destructive last. */
 function MessageMenu({
-  anchor, pinned, canPin, canEdit, canDelete, onClose, onReact, onOpenPicker, onReply, onCopy, onPin, onEdit, onDelete,
+  anchor, pinned, canPin, canEdit, canDelete, canReact, canReply, onClose, onReact, onOpenPicker, onReply, onCopy, onPin, onEdit, onDelete,
 }: {
   anchor: DOMRect;
+  canReact: boolean;
+  canReply: boolean;
   pinned: boolean;
   canPin: boolean;
   canEdit: boolean;
@@ -1632,6 +1661,8 @@ function MessageMenu({
       className="pop fixed z-[100] w-56 rounded-xl p-1 animate-[pop-in_140ms_ease-out] motion-reduce:animate-none"
       style={{ left: pos?.left ?? -9999, top: pos?.top ?? 0 }}
     >
+      {canReact && (
+      <>
       <div className="grid grid-cols-4 gap-1 p-1">
         {quick.map((emoji) => (
           <button
@@ -1650,9 +1681,13 @@ function MessageMenu({
         <SmilePlus className="w-4 h-4" /> Add reaction
       </button>
       <div className="mx-2.5 my-1 h-px bg-line" />
-      <button role="menuitem" onClick={act(onReply)} className={row}>
-        <Reply className="w-4 h-4" /> Reply
-      </button>
+      </>
+      )}
+      {canReply && (
+        <button role="menuitem" onClick={act(onReply)} className={row}>
+          <Reply className="w-4 h-4" /> Reply
+        </button>
+      )}
       {canEdit && (
         <button role="menuitem" onClick={act(onEdit)} className={row}>
           <Pencil className="w-4 h-4" /> Edit message

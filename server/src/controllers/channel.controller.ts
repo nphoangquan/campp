@@ -2,13 +2,17 @@ import { Request, Response } from 'express';
 import { Server } from '../models/Server';
 import { Category } from '../models/Category';
 import { Channel } from '../models/Channel';
+import type { IChannel } from '../models/Channel';
+import { canViewChannel, getMemberAccess, notifyPermissionsChanged } from '../utils/memberPermissions';
+import { Role } from '../models/Role';
+import { ALL_PERMISSIONS, Permissions } from '../utils/permissions';
 import {
     createChannelSchema,
     updateChannelSchema,
 } from '../validators/server.validator';
 
 export async function createChannel(req: Request, res: Response): Promise<void> {
-    const { serverId } = req.params;
+    const { serverId } = req.params as Record<string, string>;
     const userId = req.user!.userId;
 
     const result = createChannelSchema.safeParse(req.body);
@@ -63,7 +67,7 @@ export async function createChannel(req: Request, res: Response): Promise<void> 
 }
 
 export async function updateChannel(req: Request, res: Response): Promise<void> {
-    const { channelId } = req.params;
+    const { channelId } = req.params as Record<string, string>;
     const userId = req.user!.userId;
 
     const result = updateChannelSchema.safeParse(req.body);
@@ -98,7 +102,7 @@ export async function updateChannel(req: Request, res: Response): Promise<void> 
 }
 
 export async function deleteChannel(req: Request, res: Response): Promise<void> {
-    const { channelId } = req.params;
+    const { channelId } = req.params as Record<string, string>;
     const userId = req.user!.userId;
 
     try {
@@ -132,7 +136,7 @@ export async function deleteChannel(req: Request, res: Response): Promise<void> 
 }
 
 export async function getServerChannels(req: Request, res: Response): Promise<void> {
-    const { serverId } = req.params;
+    const { serverId } = req.params as Record<string, string>;
     const userId = req.user!.userId;
 
     try {
@@ -150,38 +154,66 @@ export async function getServerChannels(req: Request, res: Response): Promise<vo
         const categories = await Category.find({ serverId }).sort('position').populate('channels').lean();
         const uncategorized = await Channel.find({ serverId, categoryId: null }).sort('position').lean();
 
-        res.json({ categories, uncategorized });
+        // Channels you can't view are left out; a category whose channels are all hidden goes too.
+        const access = await getMemberAccess(server, userId);
+        const visible = (ch: unknown) => canViewChannel(access, ch as IChannel);
+        const shownCategories = categories
+            .map((c) => ({ ...c, channels: (c.channels as unknown[]).filter(visible), _hadChannels: (c.channels as unknown[]).length > 0 }))
+            .filter((c) => !c._hadChannels || c.channels.length > 0)
+            .map(({ _hadChannels, ...c }) => c);
+
+        res.json({ categories: shownCategories, uncategorized: uncategorized.filter(visible) });
     } catch (error) {
         console.error('Get channels error:', error);
         res.status(500).json({ error: 'Failed to get channels' });
     }
 }
 
+/**
+ * Replace a channel's role overrides. Body: { permissionOverrides: [{ roleId, allow, deny }] }.
+ * Needs Manage Roles (Discord's "Manage Permissions"). Roles must belong to this server; a bit set
+ * in both allow and deny counts as deny. Afterwards clients refresh their channel list, and
+ * anyone who lost View channel stops receiving the channel's live messages.
+ */
 export async function updateChannelPermissions(req: Request, res: Response): Promise<void> {
-    const { channelId } = req.params;
+    const { channelId } = req.params as Record<string, string>;
     const userId = req.user!.userId;
-    const { permissionOverrides } = req.body;
+    const { permissionOverrides } = req.body ?? {};
 
-    if (!Array.isArray(permissionOverrides)) {
-        res.status(400).json({ error: 'permissionOverrides must be an array' });
+    if (!Array.isArray(permissionOverrides) || permissionOverrides.length > 100) {
+        res.status(400).json({ error: 'permissionOverrides must be a list of up to 100 entries' });
         return;
     }
 
     try {
         const channel = await Channel.findById(channelId);
-        if (!channel) {
-            res.status(404).json({ error: 'Channel not found' });
-            return;
-        }
-
+        if (!channel) { res.status(404).json({ error: 'Channel not found' }); return; }
         const server = await Server.findById(channel.serverId);
-        if (!server || server.ownerId.toString() !== userId) {
-            res.status(403).json({ error: 'Only the server owner can update channel permissions' });
+        if (!server) { res.status(404).json({ error: 'Server not found' }); return; }
+
+        const access = await getMemberAccess(server, userId);
+        if (!access.can(Permissions.MANAGE_ROLES)) {
+            res.status(403).json({ error: 'You need Manage Roles to change channel permissions' });
             return;
         }
 
-        channel.permissionOverrides = permissionOverrides;
+        const serverRoleIds = new Set((await Role.find({ serverId: server._id }).select('_id').lean()).map((r) => String(r._id)));
+        const seen = new Set<string>();
+        const clean: { roleId: string; allow: number; deny: number }[] = [];
+        for (const o of permissionOverrides) {
+            const roleId = String(o?.roleId ?? '');
+            if (!serverRoleIds.has(roleId)) { res.status(400).json({ error: 'Every override must use a role from this server' }); return; }
+            if (seen.has(roleId)) continue;
+            seen.add(roleId);
+            const deny = (Number(o.deny) || 0) & ALL_PERMISSIONS;
+            const allow = (Number(o.allow) || 0) & ALL_PERMISSIONS & ~deny;
+            if (allow || deny) clean.push({ roleId, allow, deny });
+        }
+
+        channel.permissionOverrides = clean as unknown as IChannel['permissionOverrides'];
         await channel.save();
+
+        notifyPermissionsChanged(server._id, channelId);
 
         res.json({ channel });
     } catch (error) {
@@ -191,7 +223,7 @@ export async function updateChannelPermissions(req: Request, res: Response): Pro
 }
 
 export async function reorderChannels(req: Request, res: Response): Promise<void> {
-    const { serverId } = req.params;
+    const { serverId } = req.params as Record<string, string>;
     const userId = req.user!.userId;
     const { order } = req.body;
 

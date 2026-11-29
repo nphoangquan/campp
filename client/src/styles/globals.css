@@ -192,12 +192,26 @@
     background: transparent;
   }
 
+  /* Hidden until used: the thumb shows while its container scrolls (data-scrolling, set by
+     utils/scrollbars.ts) and when the pointer is on it or dragging it. */
   ::-webkit-scrollbar-thumb {
-    @apply bg-line-strong rounded-none;
+    background: transparent;
+    border-radius: 9999px;
   }
 
-  ::-webkit-scrollbar-thumb:hover {
+  [data-scrolling]::-webkit-scrollbar-thumb {
+    @apply bg-line-strong;
+  }
+
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
     @apply bg-fg-4;
+  }
+
+  /* Firefox has no ::-webkit-scrollbar; same behaviour with scrollbar-color. */
+  @supports not selector(::-webkit-scrollbar) {
+    * { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+    [data-scrolling] { scrollbar-color: var(--line-strong) transparent; }
   }
 
   ::selection { background: var(--fg); color: var(--bg); }

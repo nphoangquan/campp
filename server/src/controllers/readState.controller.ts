@@ -3,6 +3,8 @@ import { Request, Response } from 'express';
 import { Message } from '../models/Message';
 import { Channel } from '../models/Channel';
 import { Server } from '../models/Server';
+import type { IChannel } from '../models/Channel';
+import { canViewChannel, getMemberAccess } from '../utils/memberPermissions';
 import { ReadState } from '../models/ReadState';
 import { Notification } from '../models/Notification';
 import { getMemberChannelPermissions, hasChannelPermission } from '../utils/channelPermission';
@@ -52,7 +54,9 @@ export async function getUnreadCounts(req: Request, res: Response): Promise<void
         const isMember = server.members.some((m) => m.userId.toString() === userId);
         if (!isMember) { res.status(403).json({ error: 'You are not a member of this server' }); return; }
 
-        const channelIds = server.channels.map((c) => c.toString());
+        const access = await getMemberAccess(server, userId);
+        const channelDocs = await Channel.find({ _id: { $in: server.channels } }).select('permissionOverrides').lean();
+        const channelIds = channelDocs.filter((c) => canViewChannel(access, c as unknown as IChannel)).map((c) => String(c._id));
         const channelObjectIds = channelIds.map((id) => new mongoose.Types.ObjectId(id));
         const userIdObj = new mongoose.Types.ObjectId(userId);
 

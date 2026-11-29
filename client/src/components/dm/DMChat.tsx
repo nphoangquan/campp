@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Paperclip, X, FileText, Menu, Check, CheckCheck, Smile, ArrowUp, UserRound } from '../ui/icons';
+import { Paperclip, X, FileText, Menu, Check, CheckCheck, Smile, ArrowUp, UserRound, SmilePlus } from '../ui/icons';
 import EmojiPicker from '../emoji/EmojiPicker';
 import EmojiAutocomplete from '../emoji/EmojiAutocomplete';
+import ReactionChips from '../emoji/ReactionChips';
+import { AnyEmoji, emojiLabel, useQuickReactions } from '../emoji/Emoji';
 import { findCustomEmoji } from '../emoji/Emoji';
 import { encodeShortcodes } from '../emoji/emojiCore';
 import { usePendingCaret } from '../../hooks/usePendingCaret';
@@ -73,6 +75,28 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
   const [uploading, setUploading] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [emojiAt, setEmojiAt] = useState<DOMRect | null>(null);
+  const [reactPicker, setReactPicker] = useState<{ id: string; rect: DOMRect } | null>(null);
+  const quickReactions = useQuickReactions(3, null);
+  const updateReactions = useDMStore((st) => st.updateReactions);
+
+  /** Toggle your reaction: shown straight away, then the server's broadcast settles it. */
+  const toggleReaction = (messageId: string, emoji: string) => {
+    const me = user?._id;
+    const msg = useDMStore.getState().messages.find((m) => m._id === messageId);
+    if (!me || !msg) return;
+    const next = (msg.reactions ?? []).map((r) => ({ ...r, users: [...r.users] }));
+    const hit = next.find((r) => r.emoji === emoji);
+    if (hit) {
+      hit.users = hit.users.includes(me) ? hit.users.filter((u) => u !== me) : [...hit.users, me];
+    } else next.push({ emoji, users: [me] });
+    updateReactions(messageId, next.filter((r) => r.users.length > 0));
+    getSocket()?.emit('toggleDMReaction', { messageId, emoji }, (res: { success: boolean; error?: string }) => {
+      if (!res?.success) {
+        updateReactions(messageId, msg.reactions ?? []);
+        toast.error(res?.error || "Couldn't add that reaction.");
+      }
+    });
+  };
   const [profile, setProfile] = useState<{ user: User; position: ProfileAnchor } | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -300,6 +324,32 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
                   <div
                     className={`group/msg relative rounded-lg px-3 transition-colors duration-100 hover:bg-surface/70 ${showHeader ? 'mt-3 pt-1 pb-0.5' : 'py-0.5'}`}
                   >
+                    <div
+                      role="toolbar"
+                      aria-label="Message actions"
+                      className={`pop absolute -top-5 right-3 items-center rounded-lg z-10 p-0.5 gap-0.5 ${reactPicker?.id === msg._id ? 'flex' : 'hidden group-hover/msg:flex group-focus-within/msg:flex'}`}
+                    >
+                      {quickReactions.map((emoji) => (
+                        <button
+                          key={emoji}
+                          onClick={() => toggleReaction(msg._id, emoji)}
+                          title={`React with ${emojiLabel(emoji)}`}
+                          aria-label={`React with ${emojiLabel(emoji)}`}
+                          className="group/q w-8 h-8 flex items-center justify-center rounded-lg hover:bg-surface-2 transition-colors cursor-pointer"
+                        >
+                          <AnyEmoji value={emoji} className="w-5 h-5 object-contain transition-transform duration-100 group-hover/q:scale-110 motion-reduce:transform-none" />
+                        </button>
+                      ))}
+                      <span aria-hidden="true" className="w-px h-5 mx-0.5 bg-line-strong" />
+                      <button
+                        onClick={(e) => setReactPicker({ id: msg._id, rect: (e.currentTarget as HTMLElement).getBoundingClientRect() })}
+                        title="Add reaction"
+                        aria-label="Add reaction"
+                        className="w-8 h-8 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer"
+                      >
+                        <SmilePlus className="w-[18px] h-[18px]" />
+                      </button>
+                    </div>
                     <div className="flex gap-3">
                       {showHeader ? (
                         <button
@@ -342,6 +392,12 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
                           </>
                         )}
                         {msg.attachments?.length > 0 && <AttachmentList attachments={msg.attachments} onClickImage={setLightboxUrl} />}
+                        <ReactionChips
+                          reactions={msg.reactions ?? []}
+                          meId={user?._id}
+                          onToggle={(emoji) => toggleReaction(msg._id, emoji)}
+                          onAdd={(rect) => setReactPicker({ id: msg._id, rect })}
+                        />
                         {msg._id === lastMineId && (
                           <p className="mt-0.5 flex items-center gap-1 text-[11px] text-fg-4" aria-live="polite">
                             {isRead ? <CheckCheck className="w-3.5 h-3.5 text-fg-3" /> : <Check className="w-3.5 h-3.5" />}
@@ -438,6 +494,15 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
           </button>
         </div>
       </div>
+
+      {reactPicker && (
+        <EmojiPicker
+          anchor={reactPicker.rect}
+          label="Add a reaction"
+          onSelect={(value) => toggleReaction(reactPicker.id, value)}
+          onClose={() => setReactPicker(null)}
+        />
+      )}
 
       {emojiAt && (
         <EmojiPicker

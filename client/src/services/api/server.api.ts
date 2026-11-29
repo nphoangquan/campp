@@ -1,5 +1,5 @@
 import apiClient from './client';
-import type { ServerData, Category, Channel, User } from '../../types';
+import type { ServerData, Category, Channel, User, PermissionOverride } from '../../types';
 
 export interface ServerTemplate {
   id: string;
@@ -96,6 +96,12 @@ export const serverApi = {
 
   createChannel: async (serverId: string, data: { name: string; type?: string; categoryId?: string }): Promise<{ channel: Channel }> => {
     const res = await apiClient.post(`/servers/${serverId}/channels`, data);
+    return res.data;
+  },
+
+  /** Replace a channel's role overrides (needs Manage Roles). */
+  updateChannelPermissions: async (channelId: string, permissionOverrides: PermissionOverride[]): Promise<{ channel: Channel }> => {
+    const res = await apiClient.patch(`/servers/channels/${channelId}/permissions`, { permissionOverrides });
     return res.data;
   },
 

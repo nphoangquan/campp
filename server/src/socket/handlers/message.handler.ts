@@ -44,6 +44,9 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
             if (!hasChannelPermission(perms, Permissions.SEND_MESSAGES)) {
                 callback?.({ success: false, error: 'No permission to send in this channel' }); return;
             }
+            if (data.attachments?.length && !hasChannelPermission(perms, Permissions.ATTACH_FILES)) {
+                callback?.({ success: false, error: "You can't attach files in this channel" }); return;
+            }
 
             const hasContent = data.content && data.content.trim().length > 0;
             const hasAttachments = data.attachments && data.attachments.length > 0;

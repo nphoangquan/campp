@@ -72,8 +72,16 @@ export interface Channel {
   categoryId: string | null;
   topic: string;
   position: number;
+  /** Per-role overrides; a deny of View Channel on the Member role makes the channel private. */
+  permissionOverrides?: PermissionOverride[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PermissionOverride {
+  roleId: string;
+  allow: number;
+  deny: number;
 }
 
 export type MessageType = 'default' | 'reply' | 'system';
@@ -170,7 +178,7 @@ export const PERMISSION_LABELS: Record<number, string> = {
   [Permissions.BAN_MEMBERS]: 'Ban Members',
   [Permissions.MANAGE_MESSAGES]: 'Manage Messages',
   [Permissions.SEND_MESSAGES]: 'Send Messages',
-  [Permissions.READ_MESSAGES]: 'Read Messages',
+  [Permissions.READ_MESSAGES]: 'View Channel',
   [Permissions.ATTACH_FILES]: 'Attach Files',
   [Permissions.ADD_REACTIONS]: 'Add Reactions',
   [Permissions.MUTE_MEMBERS]: 'Mute Members',
@@ -200,6 +208,7 @@ export interface DirectMessage {
   content: string;
   attachments: Attachment[];
   readBy?: string[];
+  reactions?: { emoji: string; users: string[] }[];
   editedAt: string | null;
   deleted: boolean;
   createdAt: string;

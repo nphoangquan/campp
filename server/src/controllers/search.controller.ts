@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import { Message } from '../models/Message';
 import { Server } from '../models/Server';
+import { Channel, type IChannel } from '../models/Channel';
+import { canViewChannel, getMemberAccess } from '../utils/memberPermissions';
 
 export async function searchMessages(req: Request, res: Response): Promise<void> {
     const { serverId } = req.params;
@@ -19,11 +21,16 @@ export async function searchMessages(req: Request, res: Response): Promise<void>
         const isMember = server.members.some((m) => m.userId.toString() === userId);
         if (!isMember) { res.status(403).json({ error: 'You are not a member of this server' }); return; }
 
+        const access = await getMemberAccess(server, userId);
+        const channels = await Channel.find({ serverId }).select('permissionOverrides').lean();
+        const readable = channels.filter((c) => canViewChannel(access, c as unknown as IChannel)).map((c) => String(c._id));
+        if (channelId && !readable.includes(channelId)) { res.json({ messages: [], query: query.trim() }); return; }
+
         const filter: Record<string, unknown> = {
             serverId, deleted: false,
             content: { $regex: query.trim(), $options: 'i' },
+            channelId: channelId ? channelId : { $in: readable },
         };
-        if (channelId) filter.channelId = channelId;
 
         const messages = await Message.find(filter)
             .sort({ createdAt: -1 })

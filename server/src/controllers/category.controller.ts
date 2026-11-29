@@ -8,7 +8,7 @@ import {
 } from '../validators/server.validator';
 
 export async function createCategory(req: Request, res: Response): Promise<void> {
-  const { serverId } = req.params;
+  const { serverId } = req.params as Record<string, string>;
   const userId = req.user!.userId;
 
   const result = createCategorySchema.safeParse(req.body);
@@ -46,7 +46,7 @@ export async function createCategory(req: Request, res: Response): Promise<void>
 }
 
 export async function updateCategory(req: Request, res: Response): Promise<void> {
-  const { categoryId } = req.params;
+  const { categoryId } = req.params as Record<string, string>;
   const userId = req.user!.userId;
 
   const result = updateCategorySchema.safeParse(req.body);
@@ -79,7 +79,7 @@ export async function updateCategory(req: Request, res: Response): Promise<void>
 }
 
 export async function deleteCategory(req: Request, res: Response): Promise<void> {
-  const { categoryId } = req.params;
+  const { categoryId } = req.params as Record<string, string>;
   const userId = req.user!.userId;
 
   try {
@@ -111,7 +111,7 @@ export async function deleteCategory(req: Request, res: Response): Promise<void>
 }
 
 export async function reorderCategories(req: Request, res: Response): Promise<void> {
-  const { serverId } = req.params;
+  const { serverId } = req.params as Record<string, string>;
   const userId = req.user!.userId;
   const { order } = req.body;
 

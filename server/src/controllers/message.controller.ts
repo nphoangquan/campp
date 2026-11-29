@@ -74,6 +74,9 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
     if (!hasChannelPermission(perms, Permissions.SEND_MESSAGES)) {
       res.status(403).json({ error: 'You do not have permission to send messages in this channel' }); return;
     }
+    if ((result.data as { attachments?: unknown[] }).attachments?.length && !hasChannelPermission(perms, Permissions.ATTACH_FILES)) {
+      res.status(403).json({ error: "You can't attach files in this channel" }); return;
+    }
 
     // Same mention handling as the socket path, so REST-sent messages reach the inbox too.
     const content = result.data.content;

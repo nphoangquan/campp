@@ -45,7 +45,7 @@ export function parseMentions(content: string): {
     }
   }
 
-  const hasEveryone = /\@everyone\b/i.test(content);
-  const hasHere = /\@here\b/i.test(content);
+  const hasEveryone = /@everyone\b/i.test(content);
+  const hasHere = /@here\b/i.test(content);
   return { usernames, roleNames, hasEveryone, hasHere };
 }

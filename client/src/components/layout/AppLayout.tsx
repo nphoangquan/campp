@@ -6,6 +6,7 @@ import { INBOX_REFRESH_EVENT } from '../ui/InboxButton';
 import ShortcutSheet from '../ui/ShortcutSheet';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useServerStore } from '../../stores/useServerStore';
+import { invalidateRoles } from '../../hooks/usePermissions';
 import { useEmojiStore } from '../../stores/useEmojiStore';
 import { useMessageStore } from '../../stores/useMessageStore';
 import { useDMStore } from '../../stores/useDMStore';
@@ -207,6 +208,11 @@ export default function AppLayout() {
       useAuthStore.getState().setUserStatus(status as import('../../types').UserStatus);
     });
 
+    socket.on('dmReactionUpdated', (data: { messageId: string; conversationId: string; reactions: { emoji: string; users: string[] }[] }) => {
+      const dmStore = useDMStore.getState();
+      if (data.conversationId === dmStore.currentConversation?._id) dmStore.updateReactions(data.messageId, data.reactions);
+    });
+
     socket.on('dmReceived', (message: DirectMessage) => {
       const dmStore = useDMStore.getState();
       const sender = message.authorId;
@@ -238,6 +244,28 @@ export default function AppLayout() {
 
     socket.on('reactionUpdated', (data: { messageId: string; reactions: { emoji: string; users: string[] }[] }) => {
       useMessageStore.getState().updateReactions(data.messageId, data.reactions);
+    });
+
+    // Roles or channel overrides changed: reload roles, membership and the channel list;
+    // if the open channel is now hidden, step out of it.
+    socket.on('permissionsChanged', ({ serverId }: { serverId: string }) => {
+      invalidateRoles(serverId);
+      const store = useServerStore.getState();
+      if (store.currentServer?._id !== serverId) return;
+      serverApi.getServer(serverId).then(({ server }) => useServerStore.getState().updateServer(server)).catch(() => {});
+      serverApi.getChannels(serverId).then(({ categories: cats, uncategorized }) => {
+        const st = useServerStore.getState();
+        st.setChannelData(cats, uncategorized);
+        const all = [...uncategorized, ...cats.flatMap((c) => c.channels || [])];
+        const cur = st.currentChannel;
+        if (!cur) return;
+        const fresh = all.find((c) => c._id === cur._id);
+        if (fresh) st.setCurrentChannel(fresh);
+        else {
+          st.setCurrentChannel(null);
+          toast(`You no longer have access to #${cur.name}`);
+        }
+      }).catch(() => { /* next load picks it up */ });
     });
 
     socket.on('serverEmojisUpdated', ({ serverId }: { serverId: string }) => {

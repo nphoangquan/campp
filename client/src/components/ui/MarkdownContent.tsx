@@ -97,7 +97,7 @@ function parseMarkdown(text: string, jumbo: boolean): React.ReactNode[] {
     },
     // Mentions @username (dots allowed: @minhanh.ng), @everyone, @here, @role (role names may have spaces)
     {
-      regex: /@([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+|[a-zA-Z0-9_][a-zA-Z0-9_\s]*?)(?=\s|$|@|[,.\?!)\]>])/,
+      regex: /@([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+|[a-zA-Z0-9_][a-zA-Z0-9_\s]*?)(?=\s|$|@|[,.?!)\]>])/,
       render: ([, name]) => (
         <span key={key++} className="bg-[var(--mention-tint)] text-mention font-semibold px-1 rounded-lg mention">
           @{(name || '').trim()}

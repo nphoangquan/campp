@@ -1,11 +1,10 @@
 import { Request, Response } from 'express';
 import { Server } from '../models/Server';
-import { Role } from '../models/Role';
 import { Emoji } from '../models/Emoji';
 import { cloudinary } from '../config/cloudinary';
 import { env } from '../config/env';
 import { getIO } from '../socket';
-import { getRolePermissions, hasPermission, Permissions } from '../utils/permissions';
+import { getMemberAccess, Permissions } from '../utils/memberPermissions';
 
 export const MAX_EMOJIS_PER_SERVER = 50;
 const MAX_IMAGE_BYTES = 256 * 1024;
@@ -29,17 +28,11 @@ async function isMember(serverId: string, userId: string) {
   return { server, member };
 }
 
-/** Owner, or any member whose base role or custom roles grant Manage Server. */
+/** Owner, or anyone whose roles grant Manage Server (same rule as the client). */
 async function canManageEmoji(serverId: string, userId: string): Promise<boolean> {
-  const { server, member } = await isMember(serverId, userId);
-  if (!server || !member) return false;
-  if (server.ownerId.toString() === userId) return true;
-  let perms = getRolePermissions(member.role);
-  if (member.customRoleIds?.length) {
-    const roles = await Role.find({ _id: { $in: member.customRoleIds }, serverId }).select('permissions');
-    for (const r of roles) perms |= r.permissions;
-  }
-  return hasPermission(perms, Permissions.MANAGE_SERVER);
+  const server = await Server.findById(serverId).select('ownerId members.userId members.role members.customRoleIds');
+  if (!server) return false;
+  return (await getMemberAccess(server, userId)).can(Permissions.MANAGE_SERVER);
 }
 
 function broadcast(serverId: string) {

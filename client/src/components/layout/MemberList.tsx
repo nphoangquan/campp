@@ -6,6 +6,8 @@ import UserProfilePopup, { profileAnchor, type ProfileAnchor } from '../ui/UserP
 import { useServerStore } from '../../stores/useServerStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { roleApi, moderationApi } from '../../services/api/moderation.api';
+import { usePermissions, outranks } from '../../hooks/usePermissions';
+import { Permissions } from '../../types';
 import { serverApi } from '../../services/api/server.api';
 import { toast } from 'sonner';
 import type { Role, User } from '../../types';
@@ -49,14 +51,12 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
 
   const isOwner = currentServer?.ownerId === user?._id;
 
-  // Check if user has moderator-level access
-  const getUserRole = () => {
-    if (!currentServer || !user) return 'member';
-    const sm = currentServer.members.find((m) => m.userId === user._id);
-    return sm?.role || 'member';
-  };
-  const userRole = getUserRole();
-  const canManageMembers = isOwner || userRole === 'admin' || userRole === 'moderator';
+  // Each menu item follows its own permission bit, and only reaches people ranked below you.
+  const perms = usePermissions();
+  const canKick = perms.can(Permissions.KICK_MEMBERS);
+  const canBan = perms.can(Permissions.BAN_MEMBERS);
+  const canMute = perms.can(Permissions.MUTE_MEMBERS);
+  const canManageMembers = perms.canManageRoles || canKick || canBan || canMute;
 
   useEffect(() => {
     if (!currentServer || !searchQuery.trim()) {
@@ -319,7 +319,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
           )}
         </div>
 
-        {canManageMembers && !isSelf && !isServerOwner && (
+        {canManageMembers && !isSelf && !isServerOwner && outranks(currentServer, user?._id, member._id) && (
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -378,6 +378,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
         </div>
 
         {/* Manage roles submenu — opens below so it stays on screen (member list is on the right) */}
+        {perms.canManageRoles && (
         <div className="relative">
           <button
             type="button"
@@ -444,6 +445,10 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
           )}
         </div>
 
+        )}
+
+        {canMute && (
+        <>
         <button
           onClick={() => { setShowReasonModal({ action: 'mute', memberId: member._id, memberName: member.displayName }); }}
           className="w-full text-left px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors rounded-lg mx-0"
@@ -456,19 +461,25 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
         >
           Unmute
         </button>
-        <div className="h-px bg-line my-1 mx-2.5" />
+        </>
+        )}
+        {(canKick || canBan) && (perms.canManageRoles || canMute) && <div className="h-px bg-line my-1 mx-2.5" />}
+        {canKick && (
         <button
           onClick={() => { setShowReasonModal({ action: 'kick', memberId: member._id, memberName: member.displayName }); }}
           className="w-full text-left px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors rounded-lg"
         >
           Kick
         </button>
+        )}
+        {canBan && (
         <button
           onClick={() => { setShowReasonModal({ action: 'ban', memberId: member._id, memberName: member.displayName }); }}
           className="w-full text-left px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors rounded-lg"
         >
           Ban
         </button>
+        )}
       </div>,
       document.body
     );

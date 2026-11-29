@@ -1,6 +1,9 @@
 import { Server, Socket } from 'socket.io';
 import { Channel } from '../../models/Channel';
 import { Server as ServerModel } from '../../models/Server';
+import { Server as VoiceServerModel } from '../../models/Server';
+import { channelPermsFor, getMemberAccess } from '../../utils/memberPermissions';
+import { hasPermission, Permissions } from '../../utils/permissions';
 
 export interface VoiceUser {
     socketId: string;
@@ -51,6 +54,11 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
             const channel = await Channel.findById(channelId);
             if (!channel || channel.type !== 'voice') {
                 callback?.({ success: false, error: 'Voice channel not found' }); return;
+            }
+            const vServer = await VoiceServerModel.findById(channel.serverId);
+            const vPerms = vServer ? channelPermsFor(await getMemberAccess(vServer, userId), channel) : 0;
+            if (!hasPermission(vPerms, Permissions.CONNECT_VOICE)) {
+                callback?.({ success: false, error: "You don't have permission to join this voice channel" }); return;
             }
 
             // Leave current voice channel if in one

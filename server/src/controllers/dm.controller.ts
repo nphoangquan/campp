@@ -42,7 +42,7 @@ export async function getConversations(req: Request, res: Response): Promise<voi
 
 export async function getOrCreateConversation(req: Request, res: Response): Promise<void> {
   const userId = req.user!.userId;
-  const { targetId } = req.params;
+  const { targetId } = req.params as Record<string, string>;
 
   try {
     const targetUser = await User.findById(targetId);
@@ -87,7 +87,7 @@ export async function getOrCreateConversation(req: Request, res: Response): Prom
 
 export async function getDirectMessages(req: Request, res: Response): Promise<void> {
   const userId = req.user!.userId;
-  const { conversationId } = req.params;
+  const { conversationId } = req.params as Record<string, string>;
   const before = req.query.before as string;
 
   const beforeId = before && mongoose.Types.ObjectId.isValid(before) && String(new mongoose.Types.ObjectId(before)) === before
@@ -133,7 +133,7 @@ export async function getDirectMessages(req: Request, res: Response): Promise<vo
 
 export async function sendDirectMessage(req: Request, res: Response): Promise<void> {
   const userId = req.user!.userId;
-  const { conversationId } = req.params;
+  const { conversationId } = req.params as Record<string, string>;
   const { content, attachments } = req.body;
 
   try {
