@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import { z } from 'zod';
+import { checkProductionEnv, SECRET_HINT } from './envChecks';
 
 dotenv.config();
 
@@ -30,6 +31,16 @@ const parsed = envSchema.safeParse(process.env);
 if (!parsed.success) {
   console.error('Invalid environment variables:');
   console.error(parsed.error.flatten().fieldErrors);
+  process.exit(1);
+}
+
+// Production refuses to start with weak or example JWT secrets (tokens could be forged).
+const { problems, warnings } = checkProductionEnv(parsed.data);
+for (const w of warnings) console.warn(`Warning: ${w}`);
+if (problems.length) {
+  console.error('Unsafe production settings:');
+  for (const p of problems) console.error(`  - ${p}`);
+  console.error(SECRET_HINT);
   process.exit(1);
 }
 

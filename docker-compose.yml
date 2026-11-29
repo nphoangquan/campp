@@ -82,7 +82,8 @@ services:
         # Đọc VITE_* từ .env.docker để truyền vào Vite lúc build
         # Vite bake env vào bundle JS — phải build lại khi đổi URL
         VITE_API_URL: ${VITE_API_URL:-/api}
-        VITE_SOCKET_URL: ${VITE_SOCKET_URL:-http://localhost:5000}
+        # Để trống: socket kết nối cùng địa chỉ với trang, đi qua /socket.io/ của nginx
+        VITE_SOCKET_URL: ${VITE_SOCKET_URL:-}
     image: nphoangquan/camp-client:latest
     container_name: camp-client
     restart: unless-stopped

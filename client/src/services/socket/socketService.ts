@@ -1,8 +1,11 @@
-import { io, Socket } from 'socket.io-client';
+import { io, Socket, type ManagerOptions, type SocketOptions } from 'socket.io-client';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { refreshSession } from '../api/session';
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000';
+// Production (Docker): empty, so the socket uses the page's own address and goes through Nginx's
+// /socket.io/ proxy. Development: the API runs separately on :5000.
+const SOCKET_URL: string | undefined =
+  import.meta.env.VITE_SOCKET_URL || (import.meta.env.DEV ? 'http://localhost:5000' : undefined);
 
 /** Fired on window after the socket comes back, so open views can catch up on what they missed. */
 export const SOCKET_RECONNECTED_EVENT = 'camp:socket-reconnected';
@@ -37,14 +40,15 @@ export function stayInRoom(event: 'joinChannel' | 'joinDM', id: string): () => v
 export function connectSocket(): Socket {
   if (socket) return socket;
 
-  socket = io(SOCKET_URL, {
+  const options: Partial<ManagerOptions & SocketOptions> = {
     // Read the token at every (re)connect, so a refreshed token is used, never the one from login.
     auth: (cb) => cb({ token: useAuthStore.getState().accessToken }),
     transports: ['websocket'],
     reconnection: true,
     reconnectionDelay: 1000,
     reconnectionDelayMax: 10000,
-  });
+  };
+  socket = SOCKET_URL ? io(SOCKET_URL, options) : io(options);
 
   socket.on('connect', () => {
     for (const { event, id } of keptRooms.values()) socket?.emit(event, id);

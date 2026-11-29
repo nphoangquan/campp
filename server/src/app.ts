@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import compression from 'compression';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
@@ -26,6 +27,8 @@ app.get('/api/health', (_req, res) => {
   res.status(report.ok ? 200 : 503).json(report);
 });
 
+// Gzip responses: message and member lists are large JSON that compresses well
+app.use(compression());
 app.use(helmet());
 app.use(
   cors({

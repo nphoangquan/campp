@@ -20,7 +20,9 @@ COPY . .
 # ARG: nhận giá trị từ docker-compose build args hoặc --build-arg
 # ENV: gán vào môi trường để Vite đọc được qua import.meta.env
 ARG VITE_API_URL=/api
-ARG VITE_SOCKET_URL=http://localhost:5000
+# Để trống = socket kết nối cùng địa chỉ với trang (qua /socket.io/ của nginx). Chỉ đặt khi
+# API chạy ở domain khác hẳn với client.
+ARG VITE_SOCKET_URL=
 ENV VITE_API_URL=$VITE_API_URL
 ENV VITE_SOCKET_URL=$VITE_SOCKET_URL
 

@@ -1,5 +1,13 @@
 import multer from 'multer';
 
+/** A file type uploads don't accept; the error handler turns it into a 415 with this message. */
+export class UnsupportedFileTypeError extends Error {
+  constructor(mimetype: string) {
+    super(`This file type isn't supported (${mimetype || 'unknown'}).`);
+    this.name = 'UnsupportedFileTypeError';
+  }
+}
+
 const storage = multer.memoryStorage();
 
 export const upload = multer({
@@ -14,7 +22,7 @@ export const upload = multer({
       'image/png',
       'image/gif',
       'image/webp',
-      'image/svg+xml',
+      // No SVG: it can carry scripts, and avatars, banners and emoji are all raster images.
       'video/mp4',
       'video/webm',
       'application/pdf',
@@ -26,7 +34,7 @@ export const upload = multer({
     if (allowedMimes.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error('File type not allowed'));
+      cb(new UnsupportedFileTypeError(file.mimetype));
     }
   },
 });
