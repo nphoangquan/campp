@@ -23,7 +23,7 @@ import {
   SmilePlus,
   Copy,
 } from '../ui/icons';
-import { usePermissions } from '../../hooks/usePermissions';
+import { usePermissions, rolesFor } from '../../hooks/usePermissions';
 import { Permissions } from '../../types';
 import InboxButton from '../ui/InboxButton';
 import MentionAutocomplete from '../ui/MentionAutocomplete';
@@ -31,7 +31,6 @@ import { useServerStore } from '../../stores/useServerStore';
 import { useMessageStore } from '../../stores/useMessageStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { messageApi } from '../../services/api/message.api';
-import { roleApi } from '../../services/api/moderation.api';
 import { getSocket } from '../../services/socket/socketService';
 import { toast } from 'sonner';
 import type { Message, User, Role } from '../../types';
@@ -300,9 +299,9 @@ export default function ChatArea({
       setRoles([]);
       return;
     }
-    roleApi
-      .getRoles(currentServer._id)
-      .then(({ roles: r }) => setRoles(r))
+    // shared, cached per server and cleared when roles change
+    rolesFor(currentServer._id)
+      .then((r) => setRoles(r))
       .catch(() => setRoles([]));
   }, [currentServer?._id]);
 

@@ -1,14 +1,15 @@
 import apiClient from './client';
+import { dedupe } from './dedupe';
 import { useAuthStore } from '../../stores/useAuthStore';
 import type { Message, Attachment, Reaction } from '../../types';
 
 export const messageApi = {
-  getMessages: async (channelId: string, before?: string): Promise<{ messages: Message[] }> => {
-    const params: Record<string, string> = {};
-    if (before) params.before = before;
-    const res = await apiClient.get(`/channels/${channelId}/messages`, { params });
-    return res.data;
-  },
+  getMessages: (channelId: string, before?: string): Promise<{ messages: Message[] }> =>
+    dedupe(`messages:${channelId}:${before ?? 'latest'}`, async () => {
+      const params: Record<string, string> = {};
+      if (before) params.before = before;
+      return (await apiClient.get(`/channels/${channelId}/messages`, { params })).data;
+    }),
 
   sendMessage: async (
     channelId: string,

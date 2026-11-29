@@ -59,6 +59,15 @@ Camp is a browser-based real-time communication platform for teams and communiti
 
 ## Local setup
 
+Install the repo-level tools once from the project root. This turns on the pre-commit hook (see
+"Code quality" below):
+
+```bash
+npm install
+```
+
+Then each app:
+
 ```bash
 cd server
 npm install
@@ -91,6 +100,26 @@ npm run dev
 
 - Client: http://localhost:5173  
 - API: http://localhost:5000 (port may differ based on `server/.env`)
+
+## Code quality
+
+Both apps use ESLint (bugs) and Prettier (formatting), with one shared `.prettierrc.json` at the root.
+Inside `client/` or `server/`:
+
+| Command | What it does |
+| --- | --- |
+| `npm run lint` | ESLint; `npm run lint:fix` also applies safe fixes |
+| `npm run format` | Prettier rewrites files; `npm run format:check` only reports |
+| `npm run typecheck` | TypeScript without emitting files |
+| `npm test` | Server only: Jest (integration tests need MongoDB, see `server/tests/README.md`) |
+
+**Before each commit** a Git hook (Husky + lint-staged) runs ESLint `--fix` and Prettier on the staged
+files only. A lint error that can't be fixed automatically stops the commit and prints why. Type-checks
+and tests are left to CI because they take longer.
+
+**On every pull request and push to `main` / `develop`**, GitHub Actions (`.github/workflows/ci.yml`)
+runs lint, type-check, format check and build for the client, and the same plus the full test suite
+(against a MongoDB service) for the server, on Node 20 like the Docker images.
 
 ## Docker (optional)
 

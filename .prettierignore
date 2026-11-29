@@ -1,0 +1,9 @@
+# Used when Prettier runs from the repo root (the pre-commit hook). client/ and server/ have
+# their own .prettierignore for `npm run format` inside each package.
+node_modules
+dist
+coverage
+package-lock.json
+client/public/twemoji
+client/public/emoji
+.impeccable

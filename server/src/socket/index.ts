@@ -47,8 +47,8 @@ export function initSocket(io: Server): void {
     const authSocket = socket as AuthenticatedSocket;
     const { userId } = authSocket;
 
-    // Initialize presence (status, rooms)
-    await handlePresenceConnect(io, socket, userId);
+    // Listeners go on first: anything the client sends right after connecting (it rejoins its
+    // rooms on every reconnect) would be dropped if it arrived during an await below.
 
     // Server/Channel room management
     socket.on('joinServer', async (serverId: string) => {
@@ -85,5 +85,12 @@ export function initSocket(io: Server): void {
       handleVoiceDisconnect(io, userId);
       await handlePresenceDisconnect(io, socket, userId);
     });
+
+    // Presence (status, user and server rooms), now that every listener is in place.
+    try {
+      await handlePresenceConnect(io, socket, userId);
+    } catch (error) {
+      console.error('Presence connect error:', error);
+    }
   });
 }

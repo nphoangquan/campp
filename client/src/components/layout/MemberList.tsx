@@ -6,7 +6,7 @@ import UserProfilePopup, { profileAnchor, type ProfileAnchor } from '../ui/UserP
 import { useServerStore } from '../../stores/useServerStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { roleApi, moderationApi } from '../../services/api/moderation.api';
-import { usePermissions, outranks } from '../../hooks/usePermissions';
+import { usePermissions, outranks, rolesFor } from '../../hooks/usePermissions';
 import { Permissions } from '../../types';
 import { serverApi } from '../../services/api/server.api';
 import { toast } from 'sonner';
@@ -86,9 +86,9 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
 
   useEffect(() => {
     if (!currentServer) return;
-    roleApi
-      .getRoles(currentServer._id)
-      .then(({ roles: r }) => setRoles(r))
+    // shared, cached per server and cleared when roles change
+    rolesFor(currentServer._id)
+      .then((r) => setRoles(r))
       .catch(() => {});
   }, [currentServer?._id]);
 

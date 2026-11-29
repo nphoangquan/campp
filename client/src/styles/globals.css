@@ -623,3 +623,13 @@ img.emoji-jumbo {
   vertical-align: middle;
   margin: 0 0.1em 0 0;
 }
+
+/* Loader pulse, shared with the static loader in index.html (same name and timing). */
+@keyframes al-pulse {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}

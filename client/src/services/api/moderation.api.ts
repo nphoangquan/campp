@@ -1,11 +1,10 @@
 import apiClient from './client';
+import { dedupe } from './dedupe';
 import type { Role, BanEntry, AuditLogEntry } from '../../types';
 
 export const roleApi = {
-  getRoles: async (serverId: string): Promise<{ roles: Role[] }> => {
-    const res = await apiClient.get(`/servers/${serverId}/roles`);
-    return res.data;
-  },
+  getRoles: (serverId: string): Promise<{ roles: Role[] }> =>
+    dedupe(`roles:${serverId}`, async () => (await apiClient.get(`/servers/${serverId}/roles`)).data),
   createRole: async (
     serverId: string,
     data: { name: string; color?: string; permissions?: number }

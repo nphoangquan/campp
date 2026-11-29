@@ -12,7 +12,7 @@ import { useDMStore } from '../../stores/useDMStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { dmApi } from '../../services/api/dm.api';
 import { messageApi } from '../../services/api/message.api';
-import { getSocket } from '../../services/socket/socketService';
+import { getSocket, stayInRoom, SOCKET_RECONNECTED_EVENT } from '../../services/socket/socketService';
 import { toast } from 'sonner';
 import type { DirectMessage, Attachment, User } from '../../types';
 import MarkdownContent from '../ui/MarkdownContent';
@@ -136,15 +136,30 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
 
   useEffect(() => {
     loadMessages();
-    const socket = getSocket();
-    if (socket) {
-      socket.emit('joinDM', conversationId);
-      socket.emit('markDMRead', conversationId);
-    }
+    // joined again automatically after a reconnect
+    const leaveRoom = stayInRoom('joinDM', conversationId);
+    getSocket()?.emit('markDMRead', conversationId);
     return () => {
-      if (socket) socket.emit('leaveDM', conversationId);
+      leaveRoom();
+      getSocket()?.emit('leaveDM', conversationId);
     };
   }, [conversationId, loadMessages]);
+
+  // Back from a dropped connection: add whatever arrived meanwhile.
+  useEffect(() => {
+    const onBack = () => {
+      dmApi
+        .getMessages(conversationId)
+        .then(({ messages: msgs }) => {
+          for (const m of msgs) useDMStore.getState().addMessage(m);
+        })
+        .catch(() => {
+          /* the next message or a reopen fills the gap */
+        });
+    };
+    window.addEventListener(SOCKET_RECONNECTED_EVENT, onBack);
+    return () => window.removeEventListener(SOCKET_RECONNECTED_EVENT, onBack);
+  }, [conversationId]);
 
   useEffect(() => {
     const socket = getSocket();

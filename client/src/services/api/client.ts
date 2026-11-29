@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { toast } from 'sonner';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { refreshSession } from './session';
 
@@ -20,6 +21,11 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
+    // Too many requests: one calm note (deduped by id) instead of a pile of failures.
+    if (error.response?.status === 429) {
+      toast("You're going a little fast. Camp will catch up in a few seconds.", { id: 'rate-limited' });
+      return Promise.reject(error);
+    }
     const original = error.config;
     if (error.response?.status === 401 && original && !original._retry) {
       original._retry = true;
