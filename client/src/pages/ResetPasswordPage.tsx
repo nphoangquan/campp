@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight } from '../components/ui/icons';
 import { authApi } from '../services/api/auth.api';
 import RailShell from '../components/firstrun/RailShell';
 import { ErrorLine, Field, PlateHeading, PrimaryButton, apiError } from '../components/firstrun/parts';

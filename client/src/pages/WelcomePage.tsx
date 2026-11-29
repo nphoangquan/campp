@@ -140,7 +140,7 @@ export default function WelcomePage() {
         <div role="radiogroup" aria-labelledby="tpl-label" className="grid gap-2" aria-busy={!templates}>
           {!templates
             ? Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="h-[66px] border-[1.5px] border-dashed border-line rounded-[2px]" aria-hidden="true" />
+                <div key={i} className="h-[66px] border-[1.5px] border-dashed border-line rounded-lg" aria-hidden="true" />
               ))
             : templates.map((t, i) => {
                 const checked = selected === t.id;

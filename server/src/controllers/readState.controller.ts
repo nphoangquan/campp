@@ -4,6 +4,7 @@ import { Message } from '../models/Message';
 import { Channel } from '../models/Channel';
 import { Server } from '../models/Server';
 import { ReadState } from '../models/ReadState';
+import { Notification } from '../models/Notification';
 import { getMemberChannelPermissions, hasChannelPermission } from '../utils/channelPermission';
 import { Permissions } from '../utils/permissions';
 
@@ -31,6 +32,8 @@ export async function markChannelRead(req: Request, res: Response): Promise<void
             { lastReadAt },
             { upsert: true, returnDocument: 'after' }
         );
+        // Reading the channel settles its mentions too, so the inbox matches what you've seen.
+        await Notification.updateMany({ userId, channelId, read: false }, { $set: { read: true } });
 
         res.json({ lastReadAt });
     } catch (error) {

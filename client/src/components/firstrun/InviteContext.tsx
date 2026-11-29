@@ -36,7 +36,7 @@ export function useInvitePreview(code: string | null) {
 export function InviteStrip({ preview }: { preview: InvitePreviewData }) {
   return (
     <div className="mb-8 flex items-center gap-4 border-y-[1.5px] border-fg py-3">
-      <div className="w-11 h-11 shrink-0 bg-primary text-on-primary flex items-center justify-center overflow-hidden rounded-[2px]">
+      <div className="w-11 h-11 shrink-0 bg-primary text-on-primary flex items-center justify-center overflow-hidden rounded-lg">
         {preview.icon ? (
           <img src={preview.icon} alt="" className="w-full h-full object-cover" />
         ) : (

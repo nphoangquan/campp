@@ -1,16 +1,18 @@
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
-  Hash, Volume2, Plus, ChevronDown, ChevronRight, LogOut,
-  Settings, X, Trash2, Edit2, UserPlus, DoorOpen, UserCircle, Bell, Mic, Sun, Moon,
-} from 'lucide-react';
+  Hash, Volume2, Plus, ChevronDown, ChevronRight,
+  Settings, X, Trash2, Edit2, UserPlus, DoorOpen, Bell, MoreHorizontal,
+} from '../ui/icons';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useServerStore } from '../../stores/useServerStore';
+import { usePermissions } from '../../hooks/usePermissions';
 import { useUIStore } from '../../stores/useUIStore';
 import { useVoiceStore } from '../../stores/useVoiceStore';
 import { serverApi } from '../../services/api/server.api';
 import { userApi } from '../../services/api/user.api';
 import { getSocket } from '../../services/socket/socketService';
-import { joinVoiceChannel, setInputVolume } from '../../services/voice/webrtcService';
+import { joinVoiceChannel } from '../../services/voice/webrtcService';
 import { toast } from 'sonner';
 import ServerSettings from './ServerSettings';
 import UserSettings from './UserSettings';
@@ -30,17 +32,18 @@ interface Props {
   onClose?: () => void;
   onChannelSelect?: () => void;
   onReopenVoicePanel?: () => void;
+  /** The call view (full or docked) is on screen, so the sidebar strip drops its Leave button. */
+  callVisible?: boolean;
 }
 
 import { avatarStyle, nameStyle } from '../../utils/identity';
-import StatusDot from '../ui/StatusDot';
-import { useTheme } from '../../hooks/useTheme';
+import UserBar from './UserBar';
 
-export default function ChannelSidebar({ onLogout, onClose, onChannelSelect, onReopenVoicePanel }: Props) {
+export default function ChannelSidebar({ onLogout, onClose, onChannelSelect, onReopenVoicePanel, callVisible = false }: Props) {
+  const serverCount = useServerStore((st) => st.servers.length);
   const user = useAuthStore((s) => s.user);
   const { currentServer, categories, uncategorizedChannels, currentChannel, setCurrentChannel, setChannelData, members, unreadCounts } = useServerStore();
-  const { resolved: resolvedTheme, toggle: toggleTheme } = useTheme();
-  const { voiceStates, connected: voiceConnected, channelId: voiceChannelId, inputVolume } = useVoiceStore();
+  const { voiceStates, connected: voiceConnected, channelId: voiceChannelId } = useVoiceStore();
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(new Set());
   const [showSettings, setShowSettings] = useState(false);
   const showUserSettings = useUIStore((s) => s.showUserSettings);
@@ -59,6 +62,26 @@ export default function ChannelSidebar({ onLogout, onClose, onChannelSelect, onR
   // Context menu
   const [contextMenu, setContextMenu] = useState<ContextMenu | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
+  // Alt+↑ / Alt+↓ move between text channels, in sidebar order.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      const st = useServerStore.getState();
+      const ordered = [...st.uncategorizedChannels, ...st.categories.flatMap((c) => c.channels || [])].filter((c) => c.type === 'text');
+      if (ordered.length === 0) return;
+      e.preventDefault();
+      const i = ordered.findIndex((c) => c._id === st.currentChannel?._id);
+      const next = e.key === 'ArrowDown' ? (i + 1) % ordered.length : (i - 1 + ordered.length) % ordered.length;
+      st.setCurrentChannel(ordered[i === -1 ? 0 : next]);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  // Opening a channel/category menu puts focus on its first action, for keyboard users.
+  const contextMenuOpen = !!contextMenu;
+  useEffect(() => {
+    if (contextMenuOpen) contextMenuRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+  }, [contextMenuOpen]);
 
   // Delete confirmation
   const [deleteConfirm, setDeleteConfirm] = useState<{ type: 'channel' | 'category'; id: string; name: string } | null>(null);
@@ -75,21 +98,19 @@ export default function ChannelSidebar({ onLogout, onClose, onChannelSelect, onR
   const [showServerMenu, setShowServerMenu] = useState(false);
   const serverMenuRef = useRef<HTMLDivElement>(null);
   const [deleteServerConfirm, setDeleteServerConfirm] = useState(false);
+  const [leaveConfirm, setLeaveConfirm] = useState(false);
   const [deleteServerName, setDeleteServerName] = useState('');
-  const [showStatusMenu, setShowStatusMenu] = useState(false);
-  const statusMenuRef = useRef<HTMLDivElement>(null);
-  const [showVoiceSettings, setShowVoiceSettings] = useState(false);
-  const voiceSettingsRef = useRef<HTMLDivElement>(null);
 
   const isOwner = currentServer?.ownerId === user?._id;
-
-  const statusColor: Record<string, string> = {
-    online: 'bg-online',
-    idle: 'bg-idle',
-    dnd: 'bg-dnd',
-    offline: 'bg-fg-4',
-    invisible: 'bg-fg-4',
-  };
+  // What this person may do here, from their roles (owner and Administrator can do everything).
+  const perms = usePermissions();
+  const canManageChannels = perms.canManageChannels;
+  const canOpenSettings = perms.canManageServer || perms.canManageRoles || perms.canModerate;
+  const serverMenuListRef = useRef<HTMLDivElement>(null);
+  const serverMenuButtonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (showServerMenu) serverMenuListRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+  }, [showServerMenu]);
 
   // Close context menu & server menu & status menu on outside click
   useEffect(() => {
@@ -99,12 +120,6 @@ export default function ChannelSidebar({ onLogout, onClose, onChannelSelect, onR
       }
       if (serverMenuRef.current && !serverMenuRef.current.contains(e.target as Node)) {
         setShowServerMenu(false);
-      }
-      if (statusMenuRef.current && !statusMenuRef.current.contains(e.target as Node)) {
-        setShowStatusMenu(false);
-      }
-      if (voiceSettingsRef.current && !voiceSettingsRef.current.contains(e.target as Node)) {
-        setShowVoiceSettings(false);
       }
     };
     document.addEventListener('mousedown', handler);
@@ -147,7 +162,7 @@ const handleSelectChannel = (channel: Channel) => {
     try {
       await joinVoiceChannel(channel._id, channel.name, channel.serverId);
     } catch {
-      toast.error('Failed to join voice channel. Check microphone permissions.');
+      toast.error("Couldn't join voice. Allow microphone access for this site, then try again.");
     }
   };
 
@@ -170,9 +185,9 @@ const handleSelectChannel = (channel: Channel) => {
       setChannelData(cats, uncategorized);
       setShowCreateChannel(false);
       setNewChannelName('');
-      toast.success('Channel created');
+      toast.success(`#${newChannelName.trim()} is ready`);
     } catch {
-      toast.error('Failed to create channel');
+      toast.error("Couldn't create the channel. Names can't repeat in one server; try another.");
     }
   };
 
@@ -184,14 +199,14 @@ const handleSelectChannel = (channel: Channel) => {
       setChannelData(cats, uncategorized);
       setShowCreateCategory(false);
       setNewCategoryName('');
-      toast.success('Category created');
+      toast.success('Category added');
     } catch {
-      toast.error('Failed to create category');
+      toast.error("Couldn't add the category. Try again.");
     }
   };
 
   const handleContextMenu = (e: React.MouseEvent, type: 'channel' | 'category', target: Channel | Category) => {
-    if (!isOwner) return;
+    if (!canManageChannels) return;
     e.preventDefault();
     e.stopPropagation();
     setContextMenu({ x: e.clientX, y: e.clientY, type, target });
@@ -209,9 +224,9 @@ const handleSelectChannel = (channel: Channel) => {
       await serverApi.deleteChannel(deleteConfirm.id);
       if (currentChannel?._id === deleteConfirm.id) setCurrentChannel(null as any);
       await refreshChannels();
-      toast.success(`Channel #${deleteConfirm.name} deleted`);
+      toast.success(`#${deleteConfirm.name} deleted`);
     } catch {
-      toast.error('Failed to delete channel');
+      toast.error("Couldn't delete the channel. Try again.");
     }
     setDeleteConfirm(null);
   };
@@ -223,7 +238,7 @@ const handleSelectChannel = (channel: Channel) => {
       await refreshChannels();
       toast.success(`Category "${deleteConfirm.name}" deleted`);
     } catch {
-      toast.error('Failed to delete category');
+      toast.error("Couldn't delete the category. Try again.");
     }
     setDeleteConfirm(null);
   };
@@ -236,9 +251,9 @@ const handleSelectChannel = (channel: Channel) => {
         topic: editTopic.trim() || undefined,
       });
       await refreshChannels();
-      toast.success('Channel updated');
+      toast.success('Channel saved');
     } catch {
-      toast.error('Failed to update channel');
+      toast.error("Couldn't save the channel. Try again.");
     }
     setEditTarget(null);
   };
@@ -248,9 +263,9 @@ const handleSelectChannel = (channel: Channel) => {
     try {
       await serverApi.updateCategory(editTarget.id, editName.trim());
       await refreshChannels();
-      toast.success('Category updated');
+      toast.success('Category saved');
     } catch {
-      toast.error('Failed to update category');
+      toast.error("Couldn't save the category. Try again.");
     }
     setEditTarget(null);
   };
@@ -264,7 +279,7 @@ const handleSelectChannel = (channel: Channel) => {
       setDeleteServerName('');
       toast.success('Server deleted');
     } catch {
-      toast.error('Failed to delete server');
+      toast.error("Couldn't delete the server. Try again.");
     }
   };
 
@@ -272,7 +287,7 @@ const handleSelectChannel = (channel: Channel) => {
     if (!currentServer?.inviteCode) return;
     const inviteUrl = `${window.location.origin}/invite/${currentServer.inviteCode}`;
     navigator.clipboard.writeText(inviteUrl);
-    toast.success('Invite link copied');
+    toast.success('Invite link copied. Paste it to a friend.');
   };
 
   const getVoiceParticipants = (channelId: string) => {
@@ -297,8 +312,7 @@ const handleSelectChannel = (channel: Channel) => {
       <div key={channel._id}>
         <div
           onContextMenu={(e) => handleContextMenu(e, 'channel', channel)}
-          onClick={() => handleSelectChannel(channel)}
-          className={`w-full flex items-center gap-2 px-2 h-8 rounded-[2px] text-[14px] cursor-pointer transition-colors duration-150 group/ch ${
+          className={`relative w-full flex items-center rounded-lg transition-colors duration-150 group/ch ${
             isVoice
               ? isInThisVoice
                 ? 'bg-raised text-fg font-medium'
@@ -310,49 +324,47 @@ const handleSelectChannel = (channel: Channel) => {
                   : 'text-fg-3 hover:text-fg hover:bg-surface-2'
           }`}
         >
-          {isVoice ? (
-            <Volume2 className={`w-4 h-4 shrink-0 ${isInThisVoice ? 'text-online' : 'opacity-70'}`} />
-          ) : (
-            <Hash className="w-4 h-4 shrink-0 opacity-70" />
-          )}
-          <span className="truncate flex-1 text-left">{channel.name}</span>
+          <button
+            type="button"
+            data-channel-row
+            onClick={() => handleSelectChannel(channel)}
+            aria-current={!isVoice && currentChannel?._id === channel._id ? 'page' : undefined}
+            aria-label={
+              isVoice
+                ? `${channel.name}, voice channel${isInThisVoice ? ', connected' : ''}${voiceParticipants.length ? `, ${voiceParticipants.length} in voice` : ''}`
+                : `${channel.name}${(unreadCounts[channel._id] ?? 0) > 0 ? `, ${unreadCounts[channel._id]} unread` : ''}`
+            }
+            className="flex-1 min-w-0 flex items-center gap-2 pl-2 pr-1 h-8 rounded-lg text-[14px] text-left cursor-pointer"
+          >
+            {isVoice ? (
+              <Volume2 aria-hidden="true" className={`w-4 h-4 shrink-0 ${isInThisVoice ? 'text-online' : 'opacity-70'}`} />
+            ) : (
+              <Hash aria-hidden="true" className="w-4 h-4 shrink-0 opacity-70" />
+            )}
+            <span className="truncate flex-1">{channel.name}</span>
+            {!isVoice && (unreadCounts[channel._id] ?? 0) > 0 ? (
+              <span aria-hidden="true" className="shrink-0 min-w-[20px] h-[18px] rounded-full bg-unread text-[#121314] text-[11px] font-semibold tabular-nums flex items-center justify-center px-1.5">
+                {(unreadCounts[channel._id] ?? 0) > 99 ? '99+' : unreadCounts[channel._id]}
+              </span>
+            ) : null}
+          </button>
 
-          {!isVoice && (unreadCounts[channel._id] ?? 0) > 0 ? (
-            <span className="shrink-0 min-w-[20px] h-[18px] bg-unread text-[#121314] text-[11px] font-semibold tabular-nums flex items-center justify-center px-1.5" aria-label={`${unreadCounts[channel._id]} unread`}>
-              {(unreadCounts[channel._id] ?? 0) > 99 ? '99+' : unreadCounts[channel._id]}
-            </span>
-          ) : null}
-
-          {/* Hover action icons (owner only) */}
-          {isOwner && (
-            <div className="hidden group-hover/ch:flex items-center gap-0.5 shrink-0">
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setEditTarget({ type: 'channel', id: channel._id, name: channel.name, topic: channel.topic });
-                  setEditName(channel.name);
-                  setEditTopic(channel.topic || '');
-                }}
-                className="p-0.5 text-fg-3 hover:text-fg-2 transition-colors"
-                title="Edit Channel"
-              >
-                <Edit2 className="w-3 h-3" />
-              </button>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setDeleteConfirm({ type: 'channel', id: channel._id, name: channel.name });
-                }}
-                className="p-0.5 text-fg-3 hover:text-danger-400 transition-colors"
-                title="Delete Channel"
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
-            </div>
-          )}
-
-          {isVoice && voiceParticipants.length > 0 && !isOwner && (
-            <span className="text-2xs text-fg-3 tabular-nums">{voiceParticipants.length}</span>
+          {/* Channel actions for people who can manage channels: visible on hover or keyboard focus */}
+          {canManageChannels && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                setContextMenu({ x: r.left, y: r.bottom + 4, type: 'channel', target: channel });
+              }}
+              aria-label={`Options for ${channel.name}`}
+              aria-haspopup="menu"
+              title="Channel options"
+              className="w-7 h-7 mr-0.5 shrink-0 rounded-md flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface cursor-pointer opacity-0 group-hover/ch:opacity-100 focus-visible:opacity-100 group-focus-within/ch:opacity-100 transition-opacity"
+            >
+              <MoreHorizontal className="w-4 h-4" />
+            </button>
           )}
         </div>
 
@@ -363,7 +375,7 @@ const handleSelectChannel = (channel: Channel) => {
               return (
                 <div
                   key={p.userId}
-                  className="flex items-center gap-2 px-2 h-7 rounded-[2px] hover:bg-surface-2 transition-colors cursor-pointer"
+                  className="flex items-center gap-2 px-2 h-7 rounded-lg hover:bg-surface-2 transition-colors cursor-pointer"
                   onContextMenu={
                     !isSelf
                       ? (e) => {
@@ -383,7 +395,7 @@ const handleSelectChannel = (channel: Channel) => {
                       )}
                     </div>
                     {p.muted && (
-                      <div className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-danger-500 border border-layer-1 rounded-full flex items-center justify-center">
+                      <div className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-mention ring-2 ring-surface rounded-full flex items-center justify-center">
                         <div className="w-1 h-px bg-white rotate-45" />
                       </div>
                     )}
@@ -405,7 +417,7 @@ const handleSelectChannel = (channel: Channel) => {
   const isBannerImage = hasBanner && (bannerValue.startsWith('http://') || bannerValue.startsWith('https://'));
 
   return (
-    <div className="w-60 shrink-0 h-full bg-surface border-r border-line flex flex-col">
+    <div className="w-60 shrink-0 h-full bg-surface flex flex-col">
       {hasBanner && (
         <div className="w-full h-24 shrink-0 overflow-hidden">
           {isBannerImage ? (
@@ -417,19 +429,22 @@ const handleSelectChannel = (channel: Channel) => {
       )}
       {/* Server header with dropdown */}
       <div ref={serverMenuRef} className="relative">
-        <div className="flex items-center h-12 border-b border-line">
+        <div className="flex items-center h-12 shadow-[0_1px_0_var(--line)]">
           {onClose && (
             <button
               onClick={onClose}
-              className="lg:hidden shrink-0 p-2 -ml-1 text-fg-3 hover:text-fg hover:bg-layer-4 rounded transition-colors"
+              className="lg:hidden shrink-0 w-10 h-10 -ml-1 flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 rounded-lg transition-colors"
               aria-label="Close channel list"
             >
               <X className="w-5 h-5" />
             </button>
           )}
           <button
+            ref={serverMenuButtonRef}
             onClick={() => currentServer && setShowServerMenu((v) => !v)}
-            className={`flex-1 min-w-0 h-full px-4 flex items-center justify-between cursor-pointer transition-colors ${
+            aria-haspopup="menu"
+            aria-expanded={showServerMenu}
+            className={`flex-1 min-w-0 h-9 mx-2 px-2.5 rounded-lg flex items-center justify-between cursor-pointer transition-colors ${
               showServerMenu ? 'bg-surface-2' : 'hover:bg-surface-2'
             }`}
           >
@@ -448,13 +463,34 @@ const handleSelectChannel = (channel: Channel) => {
 
         {/* Server dropdown menu */}
         {showServerMenu && currentServer && (
-          <div className="absolute top-full left-2 right-2 mt-1 bg-surface rounded-[2px] py-1.5 z-50 border border-line-strong">
+          <div
+            ref={serverMenuListRef}
+            role="menu"
+            aria-label={`${currentServer.name} menu`}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' || e.key === 'Tab') {
+                if (e.key === 'Escape') e.preventDefault();
+                setShowServerMenu(false);
+                if (e.key === 'Escape') serverMenuButtonRef.current?.focus();
+                return;
+              }
+              if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
+              e.preventDefault();
+              const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button')];
+              const i = items.indexOf(document.activeElement as HTMLButtonElement);
+              const next =
+                e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+              items[next]?.focus();
+            }}
+            className="pop absolute top-full left-2 right-2 min-w-[220px] mt-1.5 rounded-xl p-1 z-50"
+          >
             <button
               onClick={() => { handleCopyInvite(); setShowServerMenu(false); }}
-              className="w-full flex items-center gap-2.5 px-3 py-1.5 text-sm text-link hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+              role="menuitem"
+              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm font-semibold text-fg hover:bg-surface-2 cursor-pointer transition-colors"
             >
-              <UserPlus className="w-4 h-4" />
-              Invite People
+              <UserPlus className="w-4 h-4 text-link" />
+              Invite people
             </button>
             <button
               onClick={async () => {
@@ -465,66 +501,73 @@ const handleSelectChannel = (channel: Channel) => {
                   const u = useAuthStore.getState().user;
                   if (u) useAuthStore.getState().setUser({ ...u, mutedServers });
                   toast.success(muted ? 'Server muted' : 'Server unmuted');
-                } catch { toast.error('Failed to update'); }
+                } catch { toast.error("Couldn't change notifications for this server. Try again."); }
               }}
-              className="w-full flex items-center gap-2.5 px-3 py-1.5 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+              role="menuitem"
+              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
             >
               <Bell className="w-4 h-4" />
-              {(user?.mutedServers ?? []).includes(currentServer._id) ? 'Unmute Server' : 'Mute Server'}
+              {(user?.mutedServers ?? []).includes(currentServer._id) ? 'Unmute server' : 'Mute server'}
             </button>
-            {isOwner && (
+            {(canOpenSettings || canManageChannels) && <div className="mx-2.5 my-1 h-px bg-line" />}
+            {canOpenSettings && (
               <button
                 onClick={() => { setShowSettings(true); setShowServerMenu(false); }}
-                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+                role="menuitem"
+              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
               >
                 <Settings className="w-4 h-4" />
-                Server Settings
+                Server settings
               </button>
             )}
-            <button
-              onClick={() => { openCreateChannel(); setShowServerMenu(false); }}
-              className="w-full flex items-center gap-2.5 px-3 py-1.5 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              Create Channel
-            </button>
-            <button
-              onClick={() => { setShowCreateCategory(true); setShowServerMenu(false); }}
-              className="w-full flex items-center gap-2.5 px-3 py-1.5 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              Create Category
-            </button>
+            {canManageChannels && (
+              <>
+                <button
+                  onClick={() => { openCreateChannel(); setShowServerMenu(false); }}
+                  role="menuitem"
+              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                  Create channel
+                </button>
+                <button
+                  onClick={() => { setShowCreateCategory(true); setShowServerMenu(false); }}
+                  role="menuitem"
+              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                  Create category
+                </button>
+              </>
+            )}
 
             {!isOwner && (
               <>
-                <div className="mx-2 my-1 border-t border-layer-5" />
+                <div className="mx-2.5 my-1 h-px bg-line" />
                 <button
-                  onClick={async () => {
+                  onClick={() => {
                     setShowServerMenu(false);
-                    try {
-                      await serverApi.leaveServer(currentServer._id);
-                      useServerStore.getState().removeServer(currentServer._id);
-                      toast.success('Left server');
-                    } catch { toast.error('Failed to leave server'); }
+                    setLeaveConfirm(true);
                   }}
-                  className="w-full flex items-center gap-2.5 px-3 py-1.5 text-sm text-danger-400 hover:bg-danger-500 hover:text-white cursor-pointer transition-colors"
+                  role="menuitem"
+              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors"
                 >
                   <DoorOpen className="w-4 h-4" />
-                  Leave Server
+                  Leave server
                 </button>
               </>
             )}
 
             {isOwner && (
               <>
-                <div className="mx-2 my-1 border-t border-layer-5" />
+                <div className="mx-2.5 my-1 h-px bg-line" />
                 <button
                   onClick={() => { setDeleteServerConfirm(true); setShowServerMenu(false); }}
-                  className="w-full flex items-center gap-2.5 px-3 py-1.5 text-sm text-danger-400 hover:bg-danger-500 hover:text-white cursor-pointer transition-colors"
+                  role="menuitem"
+              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors"
                 >
                   <Trash2 className="w-4 h-4" />
-                  Delete Server
+                  Delete server
                 </button>
               </>
             )}
@@ -535,8 +578,10 @@ const handleSelectChannel = (channel: Channel) => {
       {/* Channel list */}
       <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
         {!currentServer && (
-          <p className="text-fg-4 text-xs px-2 py-4">
-            No servers yet. Create or join a server to get started.
+          <p className="text-fg-3 text-[13px] px-2.5 py-4 leading-relaxed">
+            {serverCount > 0
+              ? 'Pick a server on the left to see its channels.'
+              : 'No servers yet. Create one or join with an invite using the + button.'}
           </p>
         )}
 
@@ -551,6 +596,7 @@ const handleSelectChannel = (channel: Channel) => {
             >
               <button
                 onClick={() => toggleCategory(cat._id)}
+                aria-expanded={!collapsedCategories.has(cat._id)}
                 className="flex items-center gap-1 flex-1 min-w-0 pt-2 pb-1 px-1 text-fg-4 hover:text-fg-2 transition-colors cursor-pointer"
               >
                 {collapsedCategories.has(cat._id) ? (
@@ -560,9 +606,10 @@ const handleSelectChannel = (channel: Channel) => {
                 )}
                 <span className="text-[11px] font-semibold uppercase tracking-[0.08em] truncate">{cat.name}</span>
               </button>
-              {isOwner && (
+              {canManageChannels && (
                 <button
                   onClick={() => openCreateChannel(cat._id)}
+                  aria-label={`Create a channel in ${cat.name}`}
                   className="opacity-0 group-hover/cat:opacity-100 text-fg-3 hover:text-fg-2 cursor-pointer p-0.5 transition-all"
                   title="Create Channel"
                 >
@@ -580,15 +627,15 @@ const handleSelectChannel = (channel: Channel) => {
         ))}
 
         {/* Add category button */}
-        {currentServer && isOwner && (
-          <div className="mt-4 pt-2 border-t border-line">
+        {currentServer && canManageChannels && (
+          <div className="mt-4 pt-2">
             {showCreateCategory ? (
               <div className="px-1">
                 <input
                   type="text"
                   value={newCategoryName}
                   onChange={(e) => setNewCategoryName(e.target.value)}
-                  className="w-full bg-layer-0 text-fg-2 text-sm px-2 py-1.5 rounded border border-layer-5 focus:outline-none focus:border-accent-500 mb-1"
+                  className="w-full input text-sm px-2 py-1.5 mb-1"
                   placeholder="Category name"
                   autoFocus
                   onKeyDown={(e) => {
@@ -596,18 +643,18 @@ const handleSelectChannel = (channel: Channel) => {
                     if (e.key === 'Escape') setShowCreateCategory(false);
                   }}
                 />
-                <div className="flex gap-1">
-                  <button onClick={handleCreateCategory} disabled={!newCategoryName.trim()} className="text-xs text-accent-400 hover:text-accent-300 cursor-pointer disabled:opacity-50">Create</button>
-                  <button onClick={() => setShowCreateCategory(false)} className="text-xs text-fg-3 hover:text-fg-2 cursor-pointer">Cancel</button>
+                <div className="flex gap-1 mt-1">
+                  <button onClick={handleCreateCategory} disabled={!newCategoryName.trim()} className="h-7 px-2.5 rounded-md bg-fg text-bg text-xs font-semibold cursor-pointer disabled:opacity-40">Create</button>
+                  <button onClick={() => setShowCreateCategory(false)} className="h-7 px-2.5 rounded-md text-xs font-medium text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer">Cancel</button>
                 </div>
               </div>
             ) : (
               <button
                 onClick={() => setShowCreateCategory(true)}
-                className="flex items-center gap-1.5 px-2 py-1 text-fg-4 hover:text-fg-2 text-xs transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 text-[13px] transition-colors cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Create Category</span>
+                <span>Create category</span>
               </button>
             )}
           </div>
@@ -615,106 +662,19 @@ const handleSelectChannel = (channel: Channel) => {
       </div>
 
       {/* Voice panel */}
-      {voiceConnected && <VoicePanel />}
+      {voiceConnected && <VoicePanel callVisible={callVisible} onOpen={onReopenVoicePanel} />}
 
-      {/* User panel */}
-      <div className="h-[56px] bg-surface border-t border-line flex items-center px-2 gap-1 shrink-0 relative" ref={statusMenuRef}>
-        <button
-          onClick={() => setShowStatusMenu(!showStatusMenu)}
-          className="flex items-center gap-2.5 flex-1 min-w-0 h-11 px-1.5 rounded-[2px] cursor-pointer hover:bg-surface-2 transition-colors"
-        >
-          <div className="relative shrink-0">
-            <div style={avatarStyle(user?._id)} className="w-8 h-8 rounded-full flex items-center justify-center overflow-hidden">
-              {user?.avatar ? (
-                <img src={user.avatar} alt="" className="w-full h-full object-cover" />
-              ) : (
-                <span className="text-xs font-semibold">
-                  {user?.displayName?.charAt(0).toUpperCase() ?? 'U'}
-                </span>
-              )}
-            </div>
-            <StatusDot status={user?.status} className="absolute -bottom-0.5 -right-0.5" />
-          </div>
-          <div className="flex-1 min-w-0 text-left">
-            <p className="text-fg text-sm font-medium truncate">{user?.displayName}</p>
-            <p className="text-fg-3 text-xs truncate">@{user?.username}</p>
-          </div>
-        </button>
-        {showStatusMenu && (
-          <div className="absolute bottom-full left-2 right-2 mb-1 bg-surface rounded-[2px] py-1.5 z-50 border border-line-strong">
-            <button
-              onClick={() => { setShowUserSettings(true); setShowStatusMenu(false); }}
-              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-sm text-fg-2 hover:bg-layer-4 hover:text-fg cursor-pointer transition-colors"
-            >
-              <UserCircle className="w-4 h-4" />
-              User Settings
-            </button>
-            <div className="mx-2 my-1 border-t border-layer-5" />
-            {(['online', 'idle', 'dnd', 'invisible'] as const).map((s) => (
-              <button
-                key={s}
-                onClick={() => {
-                  getSocket()?.emit('updateStatus', s);
-                  useAuthStore.getState().setUserStatus(s);
-                  setShowStatusMenu(false);
-                }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-sm text-fg-2 hover:bg-layer-4 hover:text-fg cursor-pointer transition-colors"
-              >
-                <div className={`w-3 h-3 rounded-full shrink-0 ${statusColor[s]}`} />
-                <span className="capitalize">{s === 'dnd' ? 'Do Not Disturb' : s}</span>
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="relative shrink-0" ref={voiceSettingsRef}>
-          <button
-            type="button"
-            onClick={() => setShowVoiceSettings((v) => !v)}
-            className={`p-1.5 rounded transition-colors cursor-pointer ${showVoiceSettings ? 'bg-layer-4 text-fg' : 'text-fg-3 hover:text-fg hover:bg-layer-4'}`}
-            title="Voice settings"
-          >
-            <Mic className="w-4 h-4" />
-          </button>
-          {showVoiceSettings && (
-            <div className="absolute bottom-full left-0 mb-1 w-56 p-3 rounded-[2px] bg-surface border border-line-strong z-50">
-              <p className="text-fg-2 text-xs font-bold uppercase tracking-wider mb-2">Input Volume</p>
-              <p className="text-fg-3 text-2xs mb-2">How loud you sound to others</p>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.01}
-                value={inputVolume}
-                onChange={(e) => setInputVolume(parseFloat(e.target.value))}
-                className="w-full h-2 rounded-full appearance-none bg-layer-4 cursor-pointer accent-accent-500"
-              />
-              <p className="text-fg-3 text-2xs mt-1">{Math.round(inputVolume * 100)}%</p>
-            </div>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={toggleTheme}
-          className="p-1.5 rounded-[2px] text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer shrink-0"
-          title={resolvedTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          aria-label={resolvedTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-        >
-          {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-        </button>
-        <button onClick={onLogout} className="p-1.5 rounded-[2px] text-fg-3 hover:text-mention hover:bg-surface-2 transition-colors cursor-pointer shrink-0" title="Log out">
-          <LogOut className="w-4 h-4" />
-        </button>
-      </div>
+      <UserBar onLogout={onLogout} />
 
       {/* Create Channel Modal */}
-      {showCreateChannel && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50" onClick={() => setShowCreateChannel(false)}>
-          <div className="bg-surface border border-line-strong rounded-[2px] w-full max-w-md mx-4 overflow-hidden" onClick={(e) => e.stopPropagation()}>
+      {showCreateChannel && createPortal(
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4" onClick={() => setShowCreateChannel(false)} onKeyDown={(e) => e.key === 'Escape' && setShowCreateChannel(false)}>
+          <div className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none" onClick={(e) => e.stopPropagation()}>
             <div className="p-6">
-              <div className="flex items-center justify-between mb-1">
-                <h3 className="text-fg font-bold text-lg">Create Channel</h3>
-                <button onClick={() => setShowCreateChannel(false)} className="text-fg-3 hover:text-fg cursor-pointer p-1 rounded hover:bg-layer-4 transition-colors">
-                  <X className="w-5 h-5" />
+              <div className={`flex items-center justify-between ${createChannelCategoryId ? 'mb-0.5' : 'mb-4'}`}>
+                <h3 className="text-fg font-bold text-[18px] tracking-[-0.01em]">Create a channel</h3>
+                <button onClick={() => setShowCreateChannel(false)} aria-label="Close" className="w-8 h-8 -mr-1.5 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors">
+                  <X className="w-4 h-4" />
                 </button>
               </div>
               {createChannelCategoryId && (
@@ -725,49 +685,53 @@ const handleSelectChannel = (channel: Channel) => {
 
               {/* Channel Type */}
               <div className="mb-4">
-                <label className="block text-xs font-bold text-fg-2 uppercase tracking-wider mb-2">Channel Type</label>
-                <div className="space-y-2">
+                <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">Channel type</label>
+                <div role="radiogroup" aria-label="Channel type" className="space-y-2">
                   <button
                     onClick={() => setNewChannelType('text')}
-                    className={`w-full flex items-center gap-3 p-3 rounded-[2px] cursor-pointer transition-colors border ${
+                    role="radio"
+                    aria-checked={newChannelType === 'text'}
+                    className={`w-full flex items-center gap-3 p-3 rounded-xl cursor-pointer transition-colors ${
                       newChannelType === 'text'
-                        ? 'border-accent-500 bg-accent-500/10'
-                        : 'border-layer-5 bg-layer-2 hover:bg-layer-3'
+                        ? 'bg-surface-2 shadow-[inset_0_0_0_2px_var(--fg)]'
+                        : 'bg-surface-2 hover:bg-raised'
                     }`}
                   >
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${newChannelType === 'text' ? 'bg-accent-500' : 'bg-layer-4'}`}>
-                      <Hash className="w-5 h-5 text-fg" />
+                    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${newChannelType === 'text' ? 'bg-fg text-bg' : 'bg-surface text-fg-2'}`}>
+                      <Hash className="w-5 h-5" />
                     </div>
                     <div className="text-left">
-                      <p className="text-fg text-sm font-medium">Text</p>
-                      <p className="text-fg-3 text-xs">Send messages, images, GIFs, emoji, opinions, and puns.</p>
+                      <p className="text-fg text-sm font-semibold">Text</p>
+                      <p className="text-fg-3 text-[13px]">Messages, images, links and replies.</p>
                     </div>
-                    <div className={`ml-auto w-5 h-5 rounded-full border-2 shrink-0 flex items-center justify-center ${
-                      newChannelType === 'text' ? 'border-accent-500' : 'border-fg-4'
+                    <div className={`ml-auto w-[18px] h-[18px] rounded-full shrink-0 flex items-center justify-center ${
+                      newChannelType === 'text' ? 'bg-fg' : 'bg-line-strong'
                     }`}>
-                      {newChannelType === 'text' && <div className="w-2.5 h-2.5 rounded-full bg-accent-500" />}
+                      {newChannelType === 'text' && <div className="w-2 h-2 rounded-full bg-bg" />}
                     </div>
                   </button>
 
                   <button
                     onClick={() => setNewChannelType('voice')}
-                    className={`w-full flex items-center gap-3 p-3 rounded-[2px] cursor-pointer transition-colors border ${
+                    role="radio"
+                    aria-checked={newChannelType === 'voice'}
+                    className={`w-full flex items-center gap-3 p-3 rounded-xl cursor-pointer transition-colors ${
                       newChannelType === 'voice'
-                        ? 'border-accent-500 bg-accent-500/10'
-                        : 'border-layer-5 bg-layer-2 hover:bg-layer-3'
+                        ? 'bg-surface-2 shadow-[inset_0_0_0_2px_var(--fg)]'
+                        : 'bg-surface-2 hover:bg-raised'
                     }`}
                   >
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${newChannelType === 'voice' ? 'bg-accent-500' : 'bg-layer-4'}`}>
-                      <Volume2 className="w-5 h-5 text-fg" />
+                    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${newChannelType === 'voice' ? 'bg-fg text-bg' : 'bg-surface text-fg-2'}`}>
+                      <Volume2 className="w-5 h-5" />
                     </div>
                     <div className="text-left">
-                      <p className="text-fg text-sm font-medium">Voice</p>
-                      <p className="text-fg-3 text-xs">Hang out together with voice, video, and screen share.</p>
+                      <p className="text-fg text-sm font-semibold">Voice</p>
+                      <p className="text-fg-3 text-[13px]">Talk, turn on cameras, share a screen.</p>
                     </div>
-                    <div className={`ml-auto w-5 h-5 rounded-full border-2 shrink-0 flex items-center justify-center ${
-                      newChannelType === 'voice' ? 'border-accent-500' : 'border-fg-4'
+                    <div className={`ml-auto w-[18px] h-[18px] rounded-full shrink-0 flex items-center justify-center ${
+                      newChannelType === 'voice' ? 'bg-fg' : 'bg-line-strong'
                     }`}>
-                      {newChannelType === 'voice' && <div className="w-2.5 h-2.5 rounded-full bg-accent-500" />}
+                      {newChannelType === 'voice' && <div className="w-2 h-2 rounded-full bg-bg" />}
                     </div>
                   </button>
                 </div>
@@ -775,8 +739,8 @@ const handleSelectChannel = (channel: Channel) => {
 
               {/* Channel Name */}
               <div className="mb-2">
-                <label className="block text-xs font-bold text-fg-2 uppercase tracking-wider mb-2">Channel Name</label>
-                <div className="flex items-center bg-layer-0 border border-layer-5 rounded px-3 py-2 gap-2 focus-within:border-accent-500">
+                <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">Channel name</label>
+                <div className="flex items-center bg-surface-2 rounded-lg px-3 h-10 gap-2 focus-within:ring-4 focus-within:ring-link/15">
                   {newChannelType === 'text' ? (
                     <Hash className="w-4 h-4 text-fg-3 shrink-0" />
                   ) : (
@@ -786,8 +750,9 @@ const handleSelectChannel = (channel: Channel) => {
                     type="text"
                     value={newChannelName}
                     onChange={(e) => setNewChannelName(e.target.value)}
-                    className="flex-1 bg-transparent text-fg-2 text-sm outline-none placeholder-fg-4"
-                    placeholder="new-channel"
+                    className="flex-1 bg-transparent text-fg text-sm outline-none focus-visible:outline-none placeholder-fg-4"
+                    aria-label="Channel name"
+                    placeholder="tam-su-dem-khuya"
                     autoFocus
                     onKeyDown={(e) => e.key === 'Enter' && handleCreateChannel()}
                   />
@@ -795,27 +760,42 @@ const handleSelectChannel = (channel: Channel) => {
               </div>
             </div>
 
-            <div className="bg-layer-0 px-6 py-4 flex gap-3 justify-end">
-              <button onClick={() => setShowCreateChannel(false)} className="text-sm text-fg-2 hover:text-fg hover:underline cursor-pointer px-4 py-2 transition-colors">
+            <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
+              <button onClick={() => setShowCreateChannel(false)} className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors">
                 Cancel
               </button>
               <button
                 onClick={handleCreateChannel}
                 disabled={!newChannelName.trim()}
-                className="bg-accent-500 hover:bg-accent-400 disabled:opacity-50 disabled:cursor-not-allowed text-on-primary text-sm font-medium px-6 py-2 rounded cursor-pointer transition-colors"
+                className="btn-primary text-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
-                Create Channel
+                Create channel
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Context Menu */}
-      {contextMenu && (
+      {contextMenu && createPortal(
         <div
           ref={contextMenuRef}
-          className="fixed z-60 bg-surface rounded-[2px] py-1.5 min-w-[180px] border border-line-strong"
+          role="menu"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              setContextMenu(null);
+              return;
+            }
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+            e.preventDefault();
+            const items = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('button')];
+            const i = items.indexOf(document.activeElement as HTMLButtonElement);
+            const next = e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+            items[next]?.focus();
+          }}
+          className="pop fixed z-60 rounded-xl p-1 min-w-[180px]"
           style={{
             top: Math.min(contextMenu.y, window.innerHeight - 200),
             left: Math.min(contextMenu.x, window.innerWidth - 200),
@@ -831,32 +811,24 @@ const handleSelectChannel = (channel: Channel) => {
                   setEditTopic(ch.topic || '');
                   setContextMenu(null);
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+                role="menuitem"
+              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
               >
                 <Edit2 className="w-4 h-4" />
-                Edit Channel
+                Edit channel
               </button>
-              <button
-                onClick={() => {
-                  openCreateChannel((contextMenu.target as Channel).categoryId ?? undefined);
-                  setContextMenu(null);
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
-              >
-                <UserPlus className="w-4 h-4" />
-                Create Channel
-              </button>
-              <div className="mx-2 my-1 border-t border-layer-5" />
+              <div className="mx-2.5 my-1 h-px bg-line" />
               <button
                 onClick={() => {
                   const ch = contextMenu.target as Channel;
                   setDeleteConfirm({ type: 'channel', id: ch._id, name: ch.name });
                   setContextMenu(null);
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-sm text-danger-400 hover:bg-danger-500 hover:text-white cursor-pointer transition-colors"
+                role="menuitem"
+              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors"
               >
                 <Trash2 className="w-4 h-4" />
-                Delete Channel
+                Delete channel
               </button>
             </>
           )}
@@ -869,52 +841,56 @@ const handleSelectChannel = (channel: Channel) => {
                   setEditName(cat.name);
                   setContextMenu(null);
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+                role="menuitem"
+              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
               >
                 <Edit2 className="w-4 h-4" />
-                Edit Category
+                Edit category
               </button>
               <button
                 onClick={() => {
                   openCreateChannel((contextMenu.target as any)._id);
                   setContextMenu(null);
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+                role="menuitem"
+              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
               >
                 <Plus className="w-4 h-4" />
-                Create Channel
+                Create channel
               </button>
-              <div className="mx-2 my-1 border-t border-layer-5" />
+              <div className="mx-2.5 my-1 h-px bg-line" />
               <button
                 onClick={() => {
                   const cat = contextMenu.target as any;
                   setDeleteConfirm({ type: 'category', id: cat._id, name: cat.name });
                   setContextMenu(null);
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-sm text-danger-400 hover:bg-danger-500 hover:text-white cursor-pointer transition-colors"
+                role="menuitem"
+              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors"
               >
                 <Trash2 className="w-4 h-4" />
-                Delete Category
+                Delete category
               </button>
             </>
           )}
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Delete Confirmation Modal */}
-      {deleteConfirm && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50" onClick={() => setDeleteConfirm(null)}>
-          <div className="bg-surface border border-line-strong rounded-[2px] w-full max-w-sm mx-4 overflow-hidden" onClick={(e) => e.stopPropagation()}>
+      {deleteConfirm && createPortal(
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4" onClick={() => setDeleteConfirm(null)} onKeyDown={(e) => e.key === 'Escape' && setDeleteConfirm(null)}>
+          <div className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none" onClick={(e) => e.stopPropagation()}>
             <div className="p-6">
-              <h3 className="text-fg font-bold text-lg mb-2">
-                Delete {deleteConfirm.type === 'channel' ? 'Channel' : 'Category'}
+              <h3 className="text-fg font-bold text-[18px] tracking-[-0.01em] mb-2">
+                Delete {deleteConfirm.type === 'channel' ? 'channel' : 'category'}?
               </h3>
               <p className="text-fg-2 text-sm">
                 Are you sure you want to delete{' '}
                 <strong className="text-fg">
                   {deleteConfirm.type === 'channel' ? `#${deleteConfirm.name}` : deleteConfirm.name}
                 </strong>
-                ? This cannot be undone.
+? This can't be undone.
                 {deleteConfirm.type === 'category' && (
                   <span className="block mt-1 text-fg-3 text-xs">
                     All channels in this category will become uncategorized.
@@ -922,45 +898,46 @@ const handleSelectChannel = (channel: Channel) => {
                 )}
               </p>
             </div>
-            <div className="bg-layer-0 px-6 py-4 flex gap-3 justify-end">
+            <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
               <button
                 onClick={() => setDeleteConfirm(null)}
-                className="text-sm text-fg-2 hover:text-fg hover:underline cursor-pointer px-4 py-2 transition-colors"
+                className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors"
               >
                 Cancel
               </button>
               <button
                 onClick={deleteConfirm.type === 'channel' ? handleDeleteChannel : handleDeleteCategory}
-                className="bg-danger-500 hover:bg-danger-400 text-white text-sm font-medium px-6 py-2 rounded cursor-pointer transition-colors"
+                className="btn-danger text-sm cursor-pointer transition-colors"
               >
-                Delete {deleteConfirm.type === 'channel' ? 'Channel' : 'Category'}
+                Delete {deleteConfirm.type === 'channel' ? 'channel' : 'category'}
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Edit Channel/Category Modal */}
-      {editTarget && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50" onClick={() => setEditTarget(null)}>
-          <div className="bg-surface border border-line-strong rounded-[2px] w-full max-w-sm mx-4 overflow-hidden" onClick={(e) => e.stopPropagation()}>
+      {editTarget && createPortal(
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4" onClick={() => setEditTarget(null)}>
+          <div className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none" onClick={(e) => e.stopPropagation()}>
             <div className="p-6">
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-fg font-bold text-lg">
-                  Edit {editTarget.type === 'channel' ? 'Channel' : 'Category'}
+                <h3 className="text-fg font-bold text-[18px] tracking-[-0.01em]">
+                  Edit {editTarget.type === 'channel' ? 'channel' : 'category'}
                 </h3>
-                <button onClick={() => setEditTarget(null)} className="text-fg-3 hover:text-fg cursor-pointer p-1 rounded hover:bg-layer-4 transition-colors">
-                  <X className="w-5 h-5" />
+                <button onClick={() => setEditTarget(null)} aria-label="Close" className="w-8 h-8 -mr-1.5 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors">
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-              <label className="block text-xs font-bold text-fg-2 uppercase tracking-wider mb-2">
-                {editTarget.type === 'channel' ? 'Channel' : 'Category'} Name
+              <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">
+                {editTarget.type === 'channel' ? 'Channel' : 'Category'} name
               </label>
               <input
                 type="text"
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
-                className="w-full bg-layer-0 text-fg-2 text-sm px-3 py-2 rounded border border-layer-5 focus:outline-none focus:border-accent-500 mb-4"
+                className="w-full input text-sm px-3 py-2 mb-4"
                 autoFocus
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
@@ -972,8 +949,8 @@ const handleSelectChannel = (channel: Channel) => {
               />
               {editTarget.type === 'channel' && (
                 <>
-                  <label className="block text-xs font-bold text-fg-2 uppercase tracking-wider mb-2">
-                    Channel Topic
+                  <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">
+                    Topic
                   </label>
                   <textarea
                     value={editTopic}
@@ -981,15 +958,15 @@ const handleSelectChannel = (channel: Channel) => {
                     placeholder="What is this channel about?"
                     rows={3}
                     maxLength={1024}
-                    className="w-full bg-layer-0 text-fg-2 text-sm px-3 py-2 rounded border border-layer-5 focus:outline-none focus:border-accent-500 resize-none"
+                    className="w-full input text-sm px-3 py-2 resize-none"
                   />
                 </>
               )}
             </div>
-            <div className="bg-layer-0 px-6 py-4 flex gap-3 justify-end">
+            <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
               <button
                 onClick={() => setEditTarget(null)}
-                className="text-sm text-fg-2 hover:text-fg hover:underline cursor-pointer px-4 py-2 transition-colors"
+                className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors"
               >
                 Cancel
               </button>
@@ -1004,33 +981,66 @@ const handleSelectChannel = (channel: Channel) => {
                     : !editName.trim() ||
                       (editName.trim() === editTarget.name && editTopic.trim() === (editTarget.topic || ''))
                 }
-                className="bg-accent-500 hover:bg-accent-400 disabled:opacity-50 disabled:cursor-not-allowed text-on-primary text-sm font-medium px-6 py-2 rounded cursor-pointer transition-colors"
+                className="btn-primary text-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
                 Save
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Delete Server Confirmation Modal */}
-      {deleteServerConfirm && currentServer && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50" onClick={() => { setDeleteServerConfirm(false); setDeleteServerName(''); }}>
-          <div className="bg-surface border border-line-strong rounded-[2px] w-full max-w-md mx-4 overflow-hidden" onClick={(e) => e.stopPropagation()}>
+      {leaveConfirm && currentServer && createPortal(
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4" onClick={() => setLeaveConfirm(false)} onKeyDown={(e) => e.key === 'Escape' && setLeaveConfirm(false)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="leave-title" className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none" onClick={(e) => e.stopPropagation()}>
             <div className="p-6">
-              <h3 className="text-fg font-bold text-xl mb-2">Delete '{currentServer.name}'</h3>
-              <div className="bg-warning-500/10 border border-warning-500/30 rounded-[2px] p-3 mb-4">
-                <p className="text-warning-400 text-sm font-medium mb-1">Are you sure you want to delete this server?</p>
-                <p className="text-fg-3 text-xs">This action cannot be undone. This will permanently delete the server, all channels, messages, and remove all members.</p>
+              <h3 id="leave-title" className="text-fg font-bold text-[18px] tracking-[-0.01em] mb-2">Leave {currentServer.name}?</h3>
+              <p className="text-fg-2 text-sm">You'll stop seeing its channels. To come back you need a new invite.</p>
+            </div>
+            <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
+              <button autoFocus onClick={() => setLeaveConfirm(false)} className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors">
+                Stay
+              </button>
+              <button
+                onClick={async () => {
+                  setLeaveConfirm(false);
+                  try {
+                    await serverApi.leaveServer(currentServer._id);
+                    useServerStore.getState().removeServer(currentServer._id);
+                    toast.success(`You left ${currentServer.name}`);
+                  } catch {
+                    toast.error("Couldn't leave the server. Check your connection and try again.");
+                  }
+                }}
+                className="btn-danger text-sm cursor-pointer"
+              >
+                Leave server
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {deleteServerConfirm && currentServer && createPortal(
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4" onClick={() => { setDeleteServerConfirm(false); setDeleteServerName(''); }}>
+          <div className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none" onClick={(e) => e.stopPropagation()}>
+            <div className="p-6">
+              <h3 className="text-fg font-bold text-[18px] tracking-[-0.01em] mb-2">Delete {currentServer.name}?</h3>
+              <div className="bg-[var(--mention-tint)] rounded-lg p-3 mb-4">
+                <p className="text-mention text-sm font-semibold mb-0.5">This can't be undone.</p>
+                <p className="text-fg-2 text-[13px]">Every channel and message goes, and everyone is removed from the server.</p>
               </div>
-              <label className="block text-xs font-bold text-fg-2 uppercase tracking-wider mb-2">
-                Enter server name to confirm
+              <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">
+                Type the server name to confirm
               </label>
               <input
                 type="text"
                 value={deleteServerName}
                 onChange={(e) => setDeleteServerName(e.target.value)}
-                className="w-full bg-layer-0 text-fg-2 text-sm px-3 py-2 rounded border border-layer-5 focus:outline-none focus:border-danger-500"
+                className="w-full input text-sm px-3 py-2"
                 placeholder={currentServer.name}
                 autoFocus
                 onKeyDown={(e) => {
@@ -1039,23 +1049,24 @@ const handleSelectChannel = (channel: Channel) => {
                 }}
               />
             </div>
-            <div className="bg-layer-0 px-6 py-4 flex gap-3 justify-end">
+            <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
               <button
                 onClick={() => { setDeleteServerConfirm(false); setDeleteServerName(''); }}
-                className="text-sm text-fg-2 hover:text-fg hover:underline cursor-pointer px-4 py-2 transition-colors"
+                className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors"
               >
                 Cancel
               </button>
               <button
                 onClick={handleDeleteServer}
                 disabled={deleteServerName !== currentServer.name}
-                className="bg-danger-500 hover:bg-danger-400 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium px-6 py-2 rounded cursor-pointer transition-colors"
+                className="btn-danger text-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
-                Delete Server
+                Delete server
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {userVolumeMenu && (

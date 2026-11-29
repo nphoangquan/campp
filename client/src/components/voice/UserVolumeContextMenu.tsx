@@ -22,31 +22,42 @@ export default function UserVolumeContextMenu({ userId, displayName, x, y, onClo
         onClose();
       }
     };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', handler);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [onClose]);
 
   return createPortal(
     <div
       ref={ref}
-      className="fixed z-[100] w-56 p-3 rounded-lg bg-surface-2 border border-line shadow-xl"
-      style={{ left: Math.min(x, window.innerWidth - 224), top: Math.min(y, window.innerHeight - 120) }}
+      role="dialog"
+      aria-label={`${displayName} volume`}
+      className="pop fixed z-[100] w-60 p-3 rounded-xl animate-[pop-in_140ms_ease-out] motion-reduce:animate-none"
+      style={{ left: Math.min(x, window.innerWidth - 248), top: Math.min(y, window.innerHeight - 130) }}
       onClick={(e) => e.stopPropagation()}
     >
-      <p className="text-fg-2 text-xs font-medium mb-2 truncate" title={displayName}>
-        {displayName}
-      </p>
-      <p className="text-fg-3 text-2xs mb-2">User volume</p>
+      <div className="flex items-baseline justify-between gap-2 mb-2">
+        <label htmlFor={`vol-${userId}`} className="text-fg text-[13px] font-semibold truncate" title={displayName}>
+          {displayName}
+        </label>
+        <span className="text-fg-3 text-xs tabular-nums shrink-0">{Math.round(volume * 100)}%</span>
+      </div>
       <input
+        id={`vol-${userId}`}
         type="range"
         min={0}
         max={1}
         step={0.01}
         value={volume}
         onChange={(e) => setUserVolume(userId, parseFloat(e.target.value))}
-        className="w-full h-2 rounded-full appearance-none bg-layer-4 cursor-pointer accent-accent-500"
+        className="w-full cursor-pointer accent-[var(--fg)]"
+        autoFocus
       />
-      <p className="text-fg-3 text-2xs mt-1">{Math.round(volume * 100)}%</p>
+      <p className="text-fg-3 text-xs mt-1">Only changes how loud they are for you.</p>
     </div>,
     document.body
   );

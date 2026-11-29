@@ -10,7 +10,7 @@ export async function toggleReaction(req: Request, res: Response): Promise<void>
     const { emoji } = req.body;
     const userId = req.user!.userId;
 
-    if (!emoji || typeof emoji !== 'string') {
+    if (!emoji || typeof emoji !== 'string' || emoji.length > 64) {
         res.status(400).json({ error: 'Emoji is required' });
         return;
     }

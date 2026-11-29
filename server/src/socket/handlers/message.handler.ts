@@ -161,6 +161,9 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
     socket.on('toggleReaction', async (data: { messageId: string; emoji: string },
         callback?: (res: { success: boolean; error?: string }) => void) => {
         try {
+            if (typeof data?.emoji !== 'string' || !data.emoji || data.emoji.length > 64) {
+                callback?.({ success: false, error: 'Invalid emoji' }); return;
+            }
             const message = await Message.findById(data.messageId);
             if (!message || message.deleted) { callback?.({ success: false, error: 'Message not found' }); return; }
 

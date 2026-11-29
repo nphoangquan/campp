@@ -4,16 +4,20 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "emoji": "node scripts/build-emoji.mjs",
+    "predev": "node scripts/build-emoji.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/build-emoji.mjs",
     "build": "tsc && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@phosphor-icons/react": "^2.1.10",
     "@tailwindcss/vite": "^4.2.1",
+    "@twemoji/svg": "^15.0.0",
     "axios": "^1.13.5",
     "date-fns": "^4.1.0",
-    "emoji-picker-react": "^4.18.0",
-    "lucide-react": "^0.575.0",
+    "emojibase-data": "^18.0.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.13.1",

@@ -148,14 +148,24 @@ export const useMessageStore = create<MessageState>((set, get) => ({
       messageCache: updateMessageInCache(s.messageCache, message._id, () => message),
     })),
 
+  // A deleted message leaves no trace in the list; replies to it say the original is gone.
   removeMessage: (messageId) =>
-    set((s) => ({
-      messageCache: updateMessageInCache(s.messageCache, messageId, (m) => ({
-        ...m,
-        deleted: true,
-        content: '',
-      })),
-    })),
+    set((s) => {
+      const next: typeof s.messageCache = {};
+      for (const [cid, data] of Object.entries(s.messageCache)) {
+        if (!data.messages.some((m) => m._id === messageId || m.replyTo?._id === messageId)) {
+          next[cid] = data;
+          continue;
+        }
+        next[cid] = {
+          ...data,
+          messages: data.messages
+            .filter((m) => m._id !== messageId)
+            .map((m) => (m.replyTo?._id === messageId ? { ...m, replyTo: { ...m.replyTo, content: '', deleted: true } } : m)),
+        };
+      }
+      return { messageCache: next };
+    }),
 
   updateReactions: (messageId, reactions) =>
     set((s) => ({

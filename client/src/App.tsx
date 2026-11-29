@@ -5,6 +5,7 @@ import { useAuthStore } from './stores/useAuthStore';
 import { useTheme } from './hooks/useTheme';
 
 import { authApi } from './services/api/auth.api';
+import { refreshSession } from './services/api/session';
 import { setDesktopNotificationsEnabled } from './hooks/useNotifications';
 import AppLoader from './components/ui/AppLoader';
 import LoginPage from './pages/LoginPage';
@@ -35,30 +36,45 @@ export default function App() {
 
   // Kiem tra session khi app load: refresh truoc de co token, roi getMe
   useEffect(() => {
-    const BASE = import.meta.env.VITE_API_URL || '/api';
-    const refreshUrl = BASE.replace(/\/$/, '') + '/auth/refresh-token';
-
-    fetch(refreshUrl, { method: 'POST', credentials: 'include' })
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.accessToken) {
-          useAuthStore.getState().setAccessToken(data.accessToken);
-          return authApi.getMe();
-        }
-        throw new Error('No token');
-      })
-      .then(({ user }) => {
-        if (user.desktopNotifications === false) {
-          setDesktopNotificationsEnabled(false);
-        }
-        setAuth(user, useAuthStore.getState().accessToken!);
-      })
-      .catch(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Restore the session. A busy or unreachable server is retried with backoff instead of
+    // signing the person out; only a real 401/403 ends the session.
+    const restore = async (attempt = 0): Promise<void> => {
+      const r = await refreshSession();
+      if (cancelled) return;
+      if (r.status === 'expired') {
         logout();
-      })
-      .finally(() => {
         setLoading(false);
-      });
+        return;
+      }
+      if (r.status === 'unavailable') {
+        const wait = Math.min(Math.max(r.retryAfterMs, 1000 * 2 ** attempt), 15000);
+        timer = setTimeout(() => restore(attempt + 1), wait);
+        return;
+      }
+      useAuthStore.getState().setAccessToken(r.accessToken);
+      try {
+        const { user } = await authApi.getMe();
+        if (cancelled) return;
+        if (user.desktopNotifications === false) setDesktopNotificationsEnabled(false);
+        setAuth(user, useAuthStore.getState().accessToken!);
+        setLoading(false);
+      } catch (err) {
+        const code = (err as { response?: { status?: number } })?.response?.status;
+        if (code === 401 || code === 403) {
+          logout();
+          setLoading(false);
+        } else if (!cancelled) {
+          timer = setTimeout(() => restore(attempt + 1), Math.min(1000 * 2 ** attempt, 15000));
+        }
+      }
+    };
+    restore();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [setAuth, logout, setLoading]);
 
   useEffect(() => {
@@ -70,7 +86,7 @@ export default function App() {
     return (
       <>
         <Toaster
-          position="top-right"
+          position="bottom-right"
           theme={resolvedTheme}
           toastOptions={{
             style: {
@@ -91,7 +107,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <Toaster
-        position="top-right"
+        position="bottom-right"
         theme={resolvedTheme}
         toastOptions={{
           style: {

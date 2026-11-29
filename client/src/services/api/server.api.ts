@@ -111,4 +111,34 @@ export const serverApi = {
   deleteCategory: async (categoryId: string): Promise<void> => {
     await apiClient.delete(`/servers/categories/${categoryId}`);
   },
+
+  listEmojis: async (serverId: string): Promise<{ emojis: CustomEmoji[]; limit: number }> => {
+    const res = await apiClient.get(`/servers/${serverId}/emojis`);
+    return res.data;
+  },
+
+  /** image: a data URL (PNG, GIF, WebP or JPEG, at most 256 KB). */
+  createEmoji: async (serverId: string, name: string, image: string): Promise<{ emoji: CustomEmoji }> => {
+    const res = await apiClient.post(`/servers/${serverId}/emojis`, { name, image });
+    return res.data;
+  },
+
+  renameEmoji: async (serverId: string, emojiId: string, name: string): Promise<{ emoji: CustomEmoji }> => {
+    const res = await apiClient.patch(`/servers/${serverId}/emojis/${emojiId}`, { name });
+    return res.data;
+  },
+
+  deleteEmoji: async (serverId: string, emojiId: string): Promise<void> => {
+    await apiClient.delete(`/servers/${serverId}/emojis/${emojiId}`);
+  },
 };
+
+export interface CustomEmoji {
+  _id: string;
+  serverId: string;
+  name: string;
+  url: string;
+  animated: boolean;
+  createdBy: string;
+  createdAt: string;
+}

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight } from '../ui/icons';
 
 export function PlateHeading({ title, lede }: { title: string; lede?: ReactNode }) {
   return (
@@ -153,7 +153,7 @@ export function CodeInput({
             onChange={(e) => setAt(i, e.target.value)}
             onKeyDown={(e) => onKeyDown(i, e)}
             onFocus={(e) => e.target.select()}
-            className="peer w-full h-16 bg-surface-2 text-fg text-center font-pixel text-[32px] tabular-nums rounded-[2px] border-0 outline-none focus:bg-fg caret-link disabled:opacity-60"
+            className="peer w-full h-16 bg-surface-2 text-fg text-center font-bold text-[30px] tabular-nums rounded-lg border-0 outline-none focus:bg-fg caret-link disabled:opacity-60"
           />
           <span
             aria-hidden="true"
@@ -163,7 +163,7 @@ export function CodeInput({
               'peer-focus:border-t-[5px] peer-focus:border-solid peer-focus:border-tick-now',
             ].join(' ')}
           />
-          <span aria-hidden="true" className="absolute inset-0 rounded-[2px] pointer-events-none peer-focus:ring-2 peer-focus:ring-fg" />
+          <span aria-hidden="true" className="absolute inset-0 rounded-lg pointer-events-none peer-focus:ring-2 peer-focus:ring-fg" />
         </div>
       ))}
     </div>

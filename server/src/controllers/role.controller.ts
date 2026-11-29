@@ -60,7 +60,7 @@ export async function createRole(req: Request, res: Response): Promise<void> {
     const role = await Role.create({
       name: (name || 'new role').trim(),
       type: 'member',
-      color: color || '#99AAB5',
+      color: color || '#5f646a',
       permissions: rolePerms,
       position,
       serverId: sid,
@@ -321,9 +321,9 @@ export async function toggleVip(req: Request, res: Response): Promise<void> {
 
 export async function initDefaultRoles(serverId: string): Promise<string[]> {
   const roles = await Role.insertMany([
-    { name: 'Admin', type: 'admin', color: '#ED4245', permissions: ADMIN_PERMISSIONS, position: 2, serverId, isSystemRole: true },
-    { name: 'Moderator', type: 'moderator', color: '#FAA61A', permissions: MODERATOR_PERMISSIONS, position: 1, serverId, isSystemRole: true },
-    { name: 'Member', type: 'member', color: '#99AAB5', permissions: MEMBER_PERMISSIONS, position: 0, serverId, isSystemRole: true },
+    { name: 'Admin', type: 'admin', color: '#6a35c9', permissions: ADMIN_PERMISSIONS, position: 2, serverId, isSystemRole: true },
+    { name: 'Moderator', type: 'moderator', color: '#0b6f63', permissions: MODERATOR_PERMISSIONS, position: 1, serverId, isSystemRole: true },
+    { name: 'Member', type: 'member', color: '#5f646a', permissions: MEMBER_PERMISSIONS, position: 0, serverId, isSystemRole: true },
   ]);
   return roles.map((r) => String(r._id));
 }

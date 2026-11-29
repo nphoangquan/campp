@@ -12,9 +12,23 @@ export function parseMentions(content: string): {
   const seenUser = new Set<string>();
   const seenRole = new Set<string>();
 
+  // Usernames may contain dots ("minhanh.ng"); a trailing dot is sentence punctuation, not part of the name.
+  const dottedRegex = /@([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+)/g;
+  const dottedStarts = new Set<number>();
+  let d: RegExpExecArray | null;
+  while ((d = dottedRegex.exec(content)) !== null) {
+    const raw = d[1];
+    dottedStarts.add(d.index);
+    if (raw.length <= 32 && !seenUser.has(raw.toLowerCase())) {
+      seenUser.add(raw.toLowerCase());
+      usernames.push(raw);
+    }
+  }
+
   const mentionRegex = /@([a-zA-Z0-9_][a-zA-Z0-9_\s]*?)(?=\s|$|@|,|\.|!|\?|\)|])/g;
   let m: RegExpExecArray | null;
   while ((m = mentionRegex.exec(content)) !== null) {
+    if (dottedStarts.has(m.index)) continue;
     const raw = m[1].trim();
     const lower = raw.toLowerCase();
     if (lower === 'everyone' || lower === 'here') continue;

@@ -25,3 +25,10 @@ export function avatarStyle(id: string | undefined | null): CSSProperties {
   const c = identityColor(id);
   return { backgroundColor: `color-mix(in oklab, ${c} 16%, var(--surface))`, color: c };
 }
+
+/** Up to two initials, so "Hội Bạn Thân" reads as "HB" rather than one letter. */
+export function initials(name: string) {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const pick = words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2);
+  return pick.toUpperCase();
+}

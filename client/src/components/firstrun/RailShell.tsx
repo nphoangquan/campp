@@ -35,7 +35,7 @@ export function Wordmark() {
         <span className="block w-px h-7 bg-fg" />
         <span className="block w-4 h-[7px] border-y-2 border-tick-now" />
       </span>
-      <span className="font-pixel text-[22px] leading-none tracking-[0.06em]">CAMP</span>
+      <span className="font-bold text-[20px] leading-none tracking-[0.06em]">CAMP</span>
     </Link>
   );
 }
@@ -89,7 +89,7 @@ export default function RailShell({ steps, aside, plateKey, children }: Props) {
                     {s.label}
                   </span>
                   <span
-                    className={`block mt-1 font-pixel text-[12px] tracking-[0.1em] uppercase ${
+                    className={`block mt-1 font-bold text-[12px] tracking-[0.1em] uppercase ${
                       s.state === 'current' ? 'text-fg' : 'text-fg-4'
                     }`}
                   >

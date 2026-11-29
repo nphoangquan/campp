@@ -6,6 +6,8 @@ import { Server } from '../models/Server';
 import { sendMessageSchema, editMessageSchema } from '../validators/server.validator';
 import { getMemberChannelPermissions, hasChannelPermission } from '../utils/channelPermission';
 import { Permissions } from '../utils/permissions';
+import { getIO } from '../socket';
+import { resolveMentions, createMentionNotifications } from '../services/notification.service';
 
 export async function getMessages(req: Request, res: Response): Promise<void> {
   const { channelId } = req.params;
@@ -31,7 +33,7 @@ export async function getMessages(req: Request, res: Response): Promise<void> {
       res.status(403).json({ error: 'You do not have permission to read messages in this channel' }); return;
     }
 
-    const query: Record<string, unknown> = { channelId };
+    const query: Record<string, unknown> = { channelId, deleted: { $ne: true } };
     if (beforeId) query._id = { $lt: beforeId };
 
     const messages = await Message.find(query)
@@ -73,8 +75,13 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
       res.status(403).json({ error: 'You do not have permission to send messages in this channel' }); return;
     }
 
+    // Same mention handling as the socket path, so REST-sent messages reach the inbox too.
+    const content = result.data.content;
+    const { mentionIds, everyoneIds, hereIds } = await resolveMentions(content, channel.serverId, userId);
+
     const messageData: Record<string, unknown> = {
-      content: result.data.content, authorId: userId, channelId, serverId: channel.serverId, type: 'default',
+      content, authorId: userId, channelId, serverId: channel.serverId, type: 'default',
+      mentions: [...mentionIds, ...everyoneIds, ...hereIds],
     };
 
     if (result.data.replyTo) {
@@ -90,6 +97,8 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
     }
 
     const message = await Message.create(messageData);
+    createMentionNotifications(message._id, message.channelId, message.serverId, userId, content)
+      .catch((err) => console.error('createMentionNotifications error:', err));
     const populated = await Message.findById(message._id)
       .populate('authorId', 'username displayName avatar banner status')
       .populate({
@@ -172,6 +181,8 @@ export async function deleteMessage(req: Request, res: Response): Promise<void> 
     message.content = '';
     await message.save();
 
+    // same event the socket path sends, so open clients drop it and mark replies to it
+    getIO()?.to(`channel:${message.channelId}`).emit('messageDeleted', { messageId, channelId: message.channelId });
     res.json({ message: { _id: messageId, deleted: true, channelId: message.channelId } });
   } catch (error) {
     console.error('Delete message error:', error);

@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 
-export type ActivityKind = 'online' | 'idle' | 'offline' | 'voice-join' | 'voice-leave' | 'message' | 'join';
+/**
+ * Only events worth turning your head for reach the band. "Idle" is never news, so it
+ * isn't a kind at all, and a person flapping online/offline is collapsed (see push).
+ */
+export type ActivityKind = 'online' | 'offline' | 'voice-join' | 'voice-leave' | 'message' | 'join';
 
 export interface ActivityEvent {
   id: string;
@@ -18,7 +22,8 @@ interface ActivityState {
   clear: () => void;
 }
 
-const MAX = 24;
+const MAX = 16;
+const FLAP_MS = 2 * 60 * 1000;
 let seq = 0;
 
 /** Recent live activity in the open server, newest first, for the live band. */
@@ -26,9 +31,18 @@ export const useActivityStore = create<ActivityState>((set) => ({
   events: [],
   push: (e) =>
     set((s) => {
-      // Collapse repeats: the same person doing the same thing in the same place.
-      const rest = s.events.filter((x) => !(x.userId === e.userId && x.kind === e.kind && x.place === e.place));
-      return { events: [{ ...e, id: `a${++seq}`, at: Date.now() }, ...rest].slice(0, MAX) };
+      const now = Date.now();
+      let rest = s.events;
+      if (e.kind === 'online' || e.kind === 'offline') {
+        // A presence flip that undoes a recent opposite flip cancels it instead of adding noise.
+        const opposite = e.kind === 'online' ? 'offline' : 'online';
+        const recent = rest.find((x) => x.userId === e.userId && x.kind === opposite && now - x.at < FLAP_MS);
+        if (recent) return { events: rest.filter((x) => x !== recent) };
+        rest = rest.filter((x) => !(x.userId === e.userId && (x.kind === 'online' || x.kind === 'offline')));
+      } else {
+        rest = rest.filter((x) => !(x.userId === e.userId && x.kind === e.kind && x.place === e.place));
+      }
+      return { events: [{ ...e, id: `a${++seq}`, at: now }, ...rest].slice(0, MAX) };
     }),
   clear: () => set({ events: [] }),
 }));

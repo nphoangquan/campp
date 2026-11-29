@@ -64,13 +64,18 @@ export const useServerStore = create<ServerState>((set) => ({
       m._id === userId ? { ...m, ...profile } : m
     ),
   })),
-  setUnreadCounts: (counts) => set({ unreadCounts: counts }),
+  // The channel being read never shows an unread count, even if a count fetch lands after it was cleared.
+  setUnreadCounts: (counts) => set((s) => {
+    const next = { ...counts };
+    if (s.currentChannel?._id) delete next[s.currentChannel._id];
+    return { unreadCounts: next };
+  }),
   clearUnread: (channelId) => set((s) => {
     const next = { ...s.unreadCounts };
     delete next[channelId];
     return { unreadCounts: next };
   }),
-  incrementUnread: (channelId) => set((s) => ({
+  incrementUnread: (channelId) => set((s) => (s.currentChannel?._id === channelId ? {} : {
     unreadCounts: {
       ...s.unreadCounts,
       [channelId]: (s.unreadCounts[channelId] || 0) + 1,

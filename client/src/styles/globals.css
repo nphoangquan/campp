@@ -13,6 +13,7 @@
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-raised: var(--raised);
+  --color-pop: var(--pop-bg);
   --color-rail: var(--rail);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
@@ -29,7 +30,9 @@
   --color-link: var(--link);
   --color-mention: var(--mention);
   --color-unread: #e4ae39;
-  --color-chip-red: #c92f2f;
+  --shadow-pop: 0 1px 2px rgba(18, 19, 20, 0.06), 0 12px 32px -8px rgba(18, 19, 20, 0.22);
+  --shadow-soft: 0 1px 2px rgba(18, 19, 20, 0.05), 0 4px 12px -4px rgba(18, 19, 20, 0.10);
+  --color-chip-red: #b02525;
   --color-tick-now: var(--tick-now);
 
   /* Legacy accent names now resolve to the new roles:
@@ -56,11 +59,10 @@
   --color-warning-500: #F59E0B;
   --color-danger-300: var(--mention);
   --color-danger-400: var(--mention);
-  --color-danger-500: #eb4b4b;
+  --color-danger-500: #d63a3a;
 
   /* Font */
   --font-sans: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
-  --font-pixel: 'Tiny5', 'Be Vietnam Pro', monospace;
   --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
 
   /* Extra font size */
@@ -72,6 +74,7 @@
 :root {
   --bg: #e9edf1;
   --surface: #ffffff;
+  --pop-bg: #ffffff;
   --surface-2: #f3f5f8;
   --raised: #e2e7ec;
   --rail: #dde3e9;
@@ -79,39 +82,40 @@
   --line-strong: #c6d0da;
   --fg: #121314;
   --fg-2: #34373b;
-  --fg-3: #55595e;
+  --fg-3: #474b50;
   --fg-4: #5f646a;
   --primary: #121314;
   --primary-hover: #34373b;
   --on-primary: #ffffff;
   --link: #3653e8;
-  --mention: #c92f2f;
+  --mention: #b02525;
   --mention-tint: rgba(235, 75, 75, 0.08);
   --tick-now: #c98200;
   --unread-tint: rgba(228, 174, 57, 0.16);
   --online: #1f9d55;
   --idle: #c98200;
-  --id-0: #3653e8;
-  --id-1: #7a3fe0;
-  --id-2: #b522c8;
-  --id-3: #c2410c;
-  --id-4: #0b7366;
-  --id-5: #85590a;
+  --id-0: #0b6f63;
+  --id-1: #6a35c9;
+  --id-2: #1f6a9a;
+  --id-3: #a3245f;
+  --id-4: #5a6512;
+  --id-5: #8a4b1f;
   --band: #121314;
   --band-2: #26282b;
   --band-fg: #e9edf1;
   /* Identity colours tuned for the always-black band */
-  --idb-0: #8197ff;
-  --idb-1: #a57bff;
-  --idb-2: #e36bf0;
-  --idb-3: #ff9f5a;
-  --idb-4: #4fd1c5;
-  --idb-5: #e4ae39;
+  --idb-0: #3fd1bf;
+  --idb-1: #a98bff;
+  --idb-2: #6cc3f0;
+  --idb-3: #f07aa8;
+  --idb-4: #b9c25a;
+  --idb-5: #d99a6c;
   color-scheme: light;
 }
 [data-theme='dark'] {
   --bg: #121314;
   --surface: #1a1c1e;
+  --pop-bg: #26282b;
   --surface-2: #202225;
   --raised: #26282b;
   --rail: #0d0e0f;
@@ -131,12 +135,12 @@
   --unread-tint: rgba(228, 174, 57, 0.14);
   --online: #3dd68c;
   --idle: #e4ae39;
-  --id-0: #8197ff;
-  --id-1: #a57bff;
-  --id-2: #e36bf0;
-  --id-3: #ff9f5a;
-  --id-4: #4fd1c5;
-  --id-5: #e4ae39;
+  --id-0: #3fd1bf;
+  --id-1: #a98bff;
+  --id-2: #6cc3f0;
+  --id-3: #f07aa8;
+  --id-4: #b9c25a;
+  --id-5: #d99a6c;
   --band: #050506;
   --band-2: #1a1c1e;
   color-scheme: dark;
@@ -198,6 +202,14 @@
 
   ::selection { background: var(--fg); color: var(--bg); }
 
+  :focus { outline: none; }
+  input[type='search']::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+  :focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--link) 70%, transparent);
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
+
   /* Respect reduced motion preference */
   @media (prefers-reduced-motion: reduce) {
     *,
@@ -213,7 +225,7 @@
 /* Components */
 @layer components {
   .btn-primary {
-    @apply bg-primary text-on-primary font-semibold px-4 py-2 rounded-[2px]
+    @apply bg-primary text-on-primary font-semibold px-4 py-2 rounded-lg
            hover:bg-primary-hover
            focus:outline-none focus-visible:ring-2 focus-visible:ring-link focus-visible:ring-offset-2 focus-visible:ring-offset-surface
            disabled:opacity-50 disabled:cursor-not-allowed
@@ -221,15 +233,30 @@
   }
 
   .btn-secondary {
-    @apply bg-surface text-fg font-semibold px-4 py-2 rounded-[2px] border border-line-strong
-           hover:bg-surface-2
+    @apply bg-surface-2 text-fg font-semibold px-4 py-2 rounded-lg
+           hover:bg-raised
            focus:outline-none focus-visible:ring-2 focus-visible:ring-link
            disabled:opacity-50 disabled:cursor-not-allowed
            transition-colors duration-150 cursor-pointer;
   }
 
+  /* Floating layers (menus, popovers, cards). Dark lifts them one tone above the columns
+     so a menu never reads as part of the sidebar under it. */
+  .pop {
+    background: var(--pop-bg);
+    box-shadow: 0 0 0 1px var(--line), var(--shadow-pop);
+  }
+  [data-theme='dark'] .pop {
+    background: var(--pop-bg);
+    box-shadow: 0 0 0 1px var(--line-strong), var(--shadow-pop);
+  }
+  [data-theme='dark'] .pop .hover\:bg-surface-2:hover,
+  [data-theme='dark'] .pop .bg-surface-2 {
+    background: color-mix(in oklab, var(--fg) 8%, var(--raised));
+  }
+
   .btn-danger {
-    @apply bg-danger-500 text-white font-semibold px-4 py-2 rounded-[2px]
+    @apply bg-danger-500 text-white font-semibold px-4 py-2 rounded-lg
            hover:brightness-110
            focus:outline-none focus-visible:ring-2 focus-visible:ring-danger-500/40
            disabled:opacity-50 disabled:cursor-not-allowed
@@ -237,22 +264,24 @@
   }
 
   .btn-ghost {
-    @apply bg-transparent text-fg-3 font-medium px-3 py-1.5 rounded-[2px]
+    @apply bg-transparent text-fg-3 font-medium px-3 py-1.5 rounded-lg
            hover:bg-surface-2 hover:text-fg
            focus:outline-none focus-visible:ring-2 focus-visible:ring-link
            transition-colors duration-150 cursor-pointer;
   }
 
   .input {
-    @apply w-full bg-surface text-fg placeholder-fg-4
-           border border-line-strong rounded-[2px] px-3 py-2
-           focus:outline-none focus:border-fg focus:ring-1 focus:ring-fg/20
+    @apply w-full bg-surface-2 text-fg placeholder-fg-4
+           border border-transparent rounded-lg px-3 py-2
+           hover:bg-raised
+           focus:outline-none focus:bg-surface focus:border-line-strong focus:ring-4 focus:ring-link/15
            transition-colors duration-150;
   }
 }
 
 @keyframes band-scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 @keyframes typing-dot { 0%, 60%, 100% { transform: translateY(0); opacity: .45; } 30% { transform: translateY(-3px); opacity: 1; } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
 @keyframes live-blink { 0% { opacity: 1; } 50% { opacity: 0.25; } }
 
 /* First-run world: the calibrated rail, now on the shared light/dark theme */
@@ -383,3 +412,16 @@
   }
   @keyframes fr-busy { to { background-position: 40px 0; } }
 }
+
+/* Emoji: Twemoji art inline with text (1.375em like most chat apps), large when a message is only emoji */
+img.emoji,
+.emoji-text {
+  display: inline-block;
+  width: 1.375em;
+  height: 1.375em;
+  vertical-align: -0.3em;
+  object-fit: contain;
+  margin: 0 0.05em;
+}
+.emoji-text { width: auto; height: auto; vertical-align: baseline; }
+img.emoji-jumbo { width: 3rem; height: 3rem; vertical-align: middle; margin: 0 0.1em 0 0; }

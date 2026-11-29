@@ -66,6 +66,10 @@ for (const [username] of people) {
   }
 }
 
+// Roles in the showcase server: an Admin and a Moderator next to the owner.
+await call(`/servers/${hoi._id}/members/${ids['bao.vu']}/role`, { method: 'PATCH', token: tok['khoa.ng'], body: { role: 'admin' } });
+await call(`/servers/${hoi._id}/members/${ids['linh_tran']}/role`, { method: 'PATCH', token: tok['khoa.ng'], body: { role: 'moderator' } });
+
 const chRes = await call(`/servers/${hoi._id}/channels`, { token: tok['khoa.ng'] });
 const channels = [...chRes.categories.flatMap((c) => c.channels), ...(chRes.uncategorized || [])];
 const text = (channels || []).filter((c) => c.type === 'text');
@@ -76,15 +80,18 @@ const say = async (who, content, channel = general, extra = {}) =>
   (await call(`/channels/${channel._id}/messages`, { method: 'POST', token: tok[who], body: { content, ...extra } })).message;
 
 await say('huy.pham', 'Chào cả nhà, server mới set up xong rồi nhé 🎉');
-await say('khoa.ng', 'Tối nay ai vào Lobby chơi Valorant không, thiếu 2 đứa');
+await say('khoa.ng', 'Tối nay ai vào voice Gaming chơi Valorant không, thiếu 2 đứa');
 const m1 = await say('linh_tran', 'Mình vào sau 15p nhé, đang ăn tối');
 await say('tuan.le', 'cho mình 1 slot, mình leo rank từ chiều tới giờ vẫn kẹt Gold 2 😭');
-await say('bao.vu', '@minhanh clip hôm qua đỉnh quá, up lên #clips đi');
+await say('bao.vu', '@minhanh.ng clip hôm qua đỉnh quá, up lên #clips đi');
 await say('khoa.ng', 'Có ai xem trận chung kết hôm qua chưa? Ván 3 lật kèo kinh khủng', general, { replyTo: m1?._id });
-await say('quynh', 'Link highlight nè: https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+await say('quynh', 'Patch notes mới nè, buff Jett: https://playvalorant.com/en-us/news/');
 await say('huy.pham', '**Nhắc nhẹ:** cuối tuần này offline ở quận 3 nha, ai đi thì react ✅');
 await say('minhanh.ng', 'Để tối mình up, đang render lại cho nét hơn');
 if (other) {
   for (let i = 0; i < 6; i++) await say(['khoa.ng', 'bao.vu', 'linh_tran'][i % 3], `Clip số ${i + 1} của tuần này`, other);
 }
+await mongoose.connect('mongodb://localhost:27017/campp_preview');
+await mongoose.connection.db.collection('channels').updateMany({ name: 'general', type: 'text' }, { $set: { topic: 'Chuyện trên trời dưới đất · tối nay 21h vào voice Gaming' } });
+await mongoose.disconnect();
 console.log(JSON.stringify({ login: 'minhanhng@preview.local', password: PASSWORD, server: hoi._id, invite: hoi.inviteCode }));

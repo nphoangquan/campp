@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { VariableSizeList as List } from 'react-window';
-import { MoreVertical, X, Crown, Search, Shield, Volume2, Check } from 'lucide-react';
-import UserProfilePopup from '../ui/UserProfilePopup';
+import { MoreVertical, X, Crown, Search, Shield, Volume2, Check } from '../ui/icons';
+import UserProfilePopup, { profileAnchor, type ProfileAnchor } from '../ui/UserProfilePopup';
 import { useServerStore } from '../../stores/useServerStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { roleApi, moderationApi } from '../../services/api/moderation.api';
@@ -38,7 +38,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
   const [reason, setReason] = useState('');
   const [muteDuration, setMuteDuration] = useState(5);
   const [roles, setRoles] = useState<Role[]>([]);
-  const [profilePopup, setProfilePopup] = useState<{ user: User; position: { x: number; y: number }; isServerOwner?: boolean } | null>(null);
+  const [profilePopup, setProfilePopup] = useState<{ user: User; position: ProfileAnchor; isServerOwner?: boolean } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<User[]>([]);
   const [searching, setSearching] = useState(false);
@@ -172,7 +172,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
         toast.success('Member muted');
       }
     } catch {
-      toast.error(`Failed to ${action} member`);
+      toast.error(`Couldn't ${action} this member. You may not have permission.`);
     }
     setShowReasonModal(null);
     setReason('');
@@ -185,7 +185,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
       await moderationApi.unmute(currentServer._id, memberId);
       toast.success('Member unmuted');
     } catch {
-      toast.error('Failed to unmute');
+      toast.error("Couldn't unmute. Try again.");
     }
     setMenuMemberId(null);
   };
@@ -199,7 +199,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
       useServerStore.getState().updateServer(server);
       toast.success(`Role "${role.name}" assigned`);
     } catch {
-      toast.error('Failed to assign role');
+      toast.error("Couldn't assign the role. Try again.");
     } finally {
       setAssigningRole(null);
       setShowRoleSubmenu(false);
@@ -270,13 +270,16 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
     return (
       <div
         key={member._id}
-        className={`flex items-center gap-2.5 px-2 h-[42px] mx-1 rounded-[2px] hover:bg-surface-2 transition-colors group/member relative cursor-default`}
+        data-profile-anchor
+        className={`flex items-center gap-2.5 px-2 h-[42px] mx-1 rounded-lg hover:bg-surface-2 transition-colors group/member relative cursor-default`}
       >
         <button
           type="button"
+          tabIndex={-1}
+          aria-hidden="true"
           onClick={(e) => {
             e.stopPropagation();
-            setProfilePopup({ user: effectiveMember, position: { x: e.clientX, y: e.clientY }, isServerOwner: isServerOwner });
+            setProfilePopup({ user: effectiveMember, position: profileAnchor(e), isServerOwner: isServerOwner });
           }}
           className="relative shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
         >
@@ -297,7 +300,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setProfilePopup({ user: effectiveMember, position: { x: e.clientX, y: e.clientY }, isServerOwner: isServerOwner });
+                setProfilePopup({ user: effectiveMember, position: profileAnchor(e), isServerOwner: isServerOwner });
               }}
               className="text-[14px] truncate font-semibold text-left hover:underline underline-offset-2 cursor-pointer"
               style={{ color: nameColor }}
@@ -332,7 +335,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
               }
             }}
             aria-label={`Manage ${effectiveMember.displayName}`}
-            className="opacity-0 group-hover/member:opacity-100 focus-visible:opacity-100 text-fg-3 hover:text-fg cursor-pointer transition-all p-1 rounded-[2px] hover:bg-raised"
+            className="opacity-0 group-hover/member:opacity-100 focus-visible:opacity-100 text-fg-3 hover:text-fg cursor-pointer transition-all p-1 rounded-lg hover:bg-raised"
           >
             <MoreVertical className="w-4 h-4" />
           </button>
@@ -363,18 +366,18 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
     return createPortal(
       <div
         ref={menuRef}
-        className="fixed z-[100] bg-surface rounded-[2px] py-1.5 w-48 border border-line-strong"
+        className="pop fixed z-[100] rounded-xl p-1 w-48"
         style={{
           left: Math.min(menuPosition.x + 4, window.innerWidth - 200),
           top: Math.min(menuPosition.y, window.innerHeight - 320),
         }}
       >
-        <div className="px-3 py-1.5 border-b border-layer-5 mb-1">
+        <div className="px-3 py-1.5 border-b border-line mb-1">
           <p className="text-fg text-xs font-semibold truncate">{member.displayName}</p>
           <p className="text-fg-4 text-2xs capitalize">Current role: {memberCurrentRole}</p>
         </div>
 
-        {/* Manage Roles submenu — opens below so it stays on screen (member list is on the right) */}
+        {/* Manage roles submenu — opens below so it stays on screen (member list is on the right) */}
         <div className="relative">
           <button
             type="button"
@@ -382,13 +385,13 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
               e.stopPropagation();
               setShowRoleSubmenu(!showRoleSubmenu);
             }}
-            className="w-full text-left px-3 py-1.5 text-sm text-fg-2 hover:bg-accent-500 hover:text-on-primary cursor-pointer transition-colors rounded-sm flex items-center gap-2"
+            className="w-full text-left px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors rounded-lg flex items-center gap-2"
           >
             <Shield className="w-3.5 h-3.5" />
-            Manage Roles
+            Manage roles
           </button>
           {showRoleSubmenu && (
-            <div className="absolute left-0 top-full mt-0.5 bg-surface rounded-[2px] py-1.5 w-52 border border-line-strong z-[101] max-h-64 overflow-y-auto">
+            <div className="pop absolute left-0 top-full mt-0.5 rounded-xl p-1 w-52 z-[101] max-h-64 overflow-y-auto">
               <p className="px-3 py-1 text-fg-3 text-2xs font-bold uppercase">Assign server role</p>
               {assignableServerRoles.length === 0 ? (
                 <p className="px-3 py-2 text-fg-4 text-2xs">No server roles to assign</p>
@@ -404,7 +407,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
                         handleAssignRole(menuMemberId, role);
                       }}
                       disabled={assigningRole === role._id || isCurrentRole}
-                      className={`w-full text-left px-3 py-1.5 text-sm cursor-pointer transition-colors rounded-sm flex items-center gap-2 ${isCurrentRole ? 'text-accent-400 bg-accent-500/10' : 'text-fg-2 hover:bg-accent-500 hover:text-on-primary'} disabled:opacity-50`}
+                      className={`w-full text-left px-2.5 h-9 text-sm cursor-pointer transition-colors rounded-lg flex items-center gap-2 ${isCurrentRole ? 'text-fg font-semibold bg-surface-2' : 'text-fg-2 hover:bg-surface-2 hover:text-fg'} disabled:opacity-50`}
                     >
                       <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: role.color }} />
                       {role.name}
@@ -415,7 +418,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
               )}
               {customRoles.length > 0 && (
                 <>
-                  <p className="px-3 py-1.5 pt-2 text-fg-3 text-2xs font-bold uppercase border-t border-layer-5 mt-1">Custom roles</p>
+                  <p className="px-3 py-1.5 pt-2 text-fg-3 text-2xs font-bold uppercase border-t border-line mt-1">Custom roles</p>
                   {customRoles.map((role) => {
                     const hasCustomRole = memberCustomRoleIds.includes(role._id);
                     return (
@@ -427,7 +430,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
                           handleToggleCustomRole(menuMemberId, role);
                         }}
                         disabled={assigningRole === role._id}
-                        className={`w-full text-left px-3 py-1.5 text-sm cursor-pointer transition-colors rounded-sm flex items-center gap-2 ${hasCustomRole ? 'text-accent-400 bg-accent-500/10' : 'text-fg-2 hover:bg-accent-500 hover:text-on-primary'} disabled:opacity-50`}
+                        className={`w-full text-left px-2.5 h-9 text-sm cursor-pointer transition-colors rounded-lg flex items-center gap-2 ${hasCustomRole ? 'text-fg font-semibold bg-surface-2' : 'text-fg-2 hover:bg-surface-2 hover:text-fg'} disabled:opacity-50`}
                       >
                         <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: role.color }} />
                         {role.name}
@@ -443,26 +446,26 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
 
         <button
           onClick={() => { setShowReasonModal({ action: 'mute', memberId: member._id, memberName: member.displayName }); }}
-          className="w-full text-left px-3 py-1.5 text-sm text-fg-2 hover:bg-accent-500 hover:text-on-primary cursor-pointer transition-colors rounded-sm mx-0"
+          className="w-full text-left px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors rounded-lg mx-0"
         >
           Mute
         </button>
         <button
           onClick={() => handleUnmute(member._id)}
-          className="w-full text-left px-3 py-1.5 text-sm text-fg-2 hover:bg-accent-500 hover:text-on-primary cursor-pointer transition-colors rounded-sm"
+          className="w-full text-left px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors rounded-lg"
         >
           Unmute
         </button>
-        <div className="h-px bg-layer-5 my-1 mx-2" />
+        <div className="h-px bg-line my-1 mx-2.5" />
         <button
           onClick={() => { setShowReasonModal({ action: 'kick', memberId: member._id, memberName: member.displayName }); }}
-          className="w-full text-left px-3 py-1.5 text-sm text-danger-400 hover:bg-danger-500 hover:text-white cursor-pointer transition-colors rounded-sm"
+          className="w-full text-left px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors rounded-lg"
         >
           Kick
         </button>
         <button
           onClick={() => { setShowReasonModal({ action: 'ban', memberId: member._id, memberName: member.displayName }); }}
-          className="w-full text-left px-3 py-1.5 text-sm text-danger-400 hover:bg-danger-500 hover:text-white cursor-pointer transition-colors rounded-sm"
+          className="w-full text-left px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors rounded-lg"
         >
           Ban
         </button>
@@ -493,12 +496,12 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
 
   return (
     <>
-      <aside aria-label="Members" className="w-60 shrink-0 bg-surface border-l border-line flex flex-col h-full">
+      <aside aria-label="Members" className="w-60 shrink-0 bg-surface flex flex-col h-full">
         {showCloseButton && onClose && (
-          <div className="h-12 px-2 flex items-center border-b border-line shrink-0">
+          <div className="h-12 px-2 flex items-center shrink-0">
             <button
               onClick={onClose}
-              className="p-2 rounded text-fg-3 hover:text-fg hover:bg-layer-4 transition-colors"
+              className="w-10 h-10 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors"
               aria-label="Close member list"
             >
               <X className="w-5 h-5" />
@@ -506,7 +509,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
             <span className="text-fg font-semibold text-sm">Members</span>
           </div>
         )}
-        <div className="px-2 h-12 flex items-center border-b border-line shrink-0">
+        <div className="px-2 h-12 flex items-center shrink-0">
           <div className="relative w-full">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-fg-3" />
             <input
@@ -515,7 +518,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search members"
               aria-label="Search members"
-              className="w-full bg-surface-2 text-fg text-[13px] pl-8 pr-2 h-8 rounded-[2px] border border-transparent focus:outline-none focus:border-fg focus:bg-surface placeholder-fg-4 transition-colors"
+              className="w-full bg-surface-2 text-fg text-[13px] pl-8 pr-2 h-8 rounded-lg focus:outline-none focus-visible:outline-none focus:ring-4 focus:ring-link/15 focus:bg-surface focus:shadow-[inset_0_0_0_1px_var(--line-strong)] placeholder-fg-4 transition-colors"
             />
           </div>
         </div>
@@ -523,7 +526,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
           {searchQuery.trim() ? (
             searching ? (
               <div className="flex items-center justify-center py-8">
-                <div className="w-5 h-5 border-2 border-accent-500/30 border-t-accent-500 rounded-full animate-spin" />
+                <div className="w-5 h-5 border-2 border-line-strong border-t-fg rounded-full animate-spin" />
               </div>
             ) : useVirtualList ? (
               <List
@@ -592,14 +595,14 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
       )}
 
       {/* Moderation modal */}
-      {showReasonModal && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50" onClick={() => setShowReasonModal(null)}>
-          <div className="bg-surface border border-line-strong rounded-[2px] w-full max-w-md mx-4 overflow-hidden" onClick={(e) => e.stopPropagation()}>
+      {showReasonModal && createPortal(
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4" onClick={() => setShowReasonModal(null)} onKeyDown={(e) => e.key === 'Escape' && setShowReasonModal(null)}>
+          <div className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none" onClick={(e) => e.stopPropagation()}>
             <div className="p-6">
               <div className="flex items-center justify-between mb-1">
-                <h3 className="text-fg font-bold text-lg capitalize">{showReasonModal.action} Member</h3>
-                <button onClick={() => setShowReasonModal(null)} className="text-fg-3 hover:text-fg cursor-pointer p-1 rounded hover:bg-layer-4 transition-colors">
-                  <X className="w-5 h-5" />
+                <h3 className="text-fg font-bold text-[18px] tracking-[-0.01em]">{showReasonModal.action === 'kick' ? 'Kick' : showReasonModal.action === 'ban' ? 'Ban' : 'Mute'} {showReasonModal.memberName}?</h3>
+                <button onClick={() => setShowReasonModal(null)} aria-label="Close" className="w-8 h-8 -mr-1.5 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors">
+                  <X className="w-4 h-4" />
                 </button>
               </div>
               <p className="text-fg-3 text-sm mb-5">
@@ -612,7 +615,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
 
               {showReasonModal.action === 'mute' && (
                 <div className="mb-4">
-                  <label className="block text-xs font-bold text-fg-2 uppercase tracking-wider mb-2">Duration</label>
+                  <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">Duration</label>
                   <div className="grid grid-cols-3 gap-2">
                     {[
                       { value: 1, label: '1 min' },
@@ -625,9 +628,10 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
                       <button
                         key={opt.value}
                         onClick={() => setMuteDuration(opt.value)}
-                        className={`px-3 py-2 rounded-[2px] text-sm font-medium cursor-pointer transition-colors ${muteDuration === opt.value
-                          ? 'bg-accent-500 text-on-primary'
-                          : 'bg-layer-3 text-fg-2 hover:bg-layer-4'
+                        aria-pressed={muteDuration === opt.value}
+                        className={`h-9 rounded-lg text-sm font-medium cursor-pointer transition-colors ${muteDuration === opt.value
+                          ? 'bg-fg text-bg font-semibold'
+                          : 'bg-surface-2 text-fg-2 hover:bg-raised hover:text-fg'
                           }`}
                       >
                         {opt.label}
@@ -638,34 +642,30 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
               )}
 
               <div className="mb-2">
-                <label className="block text-xs font-bold text-fg-2 uppercase tracking-wider mb-2">Reason</label>
+                <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">Reason</label>
                 <textarea
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   className="input text-sm resize-none h-20"
-                  placeholder="Enter a reason (optional)..."
+                  placeholder="Optional. Shows up in the audit log."
                 />
               </div>
             </div>
 
-            <div className="bg-layer-0 px-6 py-4 flex gap-3 justify-end">
-              <button onClick={() => setShowReasonModal(null)} className="text-sm text-fg-2 hover:text-fg hover:underline cursor-pointer px-4 py-2 transition-colors">
+            <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
+              <button onClick={() => setShowReasonModal(null)} className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors">
                 Cancel
               </button>
               <button
                 onClick={handleAction}
-                className={`text-sm font-medium px-6 py-2 rounded cursor-pointer transition-colors ${showReasonModal.action === 'ban'
-                  ? 'bg-danger-500 text-on-primary hover:bg-danger-400'
-                  : showReasonModal.action === 'kick'
-                    ? 'bg-warning-500 text-on-primary hover:brightness-110'
-                    : 'bg-accent-500 text-on-primary hover:bg-accent-400'
-                  }`}
+                className={`${showReasonModal.action === 'mute' ? 'btn-primary' : 'btn-danger'} text-sm cursor-pointer`}
               >
                 {showReasonModal.action === 'kick' ? 'Kick' : showReasonModal.action === 'ban' ? 'Ban' : 'Mute'}
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

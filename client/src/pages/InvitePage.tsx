@@ -114,7 +114,7 @@ export default function InvitePage() {
   return (
     <RailShell steps={steps} aside={aside} plateKey="invite">
       <div className="flex items-center gap-5 mb-6">
-        <div className="w-16 h-16 shrink-0 bg-primary text-on-primary flex items-center justify-center overflow-hidden rounded-[2px]">
+        <div className="w-16 h-16 shrink-0 bg-primary text-on-primary flex items-center justify-center overflow-hidden rounded-lg">
           {preview.icon ? (
             <img src={preview.icon} alt="" className="w-full h-full object-cover" />
           ) : (
@@ -129,14 +129,14 @@ export default function InvitePage() {
       <dl className="flex gap-8 border-y-[1.5px] border-fg py-4 mb-8">
         <div>
           <dt className="fr-label text-fg-3">Online now</dt>
-          <dd className="mt-1 flex items-center gap-2 font-pixel text-[30px] leading-none">
+          <dd className="mt-1 flex items-center gap-2 font-bold text-[28px] leading-none">
             <span aria-hidden="true" className="block w-3 h-3 rounded-full bg-online ring-1 ring-fg" />
             {preview.onlineCount.toLocaleString()}
           </dd>
         </div>
         <div>
           <dt className="fr-label text-fg-3">Members</dt>
-          <dd className="mt-1 font-pixel text-[30px] leading-none">{preview.memberCount.toLocaleString()}</dd>
+          <dd className="mt-1 font-bold text-[28px] leading-none">{preview.memberCount.toLocaleString()}</dd>
         </div>
       </dl>
       {joinError && <div className="mb-4"><ErrorLine>{joinError}</ErrorLine></div>}

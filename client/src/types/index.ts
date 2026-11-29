@@ -85,7 +85,7 @@ export interface Message {
   channelId: string;
   serverId: string;
   type: MessageType;
-  replyTo: { _id: string; content: string; authorId: string | User } | null;
+  replyTo: { _id: string; content: string; authorId: string | User; deleted?: boolean } | null;
   attachments: Attachment[];
   reactions: Reaction[];
   mentions?: string[];

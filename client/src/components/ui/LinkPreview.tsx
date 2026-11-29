@@ -74,13 +74,13 @@ export default function LinkPreview({ url, className = '' }: Props) {
       href={url}
       target="_blank"
       rel="noopener noreferrer"
-      className={`block mt-2 rounded-[2px] overflow-hidden border border-line-strong hover:border-fg-4 bg-surface transition-colors max-w-[400px] ${className}`}
+      className={`block mt-2 rounded-xl overflow-hidden bg-surface shadow-[var(--shadow-soft)] hover:bg-surface-2 transition-colors max-w-[400px] ${className}`}
     >
       <div className="flex bg-surface">
         <div className="flex-1 min-w-0 p-3">
           <p className="text-fg-3 text-xs truncate mb-0.5">{siteName}</p>
           {preview.title && (
-            <p className="text-accent-400 font-medium text-sm truncate hover:underline">
+            <p className="text-link font-semibold text-sm truncate hover:underline">
               {preview.title}
             </p>
           )}

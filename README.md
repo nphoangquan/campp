@@ -168,3 +168,9 @@ campp/
 - Auth: JWT (access + refresh)
 - Voice: WebRTC
 - Media: Cloudinary
+- Icons: [Phosphor](https://phosphoricons.com) (MIT)
+- Emoji: [Twemoji](https://github.com/jdecked/twemoji) graphics (CC-BY 4.0) with [emojibase](https://emojibase.dev) data (MIT), bundled at build time by `client/scripts/build-emoji.mjs`
+
+## Credits
+
+Emoji graphics by Twitter, Inc. and other contributors, licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/), via the Twemoji project.

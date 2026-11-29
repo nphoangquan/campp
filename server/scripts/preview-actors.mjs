@@ -33,7 +33,11 @@ const hoi = servers.find((s) => s.name.startsWith('Hội'));
 const ch = await call(`/servers/${hoi._id}/channels`, { token: sessions['khoa.ng'].token });
 const all = [...ch.categories.flatMap((c) => c.channels), ...(ch.uncategorized || [])];
 const voice = all.filter((c) => c.type === 'voice');
+const otherServer = servers.find((s) => s.name === 'CS Study Group');
+const otherCh = otherServer ? await call(`/servers/${otherServer._id}/channels`, { token: sessions['linh_tran'].token }) : null;
+const otherGeneral = otherCh ? [...otherCh.categories.flatMap((c) => c.channels), ...(otherCh.uncategorized || [])].find((c) => c.type === 'text') : null;
 const general = all.find((c) => c.type === 'text' && c.name === 'general');
+const otherText = all.find((c) => c.type === 'text' && c.name !== 'general');
 
 const sockets = {};
 for (const u of actors) {
@@ -44,6 +48,16 @@ for (const u of actors) {
 }
 console.log('actors online:', actors.join(', '));
 
+// Varied chatter, so repeated runs don't stack the same line.
+const LINES = [
+  'Vào voice Gaming rồi nè, ai lên thì vào luôn 🎧',
+  'Ai còn thức không, làm 1 trận nữa đi',
+  'Mình out trước nha, mai đi làm sớm',
+  'Tối mai 9h tiếp nhé mọi người',
+  'Có ai rảnh xem giúp mình cái clip này không',
+];
+let lineIndex = Math.floor(Math.random() * LINES.length);
+
 // A steady trickle of activity: voice moves and presence changes.
 const script = [
   () => sockets['khoa.ng'].emit('joinVoice', voice[0]._id, () => {}),
@@ -51,8 +65,11 @@ const script = [
   () => sockets['tuan.le'].emit('updateStatus', 'idle'),
   () => sockets['bao.vu'].emit('joinVoice', voice[1]?._id ?? voice[0]._id, () => {}),
   () => sockets['quynh'].emit('updateStatus', 'dnd'),
-  () => call(`/channels/${general._id}/messages`, { method: 'POST', token: sessions['linh_tran'].token, body: { content: 'Vào Lobby rồi nè, ai lên thì vào luôn 🎧' } }),
+  () => call(`/channels/${general._id}/messages`, { method: 'POST', token: sessions['linh_tran'].token, body: { content: LINES[(lineIndex++) % LINES.length] } }),
   () => sockets['tuan.le'].emit('updateStatus', 'online'),
+  () => call(`/channels/${otherText._id}/messages`, { method: 'POST', token: sessions['bao.vu'].token, body: { content: 'Clip mới đây, xem thử nha' } }),
+  () => sockets['quynh'].emit('joinVoice', voice[0]._id, () => {}),
+  () => otherGeneral && call(`/channels/${otherGeneral._id}/messages`, { method: 'POST', token: sessions['linh_tran'].token, body: { content: 'Mai ôn chương 3 nha mọi người' } }),
 ];
 const started = Date.now();
 let i = 0;
@@ -62,8 +79,8 @@ while (Date.now() - started < RUN_FOR) {
     i++;
     await wait(2500);
   } else {
-    // keep the band moving: toggle one person between idle and online
-    sockets['tuan.le'].emit('updateStatus', i % 2 ? 'idle' : 'online');
+    // keep a little real activity flowing: a voice hop now and then
+    sockets['quynh'].emit(i % 2 ? 'leaveVoice' : 'joinVoice', ...(i % 2 ? [] : [voice[1]?._id ?? voice[0]._id]), () => {});
     i++;
     await wait(8000);
   }

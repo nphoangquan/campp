@@ -1,5 +1,8 @@
+import AmbientField from '../firstrun/AmbientField';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { UserPlus, Check, X, UserMinus, MessageSquare, Search } from 'lucide-react';
+import { UserPlus, Check, X, UserMinus, MessageSquare, Search, Users } from '../ui/icons';
+import StatusDot from '../ui/StatusDot';
+import { avatarStyle, nameStyle } from '../../utils/identity';
 import InboxButton from '../ui/InboxButton';
 import { useDMStore } from '../../stores/useDMStore';
 import { friendApi } from '../../services/api/friend.api';
@@ -23,6 +26,7 @@ export default function FriendsPage({ onOpenDM }: Props) {
   const [addUsername, setAddUsername] = useState('');
   const [searching, setSearching] = useState(false);
   const [sendingUsername, setSendingUsername] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadFriends = useCallback(async () => {
@@ -30,7 +34,7 @@ export default function FriendsPage({ onOpenDM }: Props) {
       const data = await friendApi.getFriends();
       setFriends(data.friends, data.incoming, data.outgoing);
     } catch {
-      toast.error('Failed to load friends');
+      toast.error("Couldn't load your friends. Try again.");
     }
   }, [setFriends]);
 
@@ -52,7 +56,7 @@ export default function FriendsPage({ onOpenDM }: Props) {
         const { users } = await friendApi.searchUsers(q);
         setSearchResults(users);
       } catch {
-        toast.error('Search failed');
+        toast.error("Search didn't go through. Try again.");
         setSearchResults([]);
       } finally {
         setSearching(false);
@@ -74,7 +78,7 @@ export default function FriendsPage({ onOpenDM }: Props) {
       setAddUsername('');
       setSearchResults([]);
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to send request';
+      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || "Couldn't send the request.";
       toast.error(msg);
     } finally {
       setSendingUsername(false);
@@ -88,7 +92,7 @@ export default function FriendsPage({ onOpenDM }: Props) {
       loadFriends();
       setSearchResults((prev) => prev.filter((u) => u._id !== targetId));
     } catch {
-      toast.error('Failed to send request');
+      toast.error("Couldn't send the request. Try again.");
     }
   };
 
@@ -98,7 +102,7 @@ export default function FriendsPage({ onOpenDM }: Props) {
       toast.success('Friend request accepted');
       loadFriends();
     } catch {
-      toast.error('Failed to accept');
+      toast.error("Couldn't accept the request. Try again.");
     }
   };
 
@@ -107,7 +111,7 @@ export default function FriendsPage({ onOpenDM }: Props) {
       await friendApi.declineRequest(targetId);
       loadFriends();
     } catch {
-      toast.error('Failed to decline');
+      toast.error("Couldn't decline the request. Try again.");
     }
   };
 
@@ -116,7 +120,7 @@ export default function FriendsPage({ onOpenDM }: Props) {
       await friendApi.cancelRequest(targetId);
       loadFriends();
     } catch {
-      toast.error('Failed to cancel');
+      toast.error("Couldn't cancel the request. Try again.");
     }
   };
 
@@ -126,7 +130,7 @@ export default function FriendsPage({ onOpenDM }: Props) {
       toast.success('Friend removed');
       loadFriends();
     } catch {
-      toast.error('Failed to remove friend');
+      toast.error("Couldn't remove this friend. Try again.");
     }
   };
 
@@ -135,290 +139,323 @@ export default function FriendsPage({ onOpenDM }: Props) {
       const { conversation } = await dmApi.getOrCreateConversation(targetId);
       onOpenDM(conversation._id);
     } catch {
-      toast.error('Failed to open DM');
+      toast.error("Couldn't open the conversation. Try again.");
     }
   };
 
-  const onlineFriends = friends.filter((f) => f.status !== 'offline');
+  const onlineFriends = friends.filter((f) => f.status !== 'offline' && f.status !== 'invisible');
   const filteredFriends = tab === 'online' ? onlineFriends : friends;
-  const displayFriends = searchQuery
-    ? filteredFriends.filter((f) =>
-        f.displayName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        f.username.toLowerCase().includes(searchQuery.toLowerCase())
-      )
+  const q = searchQuery.trim().toLowerCase();
+  const displayFriends = q
+    ? filteredFriends.filter((f) => f.displayName.toLowerCase().includes(q) || f.username.toLowerCase().includes(q))
     : filteredFriends;
-
-  const statusColor: Record<string, string> = {
-    online: 'bg-online', idle: 'bg-idle', dnd: 'bg-dnd', offline: 'bg-fg-4', invisible: 'bg-fg-4',
-  };
 
   const tabs: { key: Tab; label: string; count?: number }[] = [
     { key: 'online', label: 'Online', count: onlineFriends.length },
     { key: 'all', label: 'All', count: friends.length },
-    { key: 'pending', label: 'Pending', count: incoming.length + outgoing.length },
-    { key: 'add', label: 'Add Friend' },
+    { key: 'pending', label: 'Pending', count: incoming.length },
   ];
 
-  return (
-    <div className="flex-1 flex flex-col bg-layer-2 overflow-hidden">
-      {/* Header */}
-      <div className="h-12 px-4 flex items-center gap-4 border-b border-layer-4 shrink-0">
-        <div className="flex items-center gap-2 text-fg font-semibold flex-1 min-w-0">
-          <UserPlus className="w-5 h-5 text-fg-3 shrink-0" />
-          Friends
-        </div>
-        <div className="w-px h-6 bg-layer-5 shrink-0" />
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            onClick={() => setTab(t.key)}
-            className={`px-3 py-1 rounded text-sm font-medium cursor-pointer transition-colors ${
-              tab === t.key
-                ? t.key === 'add' ? 'bg-online text-white' : 'bg-layer-4 text-fg'
-                : 'text-fg-2 hover:text-fg hover:bg-layer-3'
-            }`}
-          >
-            {t.label}
-            {t.count !== undefined && t.count > 0 && (
-              <span className="ml-1.5 bg-layer-5 text-fg-2 text-2xs px-1.5 py-0.5 rounded-full">{t.count}</span>
+  const roundBtn = 'w-9 h-9 rounded-full bg-surface-2 flex items-center justify-center cursor-pointer transition-colors text-fg-2 hover:text-fg hover:bg-raised';
+
+  const Person = ({ u, sub, children }: { u: User; sub: React.ReactNode; children?: React.ReactNode }) => {
+    const status = u.status === 'invisible' ? 'offline' : u.status;
+    return (
+      <li className="group/row flex items-center gap-3 px-3 h-[60px] rounded-xl hover:bg-surface transition-colors">
+        <span className="relative shrink-0">
+          <span style={avatarStyle(u._id)} className="w-10 h-10 rounded-full flex items-center justify-center overflow-hidden">
+            {u.avatar ? (
+              <img src={u.avatar} alt="" className="w-full h-full object-cover" />
+            ) : (
+              <span className="text-sm font-semibold">{u.displayName.charAt(0).toUpperCase()}</span>
             )}
-          </button>
-        ))}
+          </span>
+          <StatusDot status={status} ringClass="ring-bg group-hover/row:ring-surface" className="absolute -bottom-0.5 -right-0.5" />
+        </span>
+        <span className="flex-1 min-w-0">
+          <span className="flex items-baseline gap-1.5 min-w-0">
+            <span style={nameStyle(u._id)} className="text-[15px] font-semibold truncate">{u.displayName}</span>
+            <span className="text-fg-4 text-[13px] truncate hidden sm:inline">@{u.username}</span>
+          </span>
+          <span className="block text-fg-3 text-[13px] truncate">{sub}</span>
+        </span>
+        <span className="flex gap-1.5 shrink-0">{children}</span>
+      </li>
+    );
+  };
+
+  const Section = ({ label, count }: { label: string; count: number }) => (
+    <p className="text-fg-3 text-[11px] font-semibold uppercase tracking-[0.08em] px-3 mt-2 mb-1.5">
+      {label} <span className="tabular-nums text-fg-4">{count}</span>
+    </p>
+  );
+
+  const Empty = ({ title, body, action }: { title: string; body: string; action?: React.ReactNode }) => (
+    <div className="relative overflow-hidden min-h-[360px] flex items-center justify-center rounded-xl">
+      <AmbientField contained />
+      <div className="relative text-center px-6">
+        <h2 className="text-[26px] leading-tight font-bold tracking-[-0.02em] text-fg">{title}</h2>
+        <p className="mt-3 text-fg-3 text-[15px] max-w-[38ch] mx-auto">{body}</p>
+        {action}
+      </div>
+    </div>
+  );
+
+  const STATUS_LABEL: Record<string, string> = { online: 'Online', idle: 'Idle', dnd: 'Do not disturb', offline: 'Offline', invisible: 'Offline' };
+
+  return (
+    <div className="flex-1 flex flex-col bg-bg min-w-0 overflow-hidden">
+      {/* Header */}
+      <div className="h-12 px-4 flex items-center gap-3 bg-surface shadow-[0_1px_0_var(--line)] relative z-[1] shrink-0">
+        <span className="hidden md:flex items-center gap-2 text-fg font-semibold text-[15px] shrink-0">
+          <Users className="w-[18px] h-[18px] text-fg-3" />
+          Friends
+        </span>
+        <div role="tablist" aria-label="Friends filter" className="flex items-center gap-0.5 p-0.5 rounded-lg bg-surface-2 overflow-x-auto min-w-0 [scrollbar-width:none]">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              role="tab"
+              aria-selected={tab === t.key}
+              onClick={() => setTab(t.key)}
+              className={`h-7 px-3 rounded-md text-[13px] font-semibold cursor-pointer transition-all whitespace-nowrap inline-flex items-center gap-1.5 ${
+                tab === t.key ? 'bg-surface text-fg shadow-[var(--shadow-soft)]' : 'text-fg-3 hover:text-fg'
+              }`}
+            >
+              {t.label}
+              {t.count !== undefined && t.count > 0 && (
+                <span
+                  className={`min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-bold tabular-nums flex items-center justify-center ${
+                    t.key === 'pending' ? 'bg-chip-red text-white' : 'bg-raised text-fg-2'
+                  }`}
+                >
+                  {t.count}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+        <button
+          onClick={() => setTab('add')}
+          aria-pressed={tab === 'add'}
+          className={`h-8 px-3 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition shrink-0 ${
+            tab === 'add' ? 'bg-surface-2 text-fg' : 'bg-fg text-bg hover:opacity-90'
+          }`}
+        >
+          <UserPlus className="w-4 h-4" />
+          <span className="hidden sm:inline">Add friend</span>
+        </button>
         <div className="ml-auto">
           <InboxButton />
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto">
-        {/* Add Friend tab */}
-        {tab === 'add' && (
-          <div className="p-6">
-            <h3 className="text-fg font-bold text-sm uppercase tracking-wider mb-1">Add Friend</h3>
-            <p className="text-fg-3 text-sm mb-4">You can add friends with their username. Search as you type or send a request directly.</p>
-
-            <div className="flex gap-2 mb-6">
-              <div className="flex-1 relative">
+        <div className="max-w-[880px] mx-auto px-4 sm:px-6 py-5">
+          {/* Add friend */}
+          {tab === 'add' && (
+            <>
+              <h2 className="text-fg font-bold text-[20px] tracking-[-0.01em]">Add a friend</h2>
+              <p className="text-fg-3 text-[15px] mt-1 mb-4">Type their username. Matches appear as you type, or press Enter to send the request straight away.</p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSendByUsername();
+                }}
+                className="flex items-center gap-2 h-12 pl-4 pr-1.5 rounded-xl bg-surface ring-1 ring-line focus-within:ring-line-strong shadow-[var(--shadow-soft)] transition-shadow"
+              >
+                <Search className="w-4 h-4 text-fg-4 shrink-0" />
                 <input
                   type="text"
                   value={addUsername}
                   onChange={(e) => setAddUsername(e.target.value)}
-                  className="input text-sm pr-10"
-                  placeholder="Enter a username..."
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSendByUsername();
-                  }}
+                  aria-label="Username"
+                  className="flex-1 min-w-0 bg-transparent text-[15px] text-fg placeholder-fg-4 focus:outline-none focus-visible:outline-none"
+                  placeholder="e.g. minhanh.ng"
+                  autoFocus
                 />
-                <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-3" />
+                <button
+                  type="submit"
+                  disabled={!addUsername.trim() || sendingUsername}
+                  className="h-9 px-4 rounded-lg bg-fg text-bg text-sm font-semibold hover:opacity-90 active:scale-[0.98] transition disabled:opacity-40 disabled:cursor-default cursor-pointer"
+                >
+                  {sendingUsername ? 'Sending…' : 'Send request'}
+                </button>
+              </form>
+
+              <div className="mt-5">
+                {searching && addUsername.trim() ? (
+                  <div className="space-y-1" aria-label="Searching">
+                    {[0, 1].map((k) => (
+                      <div key={k} className="h-[60px] rounded-xl bg-surface/60 animate-pulse motion-reduce:animate-none" />
+                    ))}
+                  </div>
+                ) : addUsername.trim() && searchResults.length === 0 ? (
+                  <p className="text-fg-3 text-sm px-3">Nobody goes by “{addUsername.trim()}”. Check the spelling, usernames are exact.</p>
+                ) : searchResults.length > 0 ? (
+                  <>
+                    <Section label="Matches" count={searchResults.length} />
+                    <ul className="space-y-0.5">
+                      {searchResults.map((u) => {
+                        const isFriend = friends.some((f) => f._id === u._id);
+                        const isPending = outgoing.some((f) => f._id === u._id);
+                        return (
+                          <Person key={u._id} u={u} sub={STATUS_LABEL[u.status] ?? 'Offline'}>
+                            {isFriend ? (
+                              <span className="h-8 px-3 rounded-lg bg-surface-2 text-fg-3 text-[13px] font-medium inline-flex items-center gap-1.5">
+                                <Check className="w-3.5 h-3.5" /> Friends
+                              </span>
+                            ) : isPending ? (
+                              <span className="h-8 px-3 rounded-lg bg-surface-2 text-fg-3 text-[13px] font-medium inline-flex items-center">Request sent</span>
+                            ) : (
+                              <button
+                                onClick={() => handleSendRequest(u._id)}
+                                className="h-8 px-3 rounded-lg bg-fg text-bg text-[13px] font-semibold hover:opacity-90 cursor-pointer transition inline-flex items-center gap-1.5"
+                              >
+                                <UserPlus className="w-3.5 h-3.5" /> Add
+                              </button>
+                            )}
+                          </Person>
+                        );
+                      })}
+                    </ul>
+                  </>
+                ) : null}
               </div>
-              <button
-                onClick={handleSendByUsername}
-                disabled={!addUsername.trim() || sendingUsername}
-                className="bg-accent-500 hover:bg-accent-400 disabled:opacity-50 disabled:cursor-not-allowed text-on-primary text-sm font-medium px-6 py-2 rounded cursor-pointer transition-colors"
-              >
-                {sendingUsername ? 'Sending...' : 'Send Friend Request'}
-              </button>
-            </div>
+            </>
+          )}
 
-            {searching && addUsername.trim() && (
-              <p className="text-fg-3 text-xs mb-2">Searching...</p>
-            )}
-
-            {!searching && addUsername.trim() && searchResults.length === 0 && (
-              <p className="text-fg-3 text-sm">No users found. Try a different username.</p>
-            )}
-
-            {searchResults.length > 0 && (
-              <div className="space-y-1">
-                <p className="text-fg-3 text-2xs font-bold uppercase tracking-wider mb-2">Search results</p>
-                {searchResults.map((u) => {
-                  const isFriend = friends.some((f) => f._id === u._id);
-                  const isPending = outgoing.some((f) => f._id === u._id);
-                  return (
-                    <div key={u._id} className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-layer-3 transition-colors">
-                      <div className="relative">
-                        <div className="w-9 h-9 rounded-full bg-accent-600 flex items-center justify-center overflow-hidden">
-                          {u.avatar ? (
-                            <img src={u.avatar} alt="" className="w-full h-full object-cover" />
-                          ) : (
-                            <span className="text-fg text-sm font-bold">{u.displayName.charAt(0).toUpperCase()}</span>
-                          )}
-                        </div>
-                        <div className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 ${statusColor[u.status]} border-[2.5px] border-layer-2 rounded-full`} />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <span className="text-fg text-sm font-medium">{u.displayName}</span>
-                        <span className="text-fg-3 text-xs ml-1.5">@{u.username}</span>
-                      </div>
-                      {isFriend ? (
-                        <span className="text-online text-xs font-medium">Already friends</span>
-                      ) : isPending ? (
-                        <span className="text-fg-3 text-xs font-medium">Request sent</span>
-                      ) : (
-                        <button
-                          onClick={() => handleSendRequest(u._id)}
-                          className="bg-accent-500 hover:bg-accent-400 text-on-primary text-xs font-medium px-3 py-1.5 rounded cursor-pointer transition-colors"
-                        >
-                          Send Request
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Pending tab */}
-        {tab === 'pending' && (
-          <div className="p-4">
-            {incoming.length > 0 && (
+          {/* Pending */}
+          {tab === 'pending' &&
+            (incoming.length === 0 && outgoing.length === 0 ? (
+              <Empty
+                title="No pending requests"
+                body="Requests people send you, and the ones you send, wait here until someone answers."
+                action={
+                  <button type="button" onClick={() => setTab('add')} className="btn-primary mt-6 inline-flex items-center gap-2">
+                    <UserPlus className="w-4 h-4" aria-hidden="true" /> Add friend
+                  </button>
+                }
+              />
+            ) : (
               <>
-                <p className="text-fg-3 text-2xs font-bold uppercase tracking-wider px-2 mb-2">
-                  Incoming &mdash; {incoming.length}
-                </p>
-                <div className="space-y-0.5 mb-4">
-                  {incoming.map((u) => (
-                    <div key={u._id} className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-layer-3 transition-colors group">
-                      <div className="w-9 h-9 rounded-full bg-accent-600 flex items-center justify-center overflow-hidden">
-                        {u.avatar ? (
-                          <img src={u.avatar} alt="" className="w-full h-full object-cover" />
-                        ) : (
-                          <span className="text-fg text-sm font-bold">{u.displayName.charAt(0).toUpperCase()}</span>
-                        )}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <span className="text-fg text-sm font-medium">{u.displayName}</span>
-                        <p className="text-fg-3 text-xs">Incoming Friend Request</p>
-                      </div>
-                      <div className="flex gap-1.5">
-                        <button
-                          onClick={() => handleAccept(u._id)}
-                          className="w-9 h-9 rounded-full bg-layer-4 hover:bg-online flex items-center justify-center cursor-pointer transition-colors"
-                          title="Accept"
-                        >
-                          <Check className="w-4 h-4 text-fg-2" />
-                        </button>
-                        <button
-                          onClick={() => handleDecline(u._id)}
-                          className="w-9 h-9 rounded-full bg-layer-4 hover:bg-danger-500 flex items-center justify-center cursor-pointer transition-colors"
-                          title="Decline"
-                        >
-                          <X className="w-4 h-4 text-fg-2" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                {incoming.length > 0 && (
+                  <>
+                    <Section label="Received" count={incoming.length} />
+                    <ul className="space-y-0.5 mb-5">
+                      {incoming.map((u) => (
+                        <Person key={u._id} u={u} sub="Wants to be friends">
+                          <button
+                            onClick={() => handleAccept(u._id)}
+                            className="h-8 px-3 rounded-lg bg-fg text-bg text-[13px] font-semibold hover:opacity-90 cursor-pointer transition inline-flex items-center gap-1.5"
+                          >
+                            <Check className="w-3.5 h-3.5" /> Accept
+                          </button>
+                          <button onClick={() => handleDecline(u._id)} className={`${roundBtn} w-8 h-8 hover:text-mention`} aria-label={`Decline ${u.displayName}`} title="Decline">
+                            <X className="w-4 h-4" />
+                          </button>
+                        </Person>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                {outgoing.length > 0 && (
+                  <>
+                    <Section label="Sent" count={outgoing.length} />
+                    <ul className="space-y-0.5">
+                      {outgoing.map((u) => (
+                        <Person key={u._id} u={u} sub="Waiting for an answer">
+                          <button
+                            onClick={() => handleCancel(u._id)}
+                            className="h-8 px-3 rounded-lg bg-surface-2 text-fg-2 text-[13px] font-medium hover:bg-raised hover:text-fg cursor-pointer transition-colors"
+                          >
+                            Cancel
+                          </button>
+                        </Person>
+                      ))}
+                    </ul>
+                  </>
+                )}
               </>
-            )}
+            ))}
 
-            {outgoing.length > 0 && (
-              <>
-                <p className="text-fg-3 text-2xs font-bold uppercase tracking-wider px-2 mb-2">
-                  Outgoing &mdash; {outgoing.length}
-                </p>
-                <div className="space-y-0.5">
-                  {outgoing.map((u) => (
-                    <div key={u._id} className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-layer-3 transition-colors">
-                      <div className="w-9 h-9 rounded-full bg-accent-600 flex items-center justify-center overflow-hidden">
-                        {u.avatar ? (
-                          <img src={u.avatar} alt="" className="w-full h-full object-cover" />
-                        ) : (
-                          <span className="text-fg text-sm font-bold">{u.displayName.charAt(0).toUpperCase()}</span>
-                        )}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <span className="text-fg text-sm font-medium">{u.displayName}</span>
-                        <p className="text-fg-3 text-xs">Outgoing Friend Request</p>
-                      </div>
-                      <button
-                        onClick={() => handleCancel(u._id)}
-                        className="w-9 h-9 rounded-full bg-layer-4 hover:bg-danger-500 flex items-center justify-center cursor-pointer transition-colors"
-                        title="Cancel"
-                      >
-                        <X className="w-4 h-4 text-fg-2" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-
-            {incoming.length === 0 && outgoing.length === 0 && (
-              <div className="text-center py-16">
-                <p className="text-fg-3 text-sm">No pending friend requests</p>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Online / All tabs */}
-        {(tab === 'online' || tab === 'all') && (
-          <div className="p-4">
-            <div className="px-2 mb-3">
-              <div className="relative">
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="input text-sm pl-9"
-                  placeholder="Search friends"
-                />
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-3" />
-              </div>
-            </div>
-
-            <p className="text-fg-3 text-2xs font-bold uppercase tracking-wider px-2 mb-2">
-              {tab === 'online' ? 'Online' : 'All Friends'} &mdash; {displayFriends.length}
-            </p>
-
-            <div className="space-y-0.5">
-              {displayFriends.map((friend) => (
-                <div key={friend._id} className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-layer-3 transition-colors group">
-                  <div className="relative">
-                    <div className="w-9 h-9 rounded-full bg-accent-600 flex items-center justify-center overflow-hidden">
-                      {friend.avatar ? (
-                        <img src={friend.avatar} alt="" className="w-full h-full object-cover" />
-                      ) : (
-                        <span className="text-fg text-sm font-bold">{friend.displayName.charAt(0).toUpperCase()}</span>
-                      )}
-                    </div>
-                    <div className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 ${statusColor[friend.status]} border-[2.5px] border-layer-2 rounded-full`} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <span className="text-fg text-sm font-medium">{friend.displayName}</span>
-                    <p className="text-fg-3 text-xs capitalize">{friend.status}</p>
-                  </div>
-                  <div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <button
-                      onClick={() => handleOpenDM(friend._id)}
-                      className="w-9 h-9 rounded-full bg-layer-4 hover:bg-layer-5 flex items-center justify-center cursor-pointer transition-colors"
-                      title="Message"
-                    >
-                      <MessageSquare className="w-4 h-4 text-fg-2" />
-                    </button>
-                    <button
-                      onClick={() => handleRemove(friend._id)}
-                      className="w-9 h-9 rounded-full bg-layer-4 hover:bg-danger-500 flex items-center justify-center cursor-pointer transition-colors"
-                      title="Remove Friend"
-                    >
-                      <UserMinus className="w-4 h-4 text-fg-2" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-
-              {displayFriends.length === 0 && (
-                <div className="text-center py-16">
-                  <p className="text-fg-3 text-sm">
-                    {tab === 'online' ? 'No friends are online right now.' : 'No friends yet. Add some!'}
-                  </p>
-                </div>
+          {/* Online / All */}
+          {(tab === 'online' || tab === 'all') && (
+            <>
+              {filteredFriends.length > 0 && (
+                <label className="flex items-center gap-2 h-10 px-3 mb-4 rounded-lg bg-surface-2 hover:bg-raised focus-within:bg-surface focus-within:ring-4 focus-within:ring-link/15 focus-within:shadow-[inset_0_0_0_1px_var(--line-strong)] transition-colors cursor-text">
+                  <Search className="w-4 h-4 text-fg-4 shrink-0" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    aria-label="Search friends"
+                    className="flex-1 min-w-0 bg-transparent text-sm text-fg placeholder-fg-4 focus:outline-none focus-visible:outline-none"
+                    placeholder="Search friends"
+                  />
+                </label>
               )}
-            </div>
-          </div>
-        )}
+
+              {displayFriends.length > 0 ? (
+                <>
+                  <Section label={tab === 'online' ? 'Online' : 'All friends'} count={displayFriends.length} />
+                  <ul className="space-y-0.5">
+                    {displayFriends.map((friend) => (
+                      <Person key={friend._id} u={friend} sub={STATUS_LABEL[friend.status] ?? 'Offline'}>
+                        {confirmRemove === friend._id ? (
+                          <>
+                            <button
+                              onClick={() => {
+                                setConfirmRemove(null);
+                                handleRemove(friend._id);
+                              }}
+                              className="h-8 px-3 rounded-lg bg-[var(--mention-tint)] text-mention text-[13px] font-semibold cursor-pointer"
+                            >
+                              Remove friend
+                            </button>
+                            <button onClick={() => setConfirmRemove(null)} className="h-8 px-3 rounded-lg bg-surface-2 text-fg-2 text-[13px] font-medium hover:bg-raised cursor-pointer">
+                              Keep
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button onClick={() => handleOpenDM(friend._id)} className={roundBtn} aria-label={`Message ${friend.displayName}`} title="Message">
+                              <MessageSquare className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => setConfirmRemove(friend._id)}
+                              className={`${roundBtn} hover:text-mention opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100`}
+                              aria-label={`Remove ${friend.displayName}`}
+                              title="Remove friend"
+                            >
+                              <UserMinus className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
+                      </Person>
+                    ))}
+                  </ul>
+                </>
+              ) : q ? (
+                <p className="text-fg-3 text-sm px-3">No friend matches “{searchQuery.trim()}”.</p>
+              ) : (
+                <Empty
+                  title={tab === 'online' ? 'Nobody online right now' : 'No friends yet'}
+                  body={
+                    tab === 'online'
+                      ? 'Friends show up here the moment they come online.'
+                      : 'Add people by username to message them directly and see when they are around.'
+                  }
+                  action={
+                    <button type="button" onClick={() => setTab('add')} className="btn-primary mt-6 inline-flex items-center gap-2">
+                      <UserPlus className="w-4 h-4" aria-hidden="true" /> Add friend
+                    </button>
+                  }
+                />
+              )}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

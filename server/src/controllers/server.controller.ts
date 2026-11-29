@@ -246,7 +246,7 @@ export async function getServerMembers(req: Request, res: Response): Promise<voi
 
     const searchLimit = search ? 100 : limit;
     const users = await User.find(match)
-      .select('username displayName avatar banner status activityStatus')
+      .select('username displayName avatar banner status activityStatus createdAt')
       .skip(offset).limit(searchLimit).lean();
 
     // Build role/attribute map from server members
