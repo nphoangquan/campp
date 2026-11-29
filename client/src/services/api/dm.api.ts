@@ -15,7 +15,10 @@ export const dmApi = {
     const res = await apiClient.get(`/dm/${conversationId}/messages`, { params });
     return res.data;
   },
-  sendMessage: async (conversationId: string, data: { content: string; attachments?: { url: string; type: string; name: string; size: number }[] }): Promise<{ message: DirectMessage }> => {
+  sendMessage: async (
+    conversationId: string,
+    data: { content: string; attachments?: { url: string; type: string; name: string; size: number }[] }
+  ): Promise<{ message: DirectMessage }> => {
     const res = await apiClient.post(`/dm/${conversationId}/messages`, data);
     return res.data;
   },

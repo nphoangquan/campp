@@ -66,5 +66,11 @@ export function useNotifications() {
     }
   }, []);
 
-  return { requestPermission, disableNotifications, showNotification, enabled, permission: typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : null };
+  return {
+    requestPermission,
+    disableNotifications,
+    showNotification,
+    enabled,
+    permission: typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : null,
+  };
 }

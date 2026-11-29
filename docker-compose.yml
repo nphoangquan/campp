@@ -25,7 +25,7 @@ services:
     container_name: camp-mongo
     restart: unless-stopped
     ports:
-      - "27017:27017"
+      - '27017:27017'
     volumes:
       # Gắn cả 2 path image khai báo VOLUME để tránh volume ẩn (tên hash)
       - mongo-data:/data/db
@@ -33,10 +33,10 @@ services:
     # Healthcheck: ping Mongo bằng mongosh, đợi đến khi DB thật sự sẵn sàng
     # → server sẽ chờ Mongo healthy trước khi khởi động (depends_on condition)
     healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
-      interval: 10s   # Kiểm tra mỗi 10 giây
-      timeout: 5s     # Timeout mỗi lần kiểm tra
-      retries: 5      # Thử tối đa 5 lần trước khi báo unhealthy
+      test: ['CMD', 'mongosh', '--eval', "db.adminCommand('ping')"]
+      interval: 10s # Kiểm tra mỗi 10 giây
+      timeout: 5s # Timeout mỗi lần kiểm tra
+      retries: 5 # Thử tối đa 5 lần trước khi báo unhealthy
       start_period: 20s # Chờ 20 giây đầu trước khi bắt đầu kiểm tra
 
   # --------------------------------------------------------
@@ -50,7 +50,7 @@ services:
     container_name: camp-server
     restart: unless-stopped
     ports:
-      - "5000:5000"
+      - '5000:5000'
     # Đọc biến môi trường từ file .env.docker (không commit)
     # env_file đọc TOÀN BỘ file — không cần liệt kê từng biến
     env_file:
@@ -60,6 +60,16 @@ services:
         # Chờ đến khi Mongo báo "healthy" (healthcheck pass)
         # Tránh server crash vì connect DB trước khi Mongo sẵn sàng
         condition: service_healthy
+    # /api/health trả 200 khi API chạy và MongoDB đã kết nối, 503 khi chưa sẵn sàng
+    # hoặc đang tắt (xem server/src/utils/lifecycle.ts)
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:5000/api/health >/dev/null || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    # Server tự tắt êm khi nhận SIGTERM (tối đa 10 giây); cho Docker chờ lâu hơn chút
+    stop_grace_period: 15s
 
   # --------------------------------------------------------
   # Frontend — React + Vite, serve bằng nginx
@@ -72,14 +82,17 @@ services:
         # Đọc VITE_* từ .env.docker để truyền vào Vite lúc build
         # Vite bake env vào bundle JS — phải build lại khi đổi URL
         VITE_API_URL: ${VITE_API_URL:-/api}
-        VITE_SOCKET_URL: ${VITE_SOCKET_URL:-http://localhost:5000}
+        # Để trống: socket kết nối cùng địa chỉ với trang, đi qua /socket.io/ của nginx
+        VITE_SOCKET_URL: ${VITE_SOCKET_URL:-}
     image: nphoangquan/camp-client:latest
     container_name: camp-client
     restart: unless-stopped
     ports:
-      - "3000:80"
+      - '3000:80'
     depends_on:
-      - server
+      server:
+        # Chỉ mở nginx khi API đã healthy, tránh 502 lúc khởi động
+        condition: service_healthy
 
 # Volume được Docker quản lý — persist qua restart
 volumes:

@@ -1,9 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { useAuthStore } from './stores/useAuthStore';
+import { useTheme } from './hooks/useTheme';
 
 import { authApi } from './services/api/auth.api';
+import { refreshSession } from './services/api/session';
 import { setDesktopNotificationsEnabled } from './hooks/useNotifications';
 import AppLoader from './components/ui/AppLoader';
 import LoginPage from './pages/LoginPage';
@@ -13,6 +15,8 @@ import VerifyOtpPage from './pages/VerifyOtpPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import AppPage from './pages/AppPage';
 import InvitePage from './pages/InvitePage';
+import WelcomePage from './pages/WelcomePage';
+import NotFoundPage from './pages/NotFoundPage';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuthStore();
@@ -21,39 +25,63 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 function GuestRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuthStore();
-  return isAuthenticated ? <Navigate to="/" replace /> : <>{children}</>;
+  const { isAuthenticated, nextPath } = useAuthStore();
+  // Signing in on a guest page re-renders this route before the page's own
+  // navigate lands, so honour the page's intended destination here.
+  return isAuthenticated ? <Navigate to={nextPath || '/'} replace /> : <>{children}</>;
 }
 
 export default function App() {
   const { setAuth, logout, setLoading, isLoading } = useAuthStore();
+  const { resolved: resolvedTheme } = useTheme();
+  // Shown under the loader while the server is busy or unreachable, so a long wait isn't silent.
+  const [loaderMessage, setLoaderMessage] = useState<string | undefined>();
 
   // Kiem tra session khi app load: refresh truoc de co token, roi getMe
   useEffect(() => {
-    const BASE = import.meta.env.VITE_API_URL || '/api';
-    const refreshUrl = BASE.replace(/\/$/, '') + '/auth/refresh-token';
-
-    fetch(refreshUrl, { method: 'POST', credentials: 'include' })
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.accessToken) {
-          useAuthStore.getState().setAccessToken(data.accessToken);
-          return authApi.getMe();
-        }
-        throw new Error('No token');
-      })
-      .then(({ user }) => {
-        if (user.desktopNotifications === false) {
-          setDesktopNotificationsEnabled(false);
-        }
-        setAuth(user, useAuthStore.getState().accessToken!);
-      })
-      .catch(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Restore the session. A busy or unreachable server is retried with backoff instead of
+    // signing the person out; only a real 401/403 ends the session.
+    const restore = async (attempt = 0): Promise<void> => {
+      const r = await refreshSession();
+      if (cancelled) return;
+      if (r.status === 'expired') {
         logout();
-      })
-      .finally(() => {
         setLoading(false);
-      });
+        return;
+      }
+      if (r.status === 'unavailable') {
+        const wait = Math.min(Math.max(r.retryAfterMs, 1000 * 2 ** attempt), 15000);
+        setLoaderMessage(`Camp is busy right now. Trying again in ${Math.ceil(wait / 1000)} s…`);
+        timer = setTimeout(() => restore(attempt + 1), wait);
+        return;
+      }
+      setLoaderMessage(undefined);
+      useAuthStore.getState().setAccessToken(r.accessToken);
+      try {
+        const { user } = await authApi.getMe();
+        if (cancelled) return;
+        if (user.desktopNotifications === false) setDesktopNotificationsEnabled(false);
+        setAuth(user, useAuthStore.getState().accessToken!);
+        setLoading(false);
+      } catch (err) {
+        const code = (err as { response?: { status?: number } })?.response?.status;
+        if (code === 401 || code === 403) {
+          logout();
+          setLoading(false);
+        } else if (!cancelled) {
+          const wait = Math.min(1000 * 2 ** attempt, 15000);
+          setLoaderMessage(`Can't reach Camp. Trying again in ${Math.ceil(wait / 1000)} s…`);
+          timer = setTimeout(() => restore(attempt + 1), wait);
+        }
+      }
+    };
+    restore();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [setAuth, logout, setLoading]);
 
   useEffect(() => {
@@ -65,17 +93,20 @@ export default function App() {
     return (
       <>
         <Toaster
-          position="top-right"
-          theme="dark"
+          position="bottom-right"
+          theme={resolvedTheme}
           toastOptions={{
             style: {
-              background: '#222229',
-              border: '1px solid #33333d',
-              color: '#B5BAC1',
+              background: 'var(--surface)',
+              border: '1px solid var(--line-strong)',
+              borderRadius: '2px',
+              color: 'var(--fg)',
+              fontFamily: "'Be Vietnam Pro', system-ui, sans-serif",
+              fontSize: '15px',
             },
           }}
         />
-        <AppLoader />
+        <AppLoader message={loaderMessage} />
       </>
     );
   }
@@ -83,13 +114,16 @@ export default function App() {
   return (
     <BrowserRouter>
       <Toaster
-        position="top-right"
-        theme="dark"
+        position="bottom-right"
+        theme={resolvedTheme}
         toastOptions={{
           style: {
-            background: '#222229',
-            border: '1px solid #33333d',
-            color: '#B5BAC1',
+            background: 'var(--surface)',
+            border: '1px solid var(--line-strong)',
+            borderRadius: '2px',
+            color: 'var(--fg)',
+            fontFamily: "'Be Vietnam Pro', system-ui, sans-serif",
+            fontSize: '15px',
           },
         }}
       />
@@ -174,8 +208,24 @@ export default function App() {
             </ProtectedRoute>
           }
         />
-        <Route path="/invite/:code" element={<ProtectedRoute><InvitePage /></ProtectedRoute>} />
+        <Route
+          path="/welcome"
+          element={
+            <ProtectedRoute>
+              <WelcomePage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/invite/:code"
+          element={
+            <ProtectedRoute>
+              <InvitePage />
+            </ProtectedRoute>
+          }
+        />
         <Route path="/" element={<Navigate to="/channels" replace />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </BrowserRouter>
   );

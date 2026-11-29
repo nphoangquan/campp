@@ -1,9 +1,14 @@
 import { createServer } from 'http';
+import mongoose from 'mongoose';
 import { Server } from 'socket.io';
 import app from './app';
 import { connectDatabase } from './config/database';
 import { env } from './config/env';
 import { initSocket } from './socket';
+import { markShuttingDown } from './utils/lifecycle';
+
+/** How long a shutdown may take before the process is stopped anyway. */
+const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 async function main() {
   await connectDatabase();
@@ -21,6 +26,53 @@ async function main() {
 
   httpServer.listen(Number(env.PORT), () => {
     console.log(`Server running on port ${env.PORT} (${env.NODE_ENV})`);
+  });
+
+  /**
+   * Graceful shutdown (Docker sends SIGTERM on stop/deploy; Ctrl+C sends SIGINT):
+   * report unhealthy, stop taking connections, close sockets (clients reconnect to the next
+   * instance), let in-flight requests finish, close MongoDB, then exit.
+   */
+  let stopping = false;
+  const shutdown = (signal: string, exitCode = 0) => {
+    if (stopping) return;
+    stopping = true;
+    markShuttingDown();
+    console.log(`${signal} received, shutting down…`);
+
+    const force = setTimeout(() => {
+      console.error(`Shutdown took over ${SHUTDOWN_TIMEOUT_MS / 1000}s, exiting anyway`);
+      process.exit(1);
+    }, SHUTDOWN_TIMEOUT_MS);
+    force.unref();
+
+    // io.close() disconnects every socket and then closes the HTTP server, which waits for
+    // in-flight requests; idle keep-alive connections are dropped so that wait can end.
+    io.close(async (err) => {
+      if (err && (err as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING') {
+        console.error('Error closing the HTTP server:', err);
+      }
+      try {
+        await mongoose.disconnect();
+      } catch (dbErr) {
+        console.error('Error closing MongoDB:', dbErr);
+      }
+      console.log('Shutdown complete');
+      process.exit(exitCode);
+    });
+    httpServer.closeIdleConnections();
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+
+  // A crash still gets logged and a clean exit (Docker's restart policy brings it back).
+  process.on('uncaughtException', (err) => {
+    console.error('Uncaught exception:', err);
+    shutdown('uncaughtException', 1);
+  });
+  process.on('unhandledRejection', (reason) => {
+    console.error('Unhandled promise rejection:', reason);
   });
 }
 

@@ -3,7 +3,13 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { User } from '../models/User';
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../utils/jwt';
-import { registerSchema, loginSchema, forgotPasswordSchema, verifyOtpSchema, resetPasswordSchema } from '../validators/auth.validator';
+import {
+  registerSchema,
+  loginSchema,
+  forgotPasswordSchema,
+  verifyOtpSchema,
+  resetPasswordSchema,
+} from '../validators/auth.validator';
 import { sendOtpEmail } from '../utils/email';
 
 const REFRESH_TOKEN_COOKIE = 'refreshToken';
@@ -16,7 +22,10 @@ type OtpPurpose = 'password-reset' | 'email-verify' | 'delete-account';
 const otpStore = new Map<string, { code: string; expiresAt: number; verified?: boolean; purpose: OtpPurpose }>();
 const otpAttemptStore = new Map<string, { attempts: number; lockedUntil?: number }>();
 const resendStore = new Map<string, number>();
-const pendingRegistrations = new Map<string, { username: string; email: string; passwordHash: string; displayName: string; expiresAt: number }>();
+const pendingRegistrations = new Map<
+  string,
+  { username: string; email: string; passwordHash: string; displayName: string; expiresAt: number }
+>();
 
 const cookieOptions = {
   httpOnly: true,
@@ -56,7 +65,13 @@ export async function register(req: Request, res: Response): Promise<void> {
     }
 
     const passwordHash = await bcrypt.hash(password, 12);
-    pendingRegistrations.set(normalizedEmail, { username, email: normalizedEmail, passwordHash, displayName, expiresAt: now + OTP_EXPIRY_MS });
+    pendingRegistrations.set(normalizedEmail, {
+      username,
+      email: normalizedEmail,
+      passwordHash,
+      displayName,
+      expiresAt: now + OTP_EXPIRY_MS,
+    });
     const code = generateOtp();
     const otpKey = `reg:${normalizedEmail}`;
     otpStore.set(otpKey, { code, expiresAt: now + OTP_EXPIRY_MS, purpose: 'email-verify' });
@@ -402,10 +417,16 @@ export async function resetPassword(req: Request, res: Response): Promise<void> 
 
 export async function requestDeleteAccount(req: Request, res: Response): Promise<void> {
   const userId = req.user?.userId;
-  if (!userId) { res.status(401).json({ error: 'Unauthorized' }); return; }
+  if (!userId) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return;
+  }
   try {
     const user = await User.findById(userId);
-    if (!user) { res.status(404).json({ error: 'User not found' }); return; }
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
     const key = `del:${user.email}`;
     const now = Date.now();
     const lastResend = resendStore.get(key);
@@ -427,7 +448,10 @@ export async function requestDeleteAccount(req: Request, res: Response): Promise
 
 export async function confirmDeleteAccount(req: Request, res: Response): Promise<void> {
   const userId = req.user?.userId;
-  if (!userId) { res.status(401).json({ error: 'Unauthorized' }); return; }
+  if (!userId) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return;
+  }
   const { code } = req.body;
   if (!code || typeof code !== 'string' || !/^\d{6}$/.test(code)) {
     res.status(400).json({ error: 'Invalid code format' });
@@ -435,7 +459,10 @@ export async function confirmDeleteAccount(req: Request, res: Response): Promise
   }
   try {
     const user = await User.findById(userId);
-    if (!user) { res.status(404).json({ error: 'User not found' }); return; }
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
     const key = `del:${user.email}`;
     const now = Date.now();
 

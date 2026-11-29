@@ -10,9 +10,7 @@ describe('GET /api/auth/me', () => {
   });
 
   it('should return 401 when bearer token is invalid', async () => {
-    const res = await request(app)
-      .get('/api/auth/me')
-      .set('Authorization', 'Bearer invalid-token');
+    const res = await request(app).get('/api/auth/me').set('Authorization', 'Bearer invalid-token');
 
     expect(res.status).toBe(401);
     expect(res.body).toEqual({ error: 'Invalid or expired token' });

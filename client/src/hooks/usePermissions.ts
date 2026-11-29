@@ -1,0 +1,131 @@
+import { useEffect, useState } from 'react';
+import { roleApi } from '../services/api/moderation.api';
+import { useServerStore } from '../stores/useServerStore';
+import { useAuthStore } from '../stores/useAuthStore';
+import { Permissions, type Channel, type Role } from '../types';
+
+const roleCache = new Map<string, Promise<Role[]>>();
+
+/** Roles of a server, fetched once per session (a failed fetch is retried next time). */
+export function rolesFor(serverId: string): Promise<Role[]> {
+  if (!roleCache.has(serverId)) {
+    roleCache.set(
+      serverId,
+      roleApi
+        .getRoles(serverId)
+        .then((r) => r.roles)
+        .catch(() => {
+          roleCache.delete(serverId);
+          return [];
+        })
+    );
+  }
+  return roleCache.get(serverId)!;
+}
+
+/** Drop a server's cached roles after they change (e.g. in Server Settings). */
+export function invalidateRoles(serverId: string) {
+  roleCache.delete(serverId);
+}
+
+/**
+ * The signed-in person's permission bits in the open server: owner and Administrator hold
+ * everything; otherwise the bits of their system role plus any custom roles.
+ */
+export function usePermissions() {
+  const currentServer = useServerStore((s) => s.currentServer);
+  const me = useAuthStore((s) => s.user);
+  const [state, setState] = useState<{ bits: number; held: string[]; everyone: string | null; ready: boolean }>({
+    bits: 0,
+    held: [],
+    everyone: null,
+    ready: false,
+  });
+  const { bits } = state;
+
+  const isOwner = !!currentServer && !!me && currentServer.ownerId === me._id;
+  const membership = currentServer?.members.find((m) => m.userId === me?._id);
+
+  useEffect(() => {
+    let alive = true;
+    if (!currentServer || !membership) {
+      setState({ bits: 0, held: [], everyone: null, ready: !!currentServer });
+      return;
+    }
+    rolesFor(currentServer._id).then((roles) => {
+      if (!alive) return;
+      const held = roles.filter((r) =>
+        r.isSystemRole
+          ? r.type === membership.role || r.type === 'member'
+          : (membership.customRoleIds ?? []).includes(r._id)
+      );
+      setState({
+        bits: held.reduce((acc, r) => acc | (r.permissions ?? 0), 0),
+        held: held.map((r) => r._id),
+        everyone: roles.find((r) => r.isSystemRole && r.type === 'member')?._id ?? null,
+        ready: true,
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [currentServer, membership]);
+
+  const can = (perm: number) => isOwner || (bits & Permissions.ADMINISTRATOR) !== 0 || (bits & perm) !== 0;
+
+  /**
+   * Permissions inside one channel, the same way the server works them out: role bits, then the
+   * Everyone (Member role) override, then the other roles' overrides with allow beating deny.
+   * Owner and Administrator skip overrides; no View channel means nothing else applies.
+   * Until roles have loaded this answers yes, so the composer doesn't flash a locked state.
+   */
+  const inChannel =
+    (channel?: Pick<Channel, 'permissionOverrides'> | null) =>
+    (perm: number): boolean => {
+      if (isOwner || (bits & Permissions.ADMINISTRATOR) !== 0) return true;
+      if (!state.ready) return true;
+      let p = bits;
+      const overrides = channel?.permissionOverrides ?? [];
+      const ev = overrides.find((o) => String(o.roleId) === state.everyone);
+      if (ev) p = (p & ~ev.deny) | ev.allow;
+      let allow = 0;
+      let deny = 0;
+      for (const o of overrides) {
+        const id = String(o.roleId);
+        if (id === state.everyone || !state.held.includes(id)) continue;
+        allow |= o.allow;
+        deny |= o.deny;
+      }
+      p = (p & ~deny) | allow;
+      if (!(p & Permissions.READ_MESSAGES)) return false;
+      return (p & perm) === perm;
+    };
+
+  return {
+    isOwner,
+    can,
+    inChannel,
+    canManageChannels: can(Permissions.MANAGE_CHANNELS),
+    canManageServer: can(Permissions.MANAGE_SERVER),
+    canManageRoles: can(Permissions.MANAGE_ROLES),
+    canBan: can(Permissions.BAN_MEMBERS),
+    canModerate: can(Permissions.KICK_MEMBERS) || can(Permissions.BAN_MEMBERS) || can(Permissions.MUTE_MEMBERS),
+  };
+}
+
+const ROLE_RANK: Record<string, number> = { member: 1, moderator: 2, admin: 3 };
+
+/** Rank in a server: owner above everyone, then admin, moderator, member; 0 if not a member. */
+export function memberRank(
+  server: { ownerId: string; members: { userId: string; role: string }[] } | null | undefined,
+  userId: string | undefined
+): number {
+  if (!server || !userId) return 0;
+  if (server.ownerId === userId) return Infinity;
+  const m = server.members.find((x) => String(x.userId) === userId);
+  return m ? (ROLE_RANK[m.role] ?? 1) : 0;
+}
+
+/** Moderation (kick, ban, mute, role changes) only reaches people ranked below you, as the server enforces. */
+export const outranks = (server: Parameters<typeof memberRank>[0], meId: string | undefined, targetId: string) =>
+  !!meId && meId !== targetId && memberRank(server, meId) > memberRank(server, targetId);

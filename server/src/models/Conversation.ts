@@ -9,9 +9,7 @@ export interface IConversation extends Document {
 
 const conversationSchema = new Schema<IConversation>(
   {
-    participants: [
-      { type: Schema.Types.ObjectId, ref: 'User', required: true },
-    ],
+    participants: [{ type: Schema.Types.ObjectId, ref: 'User', required: true }],
     lastMessage: {
       type: Schema.Types.ObjectId,
       ref: 'DirectMessage',

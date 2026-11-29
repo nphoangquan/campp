@@ -18,7 +18,7 @@ const roleSchema = new Schema<IRole>(
   {
     name: { type: String, required: true, trim: true, maxlength: 100 },
     type: { type: String, enum: ['admin', 'moderator', 'member'], required: true },
-    color: { type: String, default: '#99AAB5' },
+    color: { type: String, default: '#5f646a' },
     permissions: { type: Number, default: 0 },
     position: { type: Number, default: 0 },
     serverId: { type: Schema.Types.ObjectId, ref: 'Server', required: true },

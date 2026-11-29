@@ -1,20 +1,24 @@
 import apiClient from './client';
+import { dedupe } from './dedupe';
 import { useAuthStore } from '../../stores/useAuthStore';
 import type { Message, Attachment, Reaction } from '../../types';
 
 export const messageApi = {
-  getMessages: async (channelId: string, before?: string): Promise<{ messages: Message[] }> => {
-    const params: Record<string, string> = {};
-    if (before) params.before = before;
-    const res = await apiClient.get(`/channels/${channelId}/messages`, { params });
-    return res.data;
-  },
+  getMessages: (channelId: string, before?: string): Promise<{ messages: Message[] }> =>
+    dedupe(`messages:${channelId}:${before ?? 'latest'}`, async () => {
+      const params: Record<string, string> = {};
+      if (before) params.before = before;
+      return (await apiClient.get(`/channels/${channelId}/messages`, { params })).data;
+    }),
 
-  sendMessage: async (channelId: string, data: {
-    content: string;
-    replyTo?: string;
-    attachments?: Attachment[];
-  }): Promise<{ message: Message }> => {
+  sendMessage: async (
+    channelId: string,
+    data: {
+      content: string;
+      replyTo?: string;
+      attachments?: Attachment[];
+    }
+  ): Promise<{ message: Message }> => {
     const res = await apiClient.post(`/channels/${channelId}/messages`, data);
     return res.data;
   },
@@ -43,7 +47,11 @@ export const messageApi = {
     return res.data;
   },
 
-  searchMessages: async (serverId: string, query: string, channelId?: string): Promise<{ messages: Message[]; query: string }> => {
+  searchMessages: async (
+    serverId: string,
+    query: string,
+    channelId?: string
+  ): Promise<{ messages: Message[]; query: string }> => {
     const params: Record<string, string> = { q: query };
     if (channelId) params.channelId = channelId;
     const res = await apiClient.get(`/search/${serverId}`, { params });
@@ -70,7 +78,9 @@ export const messageApi = {
         throw new Error('File upload is not configured. Set CLOUDINARY_* in server .env.');
       }
       if (res.status === 400 && msg?.includes('No files provided')) {
-        throw new Error('Upload failed. Set VITE_API_URL=http://localhost:5000/api in client .env to fix proxy issues.');
+        throw new Error(
+          'Upload failed. Set VITE_API_URL=http://localhost:5000/api in client .env to fix proxy issues.'
+        );
       }
       throw new Error(msg || 'Upload failed');
     }

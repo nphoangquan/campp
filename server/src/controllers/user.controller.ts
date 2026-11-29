@@ -155,11 +155,15 @@ export async function updatePrivacySettings(req: Request, res: Response): Promis
     }
 
     if (Object.keys(updates).length === 0) {
-      res.status(400).json({ error: 'No valid privacy settings provided' }); return;
+      res.status(400).json({ error: 'No valid privacy settings provided' });
+      return;
     }
 
     const updated = await User.findByIdAndUpdate(userId, updates, { returnDocument: 'after' });
-    if (!updated) { res.status(404).json({ error: 'User not found' }); return; }
+    if (!updated) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
 
     res.json({
       allowDMs: updated.allowDMs,
@@ -181,11 +185,15 @@ export async function updateNotificationSettings(req: Request, res: Response): P
     if (typeof desktopNotifications === 'boolean') updates.desktopNotifications = desktopNotifications;
 
     if (Object.keys(updates).length === 0) {
-      res.status(400).json({ error: 'No valid notification settings provided' }); return;
+      res.status(400).json({ error: 'No valid notification settings provided' });
+      return;
     }
 
     const updated = await User.findByIdAndUpdate(userId, updates, { returnDocument: 'after' });
-    if (!updated) { res.status(404).json({ error: 'User not found' }); return; }
+    if (!updated) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
 
     res.json({
       notificationSound: updated.notificationSound,

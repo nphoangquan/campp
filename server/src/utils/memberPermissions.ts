@@ -1,0 +1,155 @@
+import { Role } from '../models/Role';
+import type { IServer, MemberRole } from '../models/Server';
+import type { IChannel } from '../models/Channel';
+import { ALL_PERMISSIONS, Permissions, hasPermission } from './permissions';
+import { getIO } from '../socket';
+
+/** Base role order, highest last. The owner sits above all of them. */
+export const ROLE_RANK: Record<MemberRole, number> = { member: 1, moderator: 2, admin: 3 };
+
+/** "View channel": without it a channel is hidden and nothing else in it applies. */
+export const VIEW_CHANNEL = Permissions.READ_MESSAGES;
+
+type LeanRole = { _id: unknown; type: MemberRole; isSystemRole: boolean; permissions: number };
+type Override = { roleId: unknown; allow: number; deny: number };
+
+export interface MemberAccess {
+  isOwner: boolean;
+  isMember: boolean;
+  /** Bits from the member's system role, the base Member role and any custom roles. */
+  perms: number;
+  rank: number;
+  /** Role ids this member holds (system role, Member role, custom roles). */
+  roleIds: string[];
+  /** The server's Member role, which plays Discord's @everyone in channel overrides. */
+  everyoneRoleId: string | null;
+  can: (perm: number) => boolean;
+}
+
+const loadRoles = (serverId: unknown) =>
+  Role.find({ serverId: String(serverId) })
+    .select('type isSystemRole permissions')
+    .lean() as unknown as Promise<LeanRole[]>;
+
+function accessFrom(server: IServer, roles: LeanRole[], userId: string): MemberAccess {
+  const everyone = roles.find((r) => r.isSystemRole && r.type === 'member');
+  const everyoneRoleId = everyone ? String(everyone._id) : null;
+  const isOwner = server.ownerId.toString() === userId;
+  const member = server.members.find((m) => m.userId.toString() === userId);
+  if (isOwner) {
+    return {
+      isOwner,
+      isMember: true,
+      perms: ALL_PERMISSIONS,
+      rank: Infinity,
+      roleIds: roles.map((r) => String(r._id)),
+      everyoneRoleId,
+      can: () => true,
+    };
+  }
+  if (!member) {
+    return { isOwner, isMember: false, perms: 0, rank: 0, roleIds: [], everyoneRoleId, can: () => false };
+  }
+  const custom = (member.customRoleIds ?? []).map(String);
+  const held = roles.filter((r) =>
+    r.isSystemRole ? r.type === member.role || r.type === 'member' : custom.includes(String(r._id))
+  );
+  const perms = held.reduce((acc, r) => acc | (r.permissions ?? 0), 0);
+  return {
+    isOwner,
+    isMember: true,
+    perms,
+    rank: ROLE_RANK[member.role] ?? 1,
+    roleIds: held.map((r) => String(r._id)),
+    everyoneRoleId,
+    can: (perm: number) => hasPermission(perms, perm),
+  };
+}
+
+/**
+ * What someone may do in a server, computed the same way as the client's usePermissions():
+ * the owner holds everything; otherwise OR together the server's Role documents they hold.
+ * Administrator implies every permission.
+ */
+export async function getMemberAccess(server: IServer, userId: string): Promise<MemberAccess> {
+  return accessFrom(server, await loadRoles(server._id), userId);
+}
+
+/**
+ * Permissions in one channel, in Discord's order: server bits, then the @everyone (Member role)
+ * override, then the overrides of the person's other roles together (allow beats deny between
+ * roles). Owner and Administrator skip overrides. No View channel means no access at all.
+ */
+export function channelPermsFor(access: MemberAccess, channel: Pick<IChannel, 'permissionOverrides'>): number {
+  if (!access.isMember) return 0;
+  if (access.isOwner || access.perms & Permissions.ADMINISTRATOR) return ALL_PERMISSIONS;
+  let perms = access.perms;
+  const overrides = (channel.permissionOverrides ?? []) as Override[];
+  const everyone = overrides.find((o) => String(o.roleId) === access.everyoneRoleId);
+  if (everyone) perms = (perms & ~everyone.deny) | everyone.allow;
+  let allow = 0;
+  let deny = 0;
+  for (const o of overrides) {
+    const id = String(o.roleId);
+    if (id === access.everyoneRoleId || !access.roleIds.includes(id)) continue;
+    allow |= o.allow;
+    deny |= o.deny;
+  }
+  perms = (perms & ~deny) | allow;
+  return perms & VIEW_CHANNEL ? perms : 0;
+}
+
+export const canViewChannel = (access: MemberAccess, channel: Pick<IChannel, 'permissionOverrides'>) =>
+  (channelPermsFor(access, channel) & VIEW_CHANNEL) !== 0;
+
+/** Of these user ids, the ones who can see the channel (for mention notifications). */
+export async function usersWhoCanView(
+  server: IServer,
+  channel: Pick<IChannel, 'permissionOverrides'>,
+  userIds: string[]
+): Promise<Set<string>> {
+  const roles = await loadRoles(server._id);
+  return new Set(userIds.filter((id) => canViewChannel(accessFrom(server, roles, id), channel)));
+}
+
+/** Rank of a member in this server (owner highest); 0 if they aren't a member. */
+export function rankOf(server: IServer, userId: string): number {
+  if (server.ownerId.toString() === userId) return Infinity;
+  const m = server.members.find((x) => x.userId.toString() === userId);
+  return m ? (ROLE_RANK[m.role] ?? 1) : 0;
+}
+
+/** Moderators act only on people ranked below them; the owner can act on anyone but themselves. */
+export function outranks(access: MemberAccess, server: IServer, targetId: string): boolean {
+  return access.rank > rankOf(server, targetId);
+}
+
+export { Permissions };
+
+/**
+ * Tell everyone in a server that roles or channel overrides changed, so clients reload their
+ * roles, membership and channel list (and step out of a channel they can no longer see).
+ * Also drops live-message subscriptions for anyone who just lost View channel somewhere.
+ */
+export function notifyPermissionsChanged(serverId: unknown, channelId?: string): void {
+  const io = getIO();
+  if (!io) return;
+  io.to(`server:${String(serverId)}`).emit('permissionsChanged', { serverId: String(serverId), channelId });
+  void (async () => {
+    const { Server } = await import('../models/Server');
+    const { Channel } = await import('../models/Channel');
+    const server = await Server.findById(String(serverId));
+    if (!server) return;
+    const channels = await Channel.find(channelId ? { _id: channelId } : { serverId: server._id }).select(
+      'permissionOverrides'
+    );
+    const roles = await loadRoles(server._id);
+    for (const ch of channels) {
+      const room = `channel:${String(ch._id)}`;
+      for (const sock of await io.in(room).fetchSockets()) {
+        const uid = (sock.data as { userId?: string })?.userId;
+        if (uid && !canViewChannel(accessFrom(server, roles, uid), ch)) sock.leave(room);
+      }
+    }
+  })().catch((err) => console.error('Permission refresh error:', err));
+}

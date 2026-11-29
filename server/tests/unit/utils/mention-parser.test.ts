@@ -59,10 +59,17 @@ describe('parseMentions', () => {
     expect(result.hasHere).toBe(false);
   });
 
-  /** Dấu chấm là boundary — @camp_user.01 chỉ parse được "camp_user" */
-  it('should treat dot as mention boundary', () => {
+  /** Username có dấu chấm ở giữa (vd. @minhanh.ng) được giữ nguyên */
+  it('should keep dots inside a username', () => {
     const result = parseMentions('cc @camp_user.01');
-    expect(result.usernames).toContain('camp_user');
+    expect(result.usernames).toContain('camp_user.01');
+    expect(result.usernames).not.toContain('camp_user');
+  });
+
+  /** Dấu chấm cuối câu vẫn là boundary */
+  it('should treat a sentence-ending dot as mention boundary', () => {
+    const result = parseMentions('cc @camp_user.');
+    expect(result.usernames).toEqual(['camp_user']);
   });
 
   /** Username chứa gạch dưới (hợp lệ) */

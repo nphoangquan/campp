@@ -14,18 +14,12 @@ export const updateProfileSchema = z.object({
     .optional(),
   avatar: z.union([z.string().url(), z.literal('')]).optional(),
   banner: z.union([z.string().url(), z.string().regex(/^#[0-9A-Fa-f]{6}$/), z.literal('')]).optional(),
-  activityStatus: z
-    .string()
-    .max(128, 'Activity status must not exceed 128 characters')
-    .optional(),
+  activityStatus: z.string().max(128, 'Activity status must not exceed 128 characters').optional(),
 });
 
 export const updatePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required'),
-  newPassword: z
-    .string()
-    .min(8, 'Password must be at least 8 characters')
-    .max(128, 'Password is too long'),
+  newPassword: z.string().min(8, 'Password must be at least 8 characters').max(128, 'Password is too long'),
 });
 
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;

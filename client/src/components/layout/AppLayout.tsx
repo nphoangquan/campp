@@ -1,7 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { Maximize2, Minimize2 } from '../ui/icons';
+import ConnectionStatus from '../ui/ConnectionStatus';
+import { INBOX_REFRESH_EVENT } from '../ui/InboxButton';
+import ShortcutSheet from '../ui/ShortcutSheet';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useServerStore } from '../../stores/useServerStore';
+import { invalidateRoles } from '../../hooks/usePermissions';
+import { useEmojiStore } from '../../stores/useEmojiStore';
 import { useMessageStore } from '../../stores/useMessageStore';
 import { useDMStore } from '../../stores/useDMStore';
 import { useVoiceStore, type VoiceUser } from '../../stores/useVoiceStore';
@@ -11,7 +17,13 @@ import { messageApi } from '../../services/api/message.api';
 import { dmApi } from '../../services/api/dm.api';
 import { friendApi } from '../../services/api/friend.api';
 import { toast } from 'sonner';
-import { connectSocket, disconnectSocket, getSocket } from '../../services/socket/socketService';
+import {
+  connectSocket,
+  disconnectSocket,
+  getSocket,
+  stayInRoom,
+  SOCKET_RECONNECTED_EVENT,
+} from '../../services/socket/socketService';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useNotifications } from '../../hooks/useNotifications';
 import ServerList from './ServerList';
@@ -23,13 +35,20 @@ import DMChat from '../dm/DMChat';
 import FriendsPage from '../dm/FriendsPage';
 import InboxButton from '../ui/InboxButton';
 import VoiceCallView from '@/components/voice/VoiceCallView';
-import type { Message, DirectMessage } from '../../types';
+import type { Channel, Message, DirectMessage } from '../../types';
 
 type AppView = 'server' | 'dm';
 type DMSubView = 'friends' | 'conversation';
 
+import AmbientField from '../firstrun/AmbientField';
+import { useActivityStore } from '../../stores/useActivityStore';
+
 export default function AppLayout() {
-  const { serverId: urlServerId, channelId: urlChannelId, conversationId: urlConversationId } = useParams<{ serverId?: string; channelId?: string; conversationId?: string }>();
+  const {
+    serverId: urlServerId,
+    channelId: urlChannelId,
+    conversationId: urlConversationId,
+  } = useParams<{ serverId?: string; channelId?: string; conversationId?: string }>();
   const navigate = useNavigate();
   const { pathname } = useLocation();
 
@@ -38,8 +57,29 @@ export default function AppLayout() {
   const effectiveChannelId = isDMView ? urlConversationId : urlChannelId;
 
   const { accessToken, logout: authLogout } = useAuthStore();
-  const { servers, currentServer, currentChannel, setServers, setChannelData, setMembers, setCurrentServer, setCurrentChannel, addServer, setUnreadCounts, clearUnread } = useServerStore();
-  const { setMessages, setCurrentChannelId, setHasMore, setLoading, clear: clearMessages, hasCachedMessages } = useMessageStore();
+  const {
+    servers,
+    currentServer,
+    currentChannel,
+    categories,
+    uncategorizedChannels,
+    setServers,
+    setChannelData,
+    setMembers,
+    setCurrentServer,
+    setCurrentChannel,
+    addServer,
+    setUnreadCounts,
+    clearUnread,
+  } = useServerStore();
+  const {
+    setMessages,
+    setCurrentChannelId,
+    setHasMore,
+    setLoading,
+    clear: clearMessages,
+    hasCachedMessages,
+  } = useMessageStore();
   const { setCurrentConversation, conversations } = useDMStore();
 
   const isDesktop = useMediaQuery('(min-width: 1024px)');
@@ -90,33 +130,49 @@ export default function AppLayout() {
   }, [voiceConnected, voicePanelMode, currentChannel?._id, currentChannel?.type]);
 
   useEffect(() => {
-    serverApi.getMyServers()
-      .then(({ servers }) => setServers(servers))
-      .catch(console.error);
+    const load = () =>
+      serverApi
+        .getMyServers()
+        .then(({ servers }) => setServers(servers))
+        .catch(() =>
+          toast.error("Couldn't load your servers.", { id: 'load-servers', action: { label: 'Retry', onClick: load } })
+        );
+    load();
   }, [setServers]);
 
-  useEffect(() => {
-    if (!('Notification' in window) || Notification.permission !== 'default') return;
-    const timer = setTimeout(() => {
-      toast('Enable notifications to get alerts when you are away', {
+  // Ask for desktop notifications only when they would have helped: the first time someone
+  // mentions you or sends you a DM. Once per session, never on load.
+  const askedForNotifications = useRef(false);
+  const offerNotifications = useCallback(
+    (reason: string) => {
+      if (askedForNotifications.current) return;
+      if (!('Notification' in window) || Notification.permission !== 'default') return;
+      if (sessionStorage.getItem('camp-notify-offered')) return;
+      askedForNotifications.current = true;
+      sessionStorage.setItem('camp-notify-offered', '1');
+      toast(`${reason} Get a desktop alert next time you're away?`, {
         action: {
-          label: 'Enable',
+          label: 'Turn on',
           onClick: async () => {
             const ok = await requestPermission();
-            if (ok) toast.success('Notifications enabled');
-            else toast.error('Could not enable notifications');
+            if (ok) toast.success('Desktop notifications are on');
+            else toast.error('Your browser blocked notifications. You can allow them in site settings.');
           },
         },
         duration: 10000,
       });
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, [requestPermission]);
+    },
+    [requestPermission]
+  );
+  const offerNotificationsRef = useRef(offerNotifications);
+  offerNotificationsRef.current = offerNotifications;
 
-  // Keep socket + voice connection stable across navigation inside the app.
-  // Only disconnect when auth token changes (logout) or component unmounts.
+  // Keep socket + voice connection stable across navigation and token refreshes: this runs on
+  // sign-in and tears down only on sign-out or unmount. (The access token itself changes every
+  // ~15 minutes; the socket reads the fresh one on each reconnect.)
+  const signedIn = !!accessToken;
   useEffect(() => {
-    if (!accessToken) return;
+    if (!signedIn) return;
     const socket = connectSocket();
 
     socket.on('messageReceived', (message: Message) => {
@@ -134,14 +190,42 @@ export default function AppLayout() {
         }
       } else if (message.channelId && serverStore.currentServer) {
         serverStore.incrementUnread(message.channelId);
+        const allCh = [
+          ...serverStore.uncategorizedChannels,
+          ...serverStore.categories.flatMap((c) => c.channels || []),
+        ];
+        const where = allCh.find((c) => c._id === message.channelId);
+        if (where && message.authorId._id !== authStore.user?._id) {
+          useActivityStore.getState().push({
+            kind: 'message',
+            userId: message.authorId._id,
+            name: (message.authorId as { displayName?: string }).displayName || 'Someone',
+            place: where.name,
+          });
+        }
         const meId = authStore.user?._id;
-        const isMentioned = (message.mentions ?? []).some((id) => id === meId || (typeof id === 'object' && (id as { _id?: string })?._id === meId));
+        const isMentioned = (message.mentions ?? []).some(
+          (id) => id === meId || (typeof id === 'object' && (id as { _id?: string })?._id === meId)
+        );
+        if (message.authorId._id !== meId && isMentioned) {
+          // The server writes the notification right after the message; give it a beat, then recount.
+          setTimeout(() => window.dispatchEvent(new Event(INBOX_REFRESH_EVENT)), 600);
+          const who = (message.authorId as { displayName?: string }).displayName || 'Someone';
+          offerNotificationsRef.current(`${who} mentioned you.`);
+        }
         if (message.authorId._id !== meId && isMentioned && document.visibilityState === 'hidden') {
           const author = (message.authorId as { displayName?: string }).displayName || 'Someone';
-          const allChannels = [...serverStore.uncategorizedChannels, ...serverStore.categories.flatMap((c) => c.channels || [])];
+          const allChannels = [
+            ...serverStore.uncategorizedChannels,
+            ...serverStore.categories.flatMap((c) => c.channels || []),
+          ];
           const ch = allChannels.find((c) => c._id === message.channelId);
           const channelName = ch?.name ?? 'channel';
-          const body = message.content ? (message.content.length > 80 ? `${message.content.slice(0, 77)}...` : message.content) : 'Sent an attachment';
+          const body = message.content
+            ? message.content.length > 80
+              ? `${message.content.slice(0, 77)}...`
+              : message.content
+            : 'Sent an attachment';
           showNotification(`${author} mentioned you in #${channelName}`, { body });
         }
       }
@@ -156,6 +240,16 @@ export default function AppLayout() {
     });
 
     socket.on('userStatusChanged', ({ userId, status }: { userId: string; status: string }) => {
+      const before = useServerStore.getState().members.find((m) => m._id === userId);
+      if (before && before.status !== status && userId !== useAuthStore.getState().user?._id) {
+        // Only arriving and leaving are news; idle and DND changes stay in the member list.
+        const isOff = (st?: string) => !st || st === 'offline' || st === 'invisible';
+        if (isOff(before.status) !== isOff(status)) {
+          useActivityStore
+            .getState()
+            .push({ kind: isOff(status) ? 'offline' : 'online', userId, name: before.displayName || before.username });
+        }
+      }
       useServerStore.getState().updateMemberStatus(userId, status);
       useDMStore.getState().updateParticipantStatus(userId, status);
       if (userId === useAuthStore.getState().user?._id) {
@@ -167,8 +261,21 @@ export default function AppLayout() {
       useAuthStore.getState().setUserStatus(status as import('../../types').UserStatus);
     });
 
+    socket.on(
+      'dmReactionUpdated',
+      (data: { messageId: string; conversationId: string; reactions: { emoji: string; users: string[] }[] }) => {
+        const dmStore = useDMStore.getState();
+        if (data.conversationId === dmStore.currentConversation?._id)
+          dmStore.updateReactions(data.messageId, data.reactions);
+      }
+    );
+
     socket.on('dmReceived', (message: DirectMessage) => {
       const dmStore = useDMStore.getState();
+      const sender = message.authorId;
+      if (sender?._id && sender._id !== useAuthStore.getState().user?._id) {
+        offerNotificationsRef.current(`${sender.displayName || 'Someone'} sent you a message.`);
+      }
       if (message.conversationId === dmStore.currentConversation?._id) {
         dmStore.addMessage(message);
       }
@@ -176,6 +283,29 @@ export default function AppLayout() {
     });
 
     socket.on('voiceStateUpdate', (data: { channelId: string; users: VoiceUser[] }) => {
+      const prevUsers = useVoiceStore.getState().voiceStates[data.channelId] ?? [];
+      const ss = useServerStore.getState();
+      const room = [...ss.uncategorizedChannels, ...ss.categories.flatMap((c) => c.channels || [])].find(
+        (c) => c._id === data.channelId
+      );
+      if (room) {
+        const nameOf = (uid: string) => {
+          const m = ss.members.find((x) => x._id === uid);
+          return m?.displayName || m?.username || 'Someone';
+        };
+        const prevIds = new Set(prevUsers.map((u) => u.userId));
+        const nextIds = new Set(data.users.map((u) => u.userId));
+        for (const u of data.users)
+          if (!prevIds.has(u.userId))
+            useActivityStore
+              .getState()
+              .push({ kind: 'voice-join', userId: u.userId, name: nameOf(u.userId), place: room.name });
+        for (const u of prevUsers)
+          if (!nextIds.has(u.userId))
+            useActivityStore
+              .getState()
+              .push({ kind: 'voice-leave', userId: u.userId, name: nameOf(u.userId), place: room.name });
+      }
       useVoiceStore.getState().updateVoiceState(data.channelId, data.users);
     });
 
@@ -183,13 +313,49 @@ export default function AppLayout() {
       useMessageStore.getState().updateReactions(data.messageId, data.reactions);
     });
 
+    // Roles or channel overrides changed: reload roles, membership and the channel list;
+    // if the open channel is now hidden, step out of it.
+    socket.on('permissionsChanged', ({ serverId }: { serverId: string }) => {
+      invalidateRoles(serverId);
+      const store = useServerStore.getState();
+      if (store.currentServer?._id !== serverId) return;
+      serverApi
+        .getServer(serverId)
+        .then(({ server }) => useServerStore.getState().updateServer(server))
+        .catch(() => {});
+      serverApi
+        .getChannels(serverId)
+        .then(({ categories: cats, uncategorized }) => {
+          const st = useServerStore.getState();
+          st.setChannelData(cats, uncategorized);
+          const all = [...uncategorized, ...cats.flatMap((c) => c.channels || [])];
+          const cur = st.currentChannel;
+          if (!cur) return;
+          const fresh = all.find((c) => c._id === cur._id);
+          if (fresh) st.setCurrentChannel(fresh);
+          else {
+            st.setCurrentChannel(null);
+            toast(`You no longer have access to #${cur.name}`);
+          }
+        })
+        .catch(() => {
+          /* next load picks it up */
+        });
+    });
+
+    socket.on('serverEmojisUpdated', ({ serverId }: { serverId: string }) => {
+      useEmojiStore.getState().loadServer(serverId, true);
+    });
+
     socket.on('friendListUpdate', (payload?: { type?: string; acceptedBy?: string }) => {
-      friendApi.getFriends()
+      friendApi
+        .getFriends()
         .then((data) => useDMStore.getState().setFriends(data.friends, data.incoming, data.outgoing))
-        .catch(() => { });
-      dmApi.getConversations()
+        .catch(() => {});
+      dmApi
+        .getConversations()
         .then(({ conversations: c }) => useDMStore.getState().setConversations(c))
-        .catch(() => { });
+        .catch(() => {});
       if (payload?.type === 'accepted' && payload?.acceptedBy) {
         toast.success(`${payload.acceptedBy} accepted your friend request`);
       }
@@ -199,7 +365,40 @@ export default function AppLayout() {
       leaveVoiceChannel();
       disconnectSocket();
     };
-  }, [accessToken, showNotification]);
+  }, [signedIn, showNotification]);
+
+  // After the socket comes back from a drop, fetch what arrived meanwhile in the open channel;
+  // other cached channels are dropped so they load fresh when opened.
+  useEffect(() => {
+    const onBack = () => {
+      const store = useMessageStore.getState();
+      const open = store.currentChannelId;
+      for (const id of Object.keys(store.messageCache)) if (id !== open) store.clearChannel(id);
+      if (!open) return;
+      messageApi
+        .getMessages(open)
+        .then(({ messages }) => {
+          for (const m of messages) useMessageStore.getState().addMessage(m);
+        })
+        .catch(() => {
+          /* the next message or a reopen fills the gap */
+        });
+      const serverId = useServerStore.getState().currentServer?._id;
+      if (serverId) {
+        serverApi
+          .getUnreadCounts(serverId)
+          .then(({ unreadCounts }) => setUnreadCounts(unreadCounts))
+          .catch(() => {});
+      }
+    };
+    window.addEventListener(SOCKET_RECONNECTED_EVENT, onBack);
+    return () => window.removeEventListener(SOCKET_RECONNECTED_EVENT, onBack);
+  }, [setUnreadCounts]);
+
+  // Server emoji from every server you're in, so <:name:id> renders anywhere (DMs included).
+  useEffect(() => {
+    if (servers.length) useEmojiStore.getState().loadServers(servers.map((s) => s._id));
+  }, [servers]);
 
   useEffect(() => {
     const serverId = currentServer?._id;
@@ -209,17 +408,28 @@ export default function AppLayout() {
       return;
     }
 
-    serverApi.getChannels(serverId)
-      .then(({ categories, uncategorized }) => setChannelData(categories, uncategorized))
-      .catch(console.error);
-
-    serverApi.getUnreadCounts(serverId)
-      .then(({ unreadCounts }) => setUnreadCounts(unreadCounts))
-      .catch(console.error);
-
-    serverApi.getMembers(serverId, { limit: 200 })
-      .then(({ members }) => setMembers(members))
-      .catch(console.error);
+    const loadServerData = () => {
+      const failed = () =>
+        toast.error("Couldn't load this server's channels and members.", {
+          id: 'load-server-data',
+          action: { label: 'Retry', onClick: loadServerData },
+        });
+      serverApi
+        .getChannels(serverId)
+        .then(({ categories, uncategorized }) => setChannelData(categories, uncategorized))
+        .catch(failed);
+      serverApi
+        .getUnreadCounts(serverId)
+        .then(({ unreadCounts }) => setUnreadCounts(unreadCounts))
+        .catch(() => {
+          /* counts are a nicety; channels still work without them */
+        });
+      serverApi
+        .getMembers(serverId, { limit: 200 })
+        .then(({ members }) => setMembers(members))
+        .catch(failed);
+    };
+    loadServerData();
   }, [currentServer?._id, setChannelData, setMembers, setUnreadCounts]);
 
   // Restore state from URL on load / refresh
@@ -245,40 +455,81 @@ export default function AppLayout() {
         const conv = convs.find((c) => c._id === effectiveChannelId);
         if (conv) useDMStore.getState().setCurrentConversation(conv);
         else {
-          dmApi.getConversations().then(({ conversations: c }) => {
-            useDMStore.getState().setConversations(c);
-            const found = c.find((x) => x._id === effectiveChannelId);
-            if (found) useDMStore.getState().setCurrentConversation(found);
-          }).catch(() => navigate('/channels'));
+          dmApi
+            .getConversations()
+            .then(({ conversations: c }) => {
+              useDMStore.getState().setConversations(c);
+              const found = c.find((x) => x._id === effectiveChannelId);
+              if (found) useDMStore.getState().setCurrentConversation(found);
+            })
+            .catch(() => navigate('/channels'));
         }
       }
       setUrlRestored(true);
       return;
     }
-    serverApi.getServer(effectiveServerId)
-      .then(({ server }) => {
-        addServer(server);
-        setCurrentServer(server);
-        setAppView('server');
-        setCurrentConversationId(null);
+    // Answers for a server the person has already left are ignored.
+    let cancelled = false;
+    const openChannel = (allChannels: Channel[]) => {
+      const ch = allChannels.find((c) => c._id === effectiveChannelId);
+      if (ch && ch.type === 'text') {
+        if (useServerStore.getState().currentChannel?._id !== ch._id) setCurrentChannel(ch);
+      } else if (!ch) {
+        navigate(`/channels/${effectiveServerId}`);
+      }
+      setUrlRestored(true);
+    };
+
+    // In-app navigation (clicking a server, then its first channel) lands here too; whatever the
+    // store already holds for this server is used instead of being fetched again.
+    const store = useServerStore.getState();
+    const loaded = [...store.uncategorizedChannels, ...store.categories.flatMap((c) => c.channels || [])];
+    const haveServer = store.currentServer?._id === effectiveServerId;
+    const haveChannels = loaded.length > 0 && loaded.every((c) => String(c.serverId) === effectiveServerId);
+    if (haveServer) {
+      setAppView('server');
+      setCurrentConversationId(null);
+      if (!effectiveChannelId) {
+        setUrlRestored(true);
+        return;
+      }
+      if (haveChannels) {
+        openChannel(loaded);
+        return;
+      }
+    }
+
+    const serverReady = haveServer
+      ? Promise.resolve(store.currentServer!)
+      : serverApi.getServer(effectiveServerId).then(({ server }) => {
+          if (cancelled) return null;
+          addServer(server);
+          setCurrentServer(server);
+          setAppView('server');
+          setCurrentConversationId(null);
+          return server;
+        });
+
+    serverReady
+      .then((server) => {
+        if (cancelled || !server) return;
         if (!effectiveChannelId) {
           setCurrentChannel(null);
           setUrlRestored(true);
           return;
         }
-        serverApi.getChannels(server._id).then(({ categories: cats, uncategorized }) => {
+        return serverApi.getChannels(server._id).then(({ categories: cats, uncategorized }) => {
+          if (cancelled) return;
           setChannelData(cats, uncategorized);
-          const allChannels = [...uncategorized, ...cats.flatMap((c) => c.channels || [])];
-          const ch = allChannels.find((c) => c._id === effectiveChannelId);
-          if (ch && ch.type === 'text') {
-            setCurrentChannel(ch);
-          } else if (!ch) {
-            navigate(`/channels/${effectiveServerId}`);
-          }
-          setUrlRestored(true);
-        }).catch(() => navigate('/channels'));
+          openChannel([...uncategorized, ...cats.flatMap((c) => c.channels || [])]);
+        });
       })
-      .catch(() => navigate('/channels'));
+      .catch(() => {
+        if (!cancelled) navigate('/channels');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [effectiveServerId, effectiveChannelId, setCurrentServer, setCurrentChannel, setChannelData, addServer, navigate]);
 
   // Sync state to URL when user selects server/channel
@@ -299,24 +550,44 @@ export default function AppLayout() {
     }
   }, [urlRestored, appView, currentServer, currentChannel, currentConversationId, navigate]);
 
-  const loadMessages = useCallback(async (channelId: string) => {
-    setCurrentChannelId(channelId);
-
-    if (hasCachedMessages(channelId)) {
-      setLoading(false);
-      return;
+  // Opening a server lands in a channel, never on an empty pane: the last text channel
+  // read in that server, else the first one. Remembered per server in localStorage.
+  useEffect(() => {
+    if (currentChannel?.type === 'text' && currentServer) {
+      localStorage.setItem(`camp-last-channel:${currentServer._id}`, currentChannel._id);
     }
+  }, [currentChannel?._id, currentChannel?.type, currentServer?._id]);
 
-    setLoading(true);
-    try {
-      const { messages } = await messageApi.getMessages(channelId);
-      setMessages(channelId, messages, messages.length >= 50);
-    } catch (error) {
-      console.error('Failed to load messages:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [setMessages, setHasMore, setLoading, setCurrentChannelId, hasCachedMessages]);
+  useEffect(() => {
+    if (!urlRestored || appView !== 'server' || !currentServer || currentChannel) return;
+    const all = [...uncategorizedChannels, ...categories.flatMap((c) => c.channels || [])];
+    const text = all.filter((c) => c.type === 'text' && c.serverId === currentServer._id);
+    if (text.length === 0) return;
+    const lastId = localStorage.getItem(`camp-last-channel:${currentServer._id}`);
+    setCurrentChannel(text.find((c) => c._id === lastId) ?? text[0]);
+  }, [urlRestored, appView, currentServer, currentChannel, categories, uncategorizedChannels, setCurrentChannel]);
+
+  const loadMessages = useCallback(
+    async (channelId: string) => {
+      setCurrentChannelId(channelId);
+
+      if (hasCachedMessages(channelId)) {
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const { messages } = await messageApi.getMessages(channelId);
+        setMessages(channelId, messages, messages.length >= 50);
+      } catch (error) {
+        console.error('Failed to load messages:', error);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [setMessages, setHasMore, setLoading, setCurrentChannelId, hasCachedMessages]
+  );
 
   useEffect(() => {
     if (!currentChannel) {
@@ -325,25 +596,28 @@ export default function AppLayout() {
     }
 
     const channelId = currentChannel._id;
-    const socket = getSocket();
-    if (socket) {
-      socket.emit('joinChannel', channelId);
-    }
+    // joined again automatically after a reconnect
+    const leaveRoom = stayInRoom('joinChannel', channelId);
 
     loadMessages(channelId);
 
     if (currentChannel.type === 'text') {
-      serverApi.markChannelRead(channelId).catch(console.error);
+      serverApi
+        .markChannelRead(channelId)
+        .then(() => window.dispatchEvent(new Event(INBOX_REFRESH_EVENT)))
+        .catch(() => {
+          /* the unread mark is best-effort */
+        });
       clearUnread(channelId);
     }
 
     return () => {
-      if (socket) {
-        socket.emit('leaveChannel', channelId);
-      }
+      leaveRoom();
+      getSocket()?.emit('leaveChannel', channelId);
     };
   }, [currentChannel?._id, loadMessages, clearUnread, setCurrentChannelId]);
 
+  const selectSeq = useRef(0);
   const handleSelectServer = async (serverId: string) => {
     if (!serverId) {
       setAppView('dm');
@@ -368,17 +642,24 @@ export default function AppLayout() {
     }
     navigate(`/channels/${serverId}`);
 
+    const pick = ++selectSeq.current;
     try {
       const { server } = await serverApi.getServer(serverId);
+      if (pick !== selectSeq.current) return; // another server was picked meanwhile
       addServer(server);
       setCurrentServer(server);
       if (window.location.pathname !== `/channels/${serverId}`) {
         navigate(`/channels/${serverId}`, { replace: true });
       }
     } catch (error) {
+      if (pick !== selectSeq.current) return;
       console.error('Failed to load server:', error);
-      setCurrentServer(null);
-      navigate('/channels');
+      // Busy server (429) or a blip: stay where we are; only a missing server sends you home.
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      if (status === 403 || status === 404) {
+        setCurrentServer(null);
+        navigate('/channels');
+      }
     }
   };
 
@@ -395,7 +676,9 @@ export default function AppLayout() {
         useDMStore.getState().setConversations(convs);
         const found = convs.find((c) => c._id === conversationId);
         if (found) setCurrentConversation(found);
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     }
   };
 
@@ -406,12 +689,34 @@ export default function AppLayout() {
     navigate('/channels/@me');
   };
 
+  // Escape closes whatever is layered on top: the logout dialog first, then any open drawer.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showLogoutConfirm) return setShowLogoutConfirm(false);
+      if (channelSidebarOpen) setChannelSidebarOpen(false);
+      if (memberListOpen) setMemberListOpen(false);
+      if (dmSidebarOpen) setDmSidebarOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [showLogoutConfirm, channelSidebarOpen, memberListOpen, dmSidebarOpen]);
+
+  const [membersVisible, setMembersVisible] = useState(() => localStorage.getItem('camp-members') !== 'hidden');
+  const toggleMembers = () =>
+    setMembersVisible((v) => {
+      localStorage.setItem('camp-members', v ? 'hidden' : 'shown');
+      return !v;
+    });
+
   const handleLogout = async () => {
     disconnectSocket();
     try {
       const { authApi } = await import('../../services/api/auth.api');
       await authApi.logout();
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
     authLogout();
   };
 
@@ -425,8 +730,11 @@ export default function AppLayout() {
   };
 
   return (
-    <div className="flex h-screen bg-layer-2 overflow-hidden" role="application" aria-label="Camp chat application">
-      <ServerList onSelectServer={handleSelectServer} isHome={appView === 'dm'} />
+    <div className="flex h-screen bg-bg overflow-hidden">
+      <ConnectionStatus />
+      <ShortcutSheet />
+      {/* Phones move the server rail into the drawers so the chat gets the full width */}
+      {isTabletOrLarger && <ServerList onSelectServer={handleSelectServer} isHome={appView === 'dm'} />}
 
       {appView === 'server' ? (
         isDesktop ? (
@@ -435,73 +743,86 @@ export default function AppLayout() {
             <ChannelSidebar
               onLogout={requestLogout}
               onReopenVoicePanel={() => setVoicePanelMode('center')}
+              callVisible={voiceConnected && voicePanelMode !== 'bubble'}
             />
             <>
               {/* Center (wide) voice view like original (figure 1) */}
               {voiceConnected && voicePanelMode === 'center' ? (
                 <div className="flex-1 flex min-w-0">
-                  <VoiceCallView onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)} />
-                  <button
-                    type="button"
-                    onClick={() => setVoicePanelMode('dock')}
-                    className="fixed bottom-4 right-4 z-50 bg-layer-3 border border-white/10 text-white px-3 py-2 rounded-full shadow-xl hover:bg-layer-4 cursor-pointer flex items-center gap-2"
-                    title="Minimize"
-                  >
-                    <span className="w-2 h-2 rounded-full bg-online" />
-                    <span className="text-sm font-medium">Minimize</span>
-                  </button>
+                  <VoiceCallView
+                    onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)}
+                    onMinimize={() => setVoicePanelMode('dock')}
+                  />
                 </div>
               ) : (
                 <>
-                  <ChatArea onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)} />
-                  {currentServer && <MemberList onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)} />}
+                  <ChatArea
+                    onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)}
+                    membersOpen={membersVisible}
+                    onToggleMembers={toggleMembers}
+                  />
+                  {currentServer && membersVisible && (
+                    <MemberList onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)} />
+                  )}
                 </>
               )}
 
               {/* Voice call dock: keep call running while navigating text channels/servers */}
               {voiceConnected && voicePanelMode !== 'center' && (
-                <div className="fixed bottom-4 right-4 z-50">
+                <div
+                  className="fixed z-30"
+                  style={{
+                    right: currentServer && membersVisible ? 256 : 16,
+                    bottom: voicePanelMode === 'dock' ? 92 : 16,
+                  }}
+                >
                   {/* Bubble (small) */}
                   {voicePanelMode === 'bubble' && (
                     <button
                       type="button"
                       onClick={() => setVoicePanelMode('center')}
-                      className="bg-layer-3 border border-white/10 text-white px-3 py-2 rounded-full shadow-xl hover:bg-layer-4 cursor-pointer flex items-center gap-2"
-                      title="Open voice"
+                      className="pop h-10 pl-3 pr-4 rounded-full text-fg hover:bg-surface-2 cursor-pointer flex items-center gap-2 transition-colors"
+                      title="Open the call"
                     >
-                      <span className="w-2 h-2 rounded-full bg-online" />
-                      <span className="text-sm font-medium truncate max-w-[220px]">{voiceChannelName || 'Voice Channel'}</span>
+                      <span className="w-2 h-2 rounded-full bg-online" aria-hidden="true" />
+                      <span className="text-sm font-semibold truncate max-w-[220px]">
+                        {voiceChannelName || 'Voice channel'}
+                      </span>
+                      <Maximize2 className="w-3.5 h-3.5 text-fg-3" />
                     </button>
                   )}
 
                   {/* Dock (corner) */}
                   {voicePanelMode === 'dock' && (
-                    <div className="w-[420px] h-[520px] bg-layer-2 rounded-xl shadow-2xl border border-white/10 overflow-hidden">
-                      <div className="h-10 px-3 flex items-center justify-between bg-layer-3 border-b border-white/10">
-                        <div className="text-[#B5BAC1] text-sm truncate">
-                          Voice: <span className="text-white font-medium">{voiceChannelName || 'Voice Channel'}</span>
+                    <div className="pop w-[340px] h-[204px] rounded-xl overflow-hidden">
+                      <div className="h-10 pl-3 pr-1.5 flex items-center justify-between bg-surface shadow-[0_1px_0_var(--line)] relative z-[2]">
+                        <div className="flex items-center gap-2 text-sm min-w-0">
+                          <span className="w-2 h-2 rounded-full bg-online shrink-0" aria-hidden="true" />
+                          <span className="text-fg font-semibold truncate">{voiceChannelName || 'Voice channel'}</span>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-0.5">
                           <button
                             type="button"
                             onClick={() => setVoicePanelMode('center')}
-                            className="text-[#80848E] hover:text-white text-sm px-2 py-1 rounded hover:bg-layer-4 cursor-pointer"
+                            aria-label="Expand call"
                             title="Expand"
+                            className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer"
                           >
-                            Expand
+                            <Maximize2 className="w-4 h-4" />
                           </button>
                           <button
                             type="button"
                             onClick={() => setVoicePanelMode('bubble')}
-                            className="text-[#80848E] hover:text-white text-sm px-2 py-1 rounded hover:bg-layer-4 cursor-pointer"
-                            title="Minimize"
+                            aria-label="Shrink to a pill"
+                            title="Shrink"
+                            className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer"
                           >
-                            Minimize
+                            <Minimize2 className="w-4 h-4" />
                           </button>
                         </div>
                       </div>
-                      <div className="h-[calc(520px-40px)]">
-                        <VoiceCallView onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)} />
+                      <div className="h-[164px] flex">
+                        <VoiceCallView compact onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)} />
                       </div>
                     </div>
                   )}
@@ -513,8 +834,9 @@ export default function AppLayout() {
           <>
             {/* Mobile/Tablet: overlay sidebars */}
             <div
-              className={`fixed inset-0 z-40 transition-opacity duration-200 ${channelSidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-                }`}
+              className={`fixed inset-0 z-40 transition-opacity duration-200 ${
+                channelSidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+              }`}
             >
               <div
                 className="absolute inset-0 bg-black/60"
@@ -522,19 +844,35 @@ export default function AppLayout() {
                 aria-hidden="true"
               />
               <div
-                className={`absolute left-[72px] top-0 bottom-0 w-60 bg-layer-1 flex flex-col z-50 shadow-xl transition-transform duration-200 ${channelSidebarOpen ? 'translate-x-0' : '-translate-x-full'
-                  }`}
+                {...({ inert: channelSidebarOpen ? undefined : '' } as Record<string, string | undefined>)}
+                className={`absolute ${isTabletOrLarger ? 'left-[72px]' : 'left-0'} top-0 bottom-0 bg-surface flex z-50 shadow-[var(--shadow-pop)] transition-transform duration-200 ${
+                  channelSidebarOpen ? 'translate-x-0' : '-translate-x-full'
+                }`}
                 role="navigation"
                 aria-label="Channel list"
               >
+                {!isTabletOrLarger && <ServerList onSelectServer={handleSelectServer} isHome={false} />}
                 <ChannelSidebar
                   onLogout={requestLogout}
                   onClose={() => setChannelSidebarOpen(false)}
                   onChannelSelect={() => setChannelSidebarOpen(false)}
-                  onReopenVoicePanel={() => setVoicePanelMode('center')}
+                  onReopenVoicePanel={() => {
+                    setVoicePanelMode('center');
+                    setChannelSidebarOpen(false);
+                  }}
+                  callVisible={voiceConnected && voicePanelMode === 'center'}
                 />
               </div>
             </div>
+
+            {voiceConnected && voicePanelMode === 'center' && (
+              <div className="fixed inset-0 z-40 bg-bg flex" role="dialog" aria-label="Voice call">
+                <VoiceCallView
+                  onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)}
+                  onMinimize={() => setVoicePanelMode('bubble')}
+                />
+              </div>
+            )}
 
             <ChatArea
               onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)}
@@ -546,8 +884,9 @@ export default function AppLayout() {
 
             {currentServer && (
               <div
-                className={`fixed inset-0 z-40 transition-opacity duration-200 ${memberListOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-                  }`}
+                className={`fixed inset-0 z-40 transition-opacity duration-200 ${
+                  memberListOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+                }`}
               >
                 <div
                   className="absolute inset-0 bg-black/60"
@@ -555,8 +894,10 @@ export default function AppLayout() {
                   aria-hidden="true"
                 />
                 <div
-                  className={`absolute right-0 top-0 bottom-0 w-60 bg-layer-1 z-50 shadow-xl transition-transform duration-200 ${memberListOpen ? 'translate-x-0' : 'translate-x-full'
-                    }`}
+                  {...({ inert: memberListOpen ? undefined : '' } as Record<string, string | undefined>)}
+                  className={`absolute right-0 top-0 bottom-0 w-60 bg-surface z-50 shadow-[var(--shadow-pop)] transition-transform duration-200 ${
+                    memberListOpen ? 'translate-x-0' : 'translate-x-full'
+                  }`}
                   role="complementary"
                   aria-label="Member list"
                 >
@@ -585,15 +926,26 @@ export default function AppLayout() {
           ) : currentConversationId ? (
             <DMChat conversationId={currentConversationId} />
           ) : (
-            <div className="flex-1 flex flex-col bg-layer-2">
-              <div className="h-12 px-4 flex items-center gap-3 border-b border-layer-4 shrink-0">
-                <span className="text-white font-semibold text-sm">Direct Messages</span>
+            <div className="flex-1 flex flex-col bg-bg min-w-0">
+              <div className="h-12 px-4 flex items-center gap-3 bg-surface shadow-[0_1px_0_var(--line)] relative z-[1] shrink-0">
+                <span className="text-fg font-semibold text-[15px]">Direct messages</span>
                 <div className="ml-auto">
                   <InboxButton />
                 </div>
               </div>
-              <div className="flex-1 flex items-center justify-center text-[#80848E]">
-                Select a conversation
+              <div className="flex-1 relative overflow-hidden flex items-center justify-center bg-bg">
+                <AmbientField contained />
+                <div className="relative text-center px-6">
+                  <h2 className="text-[26px] leading-tight font-bold tracking-[-0.02em] text-fg">
+                    Pick a conversation
+                  </h2>
+                  <p className="mt-3 text-fg-3 text-[15px] max-w-[36ch] mx-auto">
+                    Your direct messages are listed on the left. Start a new one from Friends.
+                  </p>
+                  <button type="button" onClick={handleSelectFriends} className="btn-primary mt-6">
+                    Go to Friends
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -602,20 +954,20 @@ export default function AppLayout() {
         <>
           {/* Mobile: DM sidebar overlay + menu button in chat */}
           <div
-            className={`fixed inset-0 z-40 transition-opacity duration-200 ${dmSidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-              }`}
+            className={`fixed inset-0 z-40 transition-opacity duration-200 ${
+              dmSidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+            }`}
           >
+            <div className="absolute inset-0 bg-black/60" onClick={() => setDmSidebarOpen(false)} aria-hidden="true" />
             <div
-              className="absolute inset-0 bg-black/60"
-              onClick={() => setDmSidebarOpen(false)}
-              aria-hidden="true"
-            />
-            <div
-              className={`absolute left-[72px] top-0 bottom-0 w-60 bg-layer-1 flex flex-col z-50 shadow-xl transition-transform duration-200 ${dmSidebarOpen ? 'translate-x-0' : '-translate-x-full'
-                }`}
+              {...({ inert: dmSidebarOpen ? undefined : '' } as Record<string, string | undefined>)}
+              className={`absolute ${isTabletOrLarger ? 'left-[72px]' : 'left-0'} top-0 bottom-0 bg-surface flex z-50 shadow-[var(--shadow-pop)] transition-transform duration-200 ${
+                dmSidebarOpen ? 'translate-x-0' : '-translate-x-full'
+              }`}
               role="navigation"
               aria-label="Direct messages"
             >
+              {!isTabletOrLarger && <ServerList onSelectServer={handleSelectServer} isHome />}
               <DMSidebar
                 view={dmSubView}
                 currentConversationId={currentConversationId}
@@ -636,15 +988,26 @@ export default function AppLayout() {
               showMenuButton
             />
           ) : (
-            <div className="flex-1 flex flex-col bg-layer-2">
-              <div className="h-12 px-4 flex items-center gap-3 border-b border-layer-4 shrink-0">
-                <span className="text-white font-semibold text-sm">Direct Messages</span>
+            <div className="flex-1 flex flex-col bg-bg min-w-0">
+              <div className="h-12 px-4 flex items-center gap-3 bg-surface shadow-[0_1px_0_var(--line)] relative z-[1] shrink-0">
+                <span className="text-fg font-semibold text-[15px]">Direct messages</span>
                 <div className="ml-auto">
                   <InboxButton />
                 </div>
               </div>
-              <div className="flex-1 flex items-center justify-center text-[#80848E]">
-                Select a conversation
+              <div className="flex-1 relative overflow-hidden flex items-center justify-center bg-bg">
+                <AmbientField contained />
+                <div className="relative text-center px-6">
+                  <h2 className="text-[26px] leading-tight font-bold tracking-[-0.02em] text-fg">
+                    Pick a conversation
+                  </h2>
+                  <p className="mt-3 text-fg-3 text-[15px] max-w-[36ch] mx-auto">
+                    Your direct messages are listed on the left. Start a new one from Friends.
+                  </p>
+                  <button type="button" onClick={handleSelectFriends} className="btn-primary mt-6">
+                    Go to Friends
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -653,24 +1016,28 @@ export default function AppLayout() {
 
       {showLogoutConfirm && (
         <div
-          className="fixed inset-0 bg-black/70 flex items-center justify-center z-50"
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4"
           onClick={() => setShowLogoutConfirm(false)}
         >
           <div
-            className="bg-layer-1 rounded-xl w-full max-w-sm mx-4 overflow-hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="logout-title"
+            className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm mx-4 overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-6">
-              <h3 className="text-white font-bold text-lg mb-2">Log Out</h3>
-              <p className="text-[#B5BAC1] text-sm">
-                Are you sure you want to log out from Camp on this device?
-              </p>
+              <h3 id="logout-title" className="text-fg font-bold text-lg mb-2">
+                Log Out
+              </h3>
+              <p className="text-fg-2 text-sm">Are you sure you want to log out from Camp on this device?</p>
             </div>
-            <div className="bg-layer-0 px-6 py-4 flex gap-3 justify-end">
+            <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
               <button
                 type="button"
                 onClick={() => setShowLogoutConfirm(false)}
-                className="text-sm text-[#B5BAC1] hover:text-white hover:underline cursor-pointer px-4 py-2 transition-colors"
+                autoFocus
+                className="btn-secondary text-sm"
               >
                 Cancel
               </button>
@@ -680,7 +1047,7 @@ export default function AppLayout() {
                   setShowLogoutConfirm(false);
                   await handleLogout();
                 }}
-                className="bg-danger-500 hover:bg-danger-400 text-white text-sm font-medium px-6 py-2 rounded cursor-pointer transition-colors"
+                className="btn-danger text-sm"
               >
                 Log Out
               </button>

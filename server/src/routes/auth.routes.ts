@@ -1,9 +1,17 @@
 import { Router } from 'express';
 import {
-  register, verifyRegistration, resendRegistrationOtp,
-  login, logout, refreshToken, getMe,
-  forgotPassword, verifyOtp, resetPassword,
-  requestDeleteAccount, confirmDeleteAccount,
+  register,
+  verifyRegistration,
+  resendRegistrationOtp,
+  login,
+  logout,
+  refreshToken,
+  getMe,
+  forgotPassword,
+  verifyOtp,
+  resetPassword,
+  requestDeleteAccount,
+  confirmDeleteAccount,
 } from '../controllers/auth.controller';
 import { authenticate } from '../middleware/auth.middleware';
 

@@ -2,24 +2,24 @@ interface Props {
   message?: string;
 }
 
+/**
+ * Full-screen loader. Mirrors the static one in index.html (shown before React starts) pixel for
+ * pixel, page background and all, so the handover between the two is invisible in both themes.
+ */
 export default function AppLoader({ message }: Props) {
   return (
     <div
-      className="fixed inset-0 h-full min-h-dvh w-full overflow-hidden bg-layer-0 flex flex-col items-center justify-center gap-6"
+      className="fixed inset-0 h-full min-h-dvh w-full overflow-hidden bg-bg text-fg flex flex-col items-center justify-center gap-5"
       role="status"
       aria-live="polite"
       aria-label={message || 'Loading'}
     >
-      <div className="flex flex-col items-center gap-4">
-        <div className="w-16 h-16 rounded-2xl bg-accent-500 flex items-center justify-center shadow-lg shadow-accent-500/20">
-          <span className="text-white text-2xl font-bold">C</span>
-        </div>
-        <h1 className="text-xl font-semibold text-white tracking-tight">Camp</h1>
+      <div className="flex items-center gap-3.5" aria-hidden="true">
+        <span className="block w-px h-12 bg-current" />
+        <span className="block w-7 h-[7px] border-y-2 border-tick-now animate-[al-pulse_1s_ease-in-out_infinite_alternate] motion-reduce:animate-none" />
+        <span className="font-bold text-[20px] leading-none tracking-[-0.01em]">CAMP</span>
       </div>
-      <div className="flex flex-col items-center gap-3">
-        <div className="w-8 h-8 border-2 border-accent-500/30 border-t-accent-500 rounded-full animate-spin" />
-        {message && <p className="text-[#80848E] text-sm">{message}</p>}
-      </div>
+      {message && <p className="text-fg-3 text-sm max-w-[32ch] text-center px-6">{message}</p>}
     </div>
   );
 }

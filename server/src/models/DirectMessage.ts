@@ -11,6 +11,8 @@ export interface IDirectMessage extends Document {
     size: number;
   }[];
   readBy: mongoose.Types.ObjectId[];
+  /** Same shape as channel messages: one entry per emoji (unicode), with who reacted. */
+  reactions: { emoji: string; users: mongoose.Types.ObjectId[] }[];
   editedAt: Date | null;
   deleted: boolean;
   createdAt: Date;
@@ -43,6 +45,13 @@ const directMessageSchema = new Schema<IDirectMessage>(
       },
     ],
     readBy: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    reactions: [
+      {
+        _id: false,
+        emoji: { type: String, required: true, maxlength: 64 },
+        users: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+      },
+    ],
     editedAt: { type: Date, default: null },
     deleted: { type: Boolean, default: false },
   },

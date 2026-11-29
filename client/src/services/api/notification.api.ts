@@ -1,4 +1,5 @@
 import apiClient from './client';
+import { dedupe } from './dedupe';
 
 export interface NotificationItem {
   _id: string;
@@ -21,18 +22,15 @@ export interface UnreadItem {
 }
 
 export const notificationApi = {
-  getNotifications: async (tab: 'for-you' | 'unreads' | 'mentions'): Promise<{
+  getNotifications: (
+    tab: 'for-you' | 'unreads' | 'mentions'
+  ): Promise<{
     notifications?: NotificationItem[];
     unreads?: UnreadItem[];
-  }> => {
-    const res = await apiClient.get(`/notifications?tab=${tab}`);
-    return res.data;
-  },
+  }> => dedupe(`notifications:${tab}`, async () => (await apiClient.get(`/notifications?tab=${tab}`)).data),
 
-  getUnreadCount: async (): Promise<{ count: number }> => {
-    const res = await apiClient.get('/notifications/unread-count');
-    return res.data;
-  },
+  getUnreadCount: (): Promise<{ count: number }> =>
+    dedupe('notifications:unread-count', async () => (await apiClient.get('/notifications/unread-count')).data),
 
   markRead: async (id: string): Promise<void> => {
     await apiClient.patch(`/notifications/${id}/read`);
