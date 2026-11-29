@@ -35,7 +35,12 @@ export function SettingsShell({
   }, [onClose]);
 
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={`${title} ${caption}`} className="fixed inset-0 z-50 bg-bg flex flex-col md:flex-row">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${title} ${caption}`}
+      className="fixed inset-0 z-50 bg-bg flex flex-col md:flex-row"
+    >
       <aside className="md:w-[260px] shrink-0 bg-surface flex flex-col md:h-full shadow-[0_1px_0_var(--line)] md:shadow-none">
         <div className="flex items-center gap-3 px-4 pt-4 md:pt-6 pb-3 md:pb-5 pr-16 md:pr-4">
           {badge}
@@ -44,7 +49,10 @@ export function SettingsShell({
             <p className="text-fg-3 text-xs mt-0.5">{caption}</p>
           </div>
         </div>
-        <nav aria-label={caption} className="flex md:block gap-1 overflow-x-auto md:overflow-y-auto px-2 pb-2 md:pb-4 md:flex-1 max-md:[scrollbar-width:none]">
+        <nav
+          aria-label={caption}
+          className="flex md:block gap-1 overflow-x-auto md:overflow-y-auto px-2 pb-2 md:pb-4 md:flex-1 max-md:[scrollbar-width:none]"
+        >
           {nav}
         </nav>
       </aside>
@@ -58,7 +66,12 @@ export function SettingsShell({
           >
             <X className="w-4 h-4" />
           </button>
-          <span aria-hidden="true" className="hidden md:block text-[11px] font-semibold text-fg-4 uppercase tracking-[0.08em]">Esc</span>
+          <span
+            aria-hidden="true"
+            className="hidden md:block text-[11px] font-semibold text-fg-4 uppercase tracking-[0.08em]"
+          >
+            Esc
+          </span>
         </div>
         {children}
       </main>
@@ -71,14 +84,26 @@ export function NavSection({ title, children }: { title?: string; children: Reac
   return (
     <div className="contents md:block md:mb-3">
       {title && (
-        <p className="hidden md:block text-fg-3 text-[11px] font-semibold uppercase tracking-[0.08em] px-2.5 mb-1 mt-1">{title}</p>
+        <p className="hidden md:block text-fg-3 text-[11px] font-semibold uppercase tracking-[0.08em] px-2.5 mb-1 mt-1">
+          {title}
+        </p>
       )}
       {children}
     </div>
   );
 }
 
-export function NavItem({ icon, label, active, onClick }: { icon: ReactNode; label: string; active: boolean; onClick: () => void }) {
+export function NavItem({
+  icon,
+  label,
+  active,
+  onClick,
+}: {
+  icon: ReactNode;
+  label: string;
+  active: boolean;
+  onClick: () => void;
+}) {
   return (
     <button
       onClick={onClick}
@@ -93,7 +118,17 @@ export function NavItem({ icon, label, active, onClick }: { icon: ReactNode; lab
   );
 }
 
-export function Page({ title, description, children, wide = false }: { title: string; description?: ReactNode; children: ReactNode; wide?: boolean }) {
+export function Page({
+  title,
+  description,
+  children,
+  wide = false,
+}: {
+  title: string;
+  description?: ReactNode;
+  children: ReactNode;
+  wide?: boolean;
+}) {
   return (
     <div className="flex-1 overflow-y-auto">
       <div className={`${wide ? 'max-w-[960px]' : 'max-w-[720px]'} px-5 md:px-10 pt-6 md:pt-8 pb-32`}>
@@ -199,7 +234,15 @@ export function Switch({
 }
 
 /** A labelled row with a control on the right; stacks in a card with hairless gaps. */
-export function SettingRow({ title, description, control }: { title: ReactNode; description?: ReactNode; control: ReactNode }) {
+export function SettingRow({
+  title,
+  description,
+  control,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  control: ReactNode;
+}) {
   return (
     <div className="flex items-center justify-between gap-6 py-3 first:pt-0 last:pb-0">
       <div className="min-w-0">
@@ -211,7 +254,17 @@ export function SettingRow({ title, description, control }: { title: ReactNode; 
   );
 }
 
-export function Swatch({ color, selected, onClick, label }: { color: string; selected: boolean; onClick: () => void; label?: string }) {
+export function Swatch({
+  color,
+  selected,
+  onClick,
+  label,
+}: {
+  color: string;
+  selected: boolean;
+  onClick: () => void;
+  label?: string;
+}) {
   return (
     <button
       type="button"
@@ -246,7 +299,11 @@ export function SaveBar({
         className="pop pointer-events-auto w-full max-w-[640px] flex items-center gap-3 pl-5 pr-2 h-14 rounded-xl animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
       >
         <span className="flex-1 min-w-0 text-sm text-fg-2 truncate">You have unsaved changes</span>
-        <button onClick={onReset} disabled={saving} className="h-9 px-3 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors">
+        <button
+          onClick={onReset}
+          disabled={saving}
+          className="h-9 px-3 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors"
+        >
           Reset
         </button>
         <button

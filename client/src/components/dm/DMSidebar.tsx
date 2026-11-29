@@ -19,7 +19,14 @@ interface Props {
   onClose?: () => void;
 }
 
-export default function DMSidebar({ view, currentConversationId, onSelectFriends, onSelectConversation, onLogout, onClose }: Props) {
+export default function DMSidebar({
+  view,
+  currentConversationId,
+  onSelectFriends,
+  onSelectConversation,
+  onLogout,
+  onClose,
+}: Props) {
   const { conversations, setConversations, incoming } = useDMStore();
   const user = useAuthStore((s) => s.user);
   const showUserSettings = useUIStore((s) => s.showUserSettings);
@@ -98,7 +105,9 @@ export default function DMSidebar({ view, currentConversationId, onSelectFriends
           )}
         </button>
 
-        <p className="text-fg-3 text-[11px] font-semibold uppercase tracking-[0.08em] px-2.5 mt-5 mb-1.5">Direct messages</p>
+        <p className="text-fg-3 text-[11px] font-semibold uppercase tracking-[0.08em] px-2.5 mt-5 mb-1.5">
+          Direct messages
+        </p>
 
         <ul className="space-y-px">
           {shown.map((conv) => {
@@ -115,18 +124,29 @@ export default function DMSidebar({ view, currentConversationId, onSelectFriends
                   }`}
                 >
                   <span className="relative shrink-0">
-                    <span style={avatarStyle(other._id)} className="w-8 h-8 rounded-full flex items-center justify-center overflow-hidden">
+                    <span
+                      style={avatarStyle(other._id)}
+                      className="w-8 h-8 rounded-full flex items-center justify-center overflow-hidden"
+                    >
                       {other.avatar ? (
                         <img src={other.avatar} alt="" className="w-full h-full object-cover" />
                       ) : (
                         <span className="text-xs font-semibold">{other.displayName.charAt(0).toUpperCase()}</span>
                       )}
                     </span>
-                    <StatusDot status={other.status} ringClass={isActive ? 'ring-surface-2' : 'ring-surface'} className="absolute -bottom-0.5 -right-0.5" />
+                    <StatusDot
+                      status={other.status}
+                      ringClass={isActive ? 'ring-surface-2' : 'ring-surface'}
+                      className="absolute -bottom-0.5 -right-0.5"
+                    />
                   </span>
                   <span className="flex-1 min-w-0 text-left">
                     <span className="flex items-baseline gap-2">
-                      <span className={`text-sm truncate ${isActive ? 'text-fg font-semibold' : 'text-fg-2 font-medium'}`}>{other.displayName}</span>
+                      <span
+                        className={`text-sm truncate ${isActive ? 'text-fg font-semibold' : 'text-fg-2 font-medium'}`}
+                      >
+                        {other.displayName}
+                      </span>
                       {last && (
                         <span className="ml-auto text-fg-4 text-[11px] shrink-0 tabular-nums">
                           {formatDistanceToNowStrict(new Date(last.createdAt), { addSuffix: true })}
@@ -146,7 +166,10 @@ export default function DMSidebar({ view, currentConversationId, onSelectFriends
         {failed && (
           <div className="mx-1 mt-2 rounded-lg bg-surface-2 px-3 py-2.5">
             <p className="text-fg-2 text-[13px]">Couldn't load your conversations.</p>
-            <button onClick={loadConversations} className="mt-1.5 h-7 px-2.5 rounded-md bg-fg text-bg text-xs font-semibold cursor-pointer">
+            <button
+              onClick={loadConversations}
+              className="mt-1.5 h-7 px-2.5 rounded-md bg-fg text-bg text-xs font-semibold cursor-pointer"
+            >
               Try again
             </button>
           </div>

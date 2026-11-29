@@ -33,7 +33,8 @@ export interface World {
 /** Refuse anything but a test database, so a misconfigured env can't wipe real data. */
 function assertTestDb(uri: string) {
   const name = uri.split('/').pop()?.split('?')[0] ?? '';
-  if (!/test/i.test(name)) throw new Error(`Refusing to run integration tests against "${name}"; use a *-test database.`);
+  if (!/test/i.test(name))
+    throw new Error(`Refusing to run integration tests against "${name}"; use a *-test database.`);
 }
 
 /** One database per Jest worker, so test files running in parallel never wipe each other's data. */

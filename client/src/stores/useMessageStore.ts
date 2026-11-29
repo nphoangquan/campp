@@ -30,7 +30,11 @@ interface MessageState {
   hasCachedMessages: (channelId: string) => boolean;
 }
 
-const updateMessageInCache = (cache: Record<string, ChannelCache>, messageId: string, updater: (m: Message) => Message): Record<string, ChannelCache> => {
+const updateMessageInCache = (
+  cache: Record<string, ChannelCache>,
+  messageId: string,
+  updater: (m: Message) => Message
+): Record<string, ChannelCache> => {
   const next = { ...cache };
   for (const [cid, data] of Object.entries(next)) {
     const idx = data.messages.findIndex((m) => m._id === messageId);
@@ -61,7 +65,7 @@ export const useMessageStore = create<MessageState>((set, get) => ({
 
   addMessage: (message) =>
     set((s) => {
-      const channelId = (message.channelId as string);
+      const channelId = message.channelId as string;
       const existing = s.messageCache[channelId];
       if (!existing) return s;
       const already = existing.messages.some((m) => m._id === message._id);
@@ -79,7 +83,7 @@ export const useMessageStore = create<MessageState>((set, get) => ({
 
   addOptimisticMessage: (message) => {
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const channelId = (message.channelId as string);
+    const channelId = message.channelId as string;
     const optimistic = { ...message, _id: tempId };
     set((s) => {
       const existing = s.messageCache[channelId] ?? { messages: [], hasMore: true };
@@ -98,7 +102,7 @@ export const useMessageStore = create<MessageState>((set, get) => ({
 
   replaceOptimisticMessage: (tempId, realMessage) =>
     set((s) => {
-      const channelId = (realMessage.channelId as string);
+      const channelId = realMessage.channelId as string;
       const existing = s.messageCache[channelId];
       if (!existing) return s;
       return {
@@ -161,7 +165,9 @@ export const useMessageStore = create<MessageState>((set, get) => ({
           ...data,
           messages: data.messages
             .filter((m) => m._id !== messageId)
-            .map((m) => (m.replyTo?._id === messageId ? { ...m, replyTo: { ...m.replyTo, content: '', deleted: true } } : m)),
+            .map((m) =>
+              m.replyTo?._id === messageId ? { ...m, replyTo: { ...m.replyTo, content: '', deleted: true } } : m
+            ),
         };
       }
       return { messageCache: next };

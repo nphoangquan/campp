@@ -26,7 +26,10 @@ export function refreshSession(): Promise<RefreshResult> {
       const code = err?.response?.status as number | undefined;
       if (code === 401 || code === 403) return { status: 'expired' };
       const retryAfter = Number(err?.response?.headers?.['retry-after']);
-      return { status: 'unavailable', retryAfterMs: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 3000 };
+      return {
+        status: 'unavailable',
+        retryAfterMs: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 3000,
+      };
     })
     .finally(() => {
       inFlight = null;

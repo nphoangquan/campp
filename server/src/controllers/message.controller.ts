@@ -15,22 +15,33 @@ export async function getMessages(req: Request, res: Response): Promise<void> {
   const limit = Math.min(parseInt(req.query.limit as string) || 50, 100);
   const before = req.query.before as string | undefined;
 
-  const beforeId = before && mongoose.Types.ObjectId.isValid(before) && String(new mongoose.Types.ObjectId(before)) === before
-    ? new mongoose.Types.ObjectId(before)
-    : null;
+  const beforeId =
+    before && mongoose.Types.ObjectId.isValid(before) && String(new mongoose.Types.ObjectId(before)) === before
+      ? new mongoose.Types.ObjectId(before)
+      : null;
 
   try {
     const channel = await Channel.findById(channelId);
-    if (!channel) { res.status(404).json({ error: 'Channel not found' }); return; }
+    if (!channel) {
+      res.status(404).json({ error: 'Channel not found' });
+      return;
+    }
 
     const server = await Server.findById(channel.serverId);
-    if (!server) { res.status(404).json({ error: 'Server not found' }); return; }
+    if (!server) {
+      res.status(404).json({ error: 'Server not found' });
+      return;
+    }
     const isMember = server.members.some((m) => m.userId.toString() === userId);
-    if (!isMember) { res.status(403).json({ error: 'You are not a member of this server' }); return; }
+    if (!isMember) {
+      res.status(403).json({ error: 'You are not a member of this server' });
+      return;
+    }
 
     const perms = await getMemberChannelPermissions(userId, channel, server);
     if (!hasChannelPermission(perms, Permissions.READ_MESSAGES)) {
-      res.status(403).json({ error: 'You do not have permission to read messages in this channel' }); return;
+      res.status(403).json({ error: 'You do not have permission to read messages in this channel' });
+      return;
     }
 
     const query: Record<string, unknown> = { channelId, deleted: { $ne: true } };
@@ -59,23 +70,40 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
   const userId = req.user!.userId;
 
   const result = sendMessageSchema.safeParse(req.body);
-  if (!result.success) { res.status(400).json({ error: result.error.issues[0].message }); return; }
+  if (!result.success) {
+    res.status(400).json({ error: result.error.issues[0].message });
+    return;
+  }
 
   try {
     const channel = await Channel.findById(channelId);
-    if (!channel) { res.status(404).json({ error: 'Channel not found' }); return; }
+    if (!channel) {
+      res.status(404).json({ error: 'Channel not found' });
+      return;
+    }
 
     const server = await Server.findById(channel.serverId);
-    if (!server) { res.status(404).json({ error: 'Server not found' }); return; }
+    if (!server) {
+      res.status(404).json({ error: 'Server not found' });
+      return;
+    }
     const isMember = server.members.some((m) => m.userId.toString() === userId);
-    if (!isMember) { res.status(403).json({ error: 'You are not a member of this server' }); return; }
+    if (!isMember) {
+      res.status(403).json({ error: 'You are not a member of this server' });
+      return;
+    }
 
     const perms = await getMemberChannelPermissions(userId, channel, server);
     if (!hasChannelPermission(perms, Permissions.SEND_MESSAGES)) {
-      res.status(403).json({ error: 'You do not have permission to send messages in this channel' }); return;
+      res.status(403).json({ error: 'You do not have permission to send messages in this channel' });
+      return;
     }
-    if ((result.data as { attachments?: unknown[] }).attachments?.length && !hasChannelPermission(perms, Permissions.ATTACH_FILES)) {
-      res.status(403).json({ error: "You can't attach files in this channel" }); return;
+    if (
+      (result.data as { attachments?: unknown[] }).attachments?.length &&
+      !hasChannelPermission(perms, Permissions.ATTACH_FILES)
+    ) {
+      res.status(403).json({ error: "You can't attach files in this channel" });
+      return;
     }
 
     // Same mention handling as the socket path, so REST-sent messages reach the inbox too.
@@ -83,7 +111,11 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
     const { mentionIds, everyoneIds, hereIds } = await resolveMentions(content, channel.serverId, userId);
 
     const messageData: Record<string, unknown> = {
-      content, authorId: userId, channelId, serverId: channel.serverId, type: 'default',
+      content,
+      authorId: userId,
+      channelId,
+      serverId: channel.serverId,
+      type: 'default',
       mentions: [...mentionIds, ...everyoneIds, ...hereIds],
     };
 
@@ -100,8 +132,9 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
     }
 
     const message = await Message.create(messageData);
-    createMentionNotifications(message._id, message.channelId, message.serverId, userId, content)
-      .catch((err) => console.error('createMentionNotifications error:', err));
+    createMentionNotifications(message._id, message.channelId, message.serverId, userId, content).catch((err) =>
+      console.error('createMentionNotifications error:', err)
+    );
     const populated = await Message.findById(message._id)
       .populate('authorId', 'username displayName avatar banner status')
       .populate({
@@ -122,13 +155,20 @@ export async function editMessage(req: Request, res: Response): Promise<void> {
   const userId = req.user!.userId;
 
   const result = editMessageSchema.safeParse(req.body);
-  if (!result.success) { res.status(400).json({ error: result.error.issues[0].message }); return; }
+  if (!result.success) {
+    res.status(400).json({ error: result.error.issues[0].message });
+    return;
+  }
 
   try {
     const message = await Message.findById(messageId);
-    if (!message || message.deleted) { res.status(404).json({ error: 'Message not found' }); return; }
+    if (!message || message.deleted) {
+      res.status(404).json({ error: 'Message not found' });
+      return;
+    }
     if (message.authorId.toString() !== userId) {
-      res.status(403).json({ error: 'You can only edit your own messages' }); return;
+      res.status(403).json({ error: 'You can only edit your own messages' });
+      return;
     }
 
     const channel = await Channel.findById(message.channelId);
@@ -136,7 +176,8 @@ export async function editMessage(req: Request, res: Response): Promise<void> {
     if (channel && server) {
       const perms = await getMemberChannelPermissions(userId, channel, server);
       if (!hasChannelPermission(perms, Permissions.SEND_MESSAGES)) {
-        res.status(403).json({ error: 'You do not have permission to send messages in this channel' }); return;
+        res.status(403).json({ error: 'You do not have permission to send messages in this channel' });
+        return;
       }
     }
 
@@ -165,7 +206,10 @@ export async function deleteMessage(req: Request, res: Response): Promise<void> 
 
   try {
     const message = await Message.findById(messageId);
-    if (!message || message.deleted) { res.status(404).json({ error: 'Message not found' }); return; }
+    if (!message || message.deleted) {
+      res.status(404).json({ error: 'Message not found' });
+      return;
+    }
 
     const server = await Server.findById(message.serverId);
     const channel = await Channel.findById(message.channelId);
@@ -174,10 +218,12 @@ export async function deleteMessage(req: Request, res: Response): Promise<void> 
     if (!isAuthor && server && channel) {
       const perms = await getMemberChannelPermissions(userId, channel, server);
       if (!hasChannelPermission(perms, Permissions.MANAGE_MESSAGES)) {
-        res.status(403).json({ error: 'You do not have permission to delete this message' }); return;
+        res.status(403).json({ error: 'You do not have permission to delete this message' });
+        return;
       }
     } else if (!isAuthor) {
-      res.status(403).json({ error: 'You do not have permission to delete this message' }); return;
+      res.status(403).json({ error: 'You do not have permission to delete this message' });
+      return;
     }
 
     message.deleted = true;

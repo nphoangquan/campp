@@ -43,8 +43,14 @@ export async function listEmojis(req: Request, res: Response): Promise<void> {
   const serverId = String(req.params.serverId);
   try {
     const { server, member } = await isMember(serverId, req.user!.userId);
-    if (!server) { res.status(404).json({ error: 'Server not found' }); return; }
-    if (!member) { res.status(403).json({ error: 'You are not a member of this server' }); return; }
+    if (!server) {
+      res.status(404).json({ error: 'Server not found' });
+      return;
+    }
+    if (!member) {
+      res.status(403).json({ error: 'You are not a member of this server' });
+      return;
+    }
     const emojis = await Emoji.find({ serverId }).sort({ createdAt: 1 });
     res.json({ emojis: emojis.map(toDto), limit: MAX_EMOJIS_PER_SERVER });
   } catch (error) {
@@ -61,25 +67,33 @@ export async function createEmoji(req: Request, res: Response): Promise<void> {
   const image = String(req.body?.image ?? '');
 
   if (!NAME_RE.test(name)) {
-    res.status(400).json({ error: 'Names use 2 to 32 letters, numbers or underscores.' }); return;
+    res.status(400).json({ error: 'Names use 2 to 32 letters, numbers or underscores.' });
+    return;
   }
   const match = DATA_URL_RE.exec(image);
-  if (!match) { res.status(400).json({ error: 'Use a PNG, GIF, WebP or JPEG image.' }); return; }
+  if (!match) {
+    res.status(400).json({ error: 'Use a PNG, GIF, WebP or JPEG image.' });
+    return;
+  }
   const bytes = Buffer.from(match[2], 'base64');
   if (bytes.length > MAX_IMAGE_BYTES) {
-    res.status(400).json({ error: 'The image is over 256 KB. Try a smaller one.' }); return;
+    res.status(400).json({ error: 'The image is over 256 KB. Try a smaller one.' });
+    return;
   }
 
   try {
     if (!(await canManageEmoji(serverId, userId))) {
-      res.status(403).json({ error: 'You need Manage Server to add emoji.' }); return;
+      res.status(403).json({ error: 'You need Manage Server to add emoji.' });
+      return;
     }
     const count = await Emoji.countDocuments({ serverId });
     if (count >= MAX_EMOJIS_PER_SERVER) {
-      res.status(400).json({ error: `This server already has ${MAX_EMOJIS_PER_SERVER} emoji. Remove one first.` }); return;
+      res.status(400).json({ error: `This server already has ${MAX_EMOJIS_PER_SERVER} emoji. Remove one first.` });
+      return;
     }
     if (await Emoji.exists({ serverId, name })) {
-      res.status(409).json({ error: `:${name}: is already taken on this server.` }); return;
+      res.status(409).json({ error: `:${name}: is already taken on this server.` });
+      return;
     }
 
     let url = image;
@@ -108,17 +122,23 @@ export async function renameEmoji(req: Request, res: Response): Promise<void> {
   const emojiId = String(req.params.emojiId);
   const name = String(req.body?.name ?? '').trim();
   if (!NAME_RE.test(name)) {
-    res.status(400).json({ error: 'Names use 2 to 32 letters, numbers or underscores.' }); return;
+    res.status(400).json({ error: 'Names use 2 to 32 letters, numbers or underscores.' });
+    return;
   }
   try {
     if (!(await canManageEmoji(serverId, req.user!.userId))) {
-      res.status(403).json({ error: 'You need Manage Server to rename emoji.' }); return;
+      res.status(403).json({ error: 'You need Manage Server to rename emoji.' });
+      return;
     }
     if (await Emoji.exists({ serverId, name, _id: { $ne: emojiId } })) {
-      res.status(409).json({ error: `:${name}: is already taken on this server.` }); return;
+      res.status(409).json({ error: `:${name}: is already taken on this server.` });
+      return;
     }
     const emoji = await Emoji.findOneAndUpdate({ _id: emojiId, serverId }, { name }, { returnDocument: 'after' });
-    if (!emoji) { res.status(404).json({ error: 'Emoji not found' }); return; }
+    if (!emoji) {
+      res.status(404).json({ error: 'Emoji not found' });
+      return;
+    }
     broadcast(serverId);
     res.json({ emoji: toDto(emoji) });
   } catch (error) {
@@ -132,10 +152,14 @@ export async function deleteEmoji(req: Request, res: Response): Promise<void> {
   const emojiId = String(req.params.emojiId);
   try {
     if (!(await canManageEmoji(serverId, req.user!.userId))) {
-      res.status(403).json({ error: 'You need Manage Server to remove emoji.' }); return;
+      res.status(403).json({ error: 'You need Manage Server to remove emoji.' });
+      return;
     }
     const emoji = await Emoji.findOneAndDelete({ _id: emojiId, serverId });
-    if (!emoji) { res.status(404).json({ error: 'Emoji not found' }); return; }
+    if (!emoji) {
+      res.status(404).json({ error: 'Emoji not found' });
+      return;
+    }
     broadcast(serverId);
     res.json({ ok: true });
   } catch (error) {

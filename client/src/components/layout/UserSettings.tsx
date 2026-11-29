@@ -1,6 +1,19 @@
 import { useState, useEffect, useRef } from 'react';
 import { User as UserIcon, Smile, Lock, ImagePlus, Bell, Shield } from '../ui/icons';
-import { SettingsShell, NavSection, NavItem, Page, Card, Field, Switch, SettingRow, Swatch, SaveBar, Tile, labelCls } from '../settings/kit';
+import {
+  SettingsShell,
+  NavSection,
+  NavItem,
+  Page,
+  Card,
+  Field,
+  Switch,
+  SettingRow,
+  Swatch,
+  SaveBar,
+  Tile,
+  labelCls,
+} from '../settings/kit';
 import { avatarStyle, identityColor, nameStyle } from '../../utils/identity';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useServerStore } from '../../stores/useServerStore';
@@ -30,7 +43,9 @@ export default function UserSettings({ onClose }: Props) {
 
   return (
     <SettingsShell
-      badge={<Tile src={user.avatar} letter={user.displayName.charAt(0).toUpperCase()} style={avatarStyle(user._id)} round />}
+      badge={
+        <Tile src={user.avatar} letter={user.displayName.charAt(0).toUpperCase()} style={avatarStyle(user._id)} round />
+      }
       title={user.displayName}
       caption="User settings"
       onClose={onClose}
@@ -80,7 +95,8 @@ function MyAccountPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => 
     setAvatar(user.avatar || '');
   }, [user]);
 
-  const hasProfileChanges = username !== user.username || displayName !== user.displayName || avatar !== (user.avatar || '');
+  const hasProfileChanges =
+    username !== user.username || displayName !== user.displayName || avatar !== (user.avatar || '');
 
   const handleSaveProfile = async () => {
     if (!hasProfileChanges) return;
@@ -95,7 +111,11 @@ function MyAccountPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => 
       updateMemberProfile(updated._id, { avatar: updated.avatar, displayName: updated.displayName });
       toast.success('Profile updated');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || "Couldn't save that. Try again.";
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+            "Couldn't save that. Try again.";
       toast.error(msg);
     } finally {
       setSaving(false);
@@ -114,10 +134,13 @@ function MyAccountPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => 
       if (img) {
         setAvatar(img.url);
       } else {
-        toast.error('That file isn\'t an image. Pick a PNG, JPG or GIF.');
+        toast.error("That file isn't an image. Pick a PNG, JPG or GIF.");
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
       toast.error(msg);
     } finally {
       setUploadingAvatar(false);
@@ -141,7 +164,11 @@ function MyAccountPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => 
       setConfirmPassword('');
       toast.success('Password updated');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || "Couldn't update your password. Check the current one.";
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+            "Couldn't update your password. Check the current one.";
       toast.error(msg);
     } finally {
       setSavingPassword(false);
@@ -159,10 +186,26 @@ function MyAccountPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => 
       <Page title="My account" description="Your name, handle and picture, plus how you sign in.">
         <Card title="Identity" description="How you appear to everyone in servers and DMs.">
           <div className="flex items-center gap-4 mb-5">
-            <Tile src={avatar} letter={(displayName || '?').charAt(0).toUpperCase()} style={avatarStyle(user._id)} size={72} round />
+            <Tile
+              src={avatar}
+              letter={(displayName || '?').charAt(0).toUpperCase()}
+              style={avatarStyle(user._id)}
+              size={72}
+              round
+            />
             <div className="flex flex-wrap gap-2">
-              <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} />
-              <button onClick={() => avatarInputRef.current?.click()} disabled={uploadingAvatar} className="btn-primary text-sm h-9 py-0 inline-flex items-center gap-1.5">
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleAvatarUpload}
+              />
+              <button
+                onClick={() => avatarInputRef.current?.click()}
+                disabled={uploadingAvatar}
+                className="btn-primary text-sm h-9 py-0 inline-flex items-center gap-1.5"
+              >
                 <ImagePlus className="w-4 h-4" />
                 {uploadingAvatar ? 'Uploading…' : 'Change avatar'}
               </button>
@@ -175,15 +218,37 @@ function MyAccountPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => 
           </div>
           <div className="grid sm:grid-cols-2 gap-4">
             <Field label="Display name" htmlFor="us-display">
-              <input id="us-display" type="text" value={displayName} onChange={(e) => setDisplayName(e.target.value)} className="input" placeholder="Minh Ánh" />
+              <input
+                id="us-display"
+                type="text"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className="input"
+                placeholder="Minh Ánh"
+              />
             </Field>
             <Field label="Username" htmlFor="us-username" hint="Friends add you with this.">
-              <input id="us-username" type="text" value={username} onChange={(e) => setUsername(e.target.value)} className="input" placeholder="minhanh.ng" />
+              <input
+                id="us-username"
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                className="input"
+                placeholder="minhanh.ng"
+              />
             </Field>
           </div>
         </Card>
 
-        <Card title={<span className="inline-flex items-center gap-2"><Lock className="w-4 h-4 text-fg-3" />Password</span>} description="Use at least 8 characters. You stay signed in on this device.">
+        <Card
+          title={
+            <span className="inline-flex items-center gap-2">
+              <Lock className="w-4 h-4 text-fg-3" />
+              Password
+            </span>
+          }
+          description="Use at least 8 characters. You stay signed in on this device."
+        >
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -192,17 +257,50 @@ function MyAccountPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => 
             className="space-y-4"
           >
             <Field label="Current password" htmlFor="us-cur">
-              <input id="us-cur" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} className="input sm:max-w-[calc(50%-8px)]" />
+              <input
+                id="us-cur"
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                className="input sm:max-w-[calc(50%-8px)]"
+              />
             </Field>
             <div className="grid sm:grid-cols-2 gap-4">
               <Field label="New password" htmlFor="us-new">
-                <input id="us-new" type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="input" />
+                <input
+                  id="us-new"
+                  type="password"
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="input"
+                />
               </Field>
-              <Field label="Confirm new password" htmlFor="us-confirm" hint={confirmPassword && newPassword !== confirmPassword ? <span className="text-mention">Doesn't match yet</span> : undefined}>
-                <input id="us-confirm" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="input" />
+              <Field
+                label="Confirm new password"
+                htmlFor="us-confirm"
+                hint={
+                  confirmPassword && newPassword !== confirmPassword ? (
+                    <span className="text-mention">Doesn't match yet</span>
+                  ) : undefined
+                }
+              >
+                <input
+                  id="us-confirm"
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="input"
+                />
               </Field>
             </div>
-            <button type="submit" disabled={savingPassword || !currentPassword || !newPassword || !confirmPassword} className="btn-primary text-sm h-9 py-0 disabled:opacity-40">
+            <button
+              type="submit"
+              disabled={savingPassword || !currentPassword || !newPassword || !confirmPassword}
+              className="btn-primary text-sm h-9 py-0 disabled:opacity-40"
+            >
               {savingPassword ? 'Updating…' : 'Update password'}
             </button>
           </form>
@@ -236,14 +334,18 @@ function DeleteAccountSection() {
   };
 
   const handleConfirmDelete = async () => {
-    if (otpCode.length !== 6) { toast.error('Enter all 6 digits of the code.'); return; }
+    if (otpCode.length !== 6) {
+      toast.error('Enter all 6 digits of the code.');
+      return;
+    }
     setLoading(true);
     try {
       await authApi.confirmDeleteAccount(otpCode);
       toast.success('Account deleted');
       logout();
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to delete account';
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to delete account';
       toast.error(msg);
     } finally {
       setLoading(false);
@@ -257,7 +359,10 @@ function DeleteAccountSection() {
       description="Removes your account, your messages and your place in every server. This can't be undone."
     >
       {step === 'idle' && (
-        <button onClick={() => setStep('confirm')} className="h-9 px-4 rounded-lg text-sm font-semibold bg-[var(--mention-tint)] text-mention hover:brightness-95 cursor-pointer transition">
+        <button
+          onClick={() => setStep('confirm')}
+          className="h-9 px-4 rounded-lg text-sm font-semibold bg-[var(--mention-tint)] text-mention hover:brightness-95 cursor-pointer transition"
+        >
           Delete account
         </button>
       )}
@@ -269,7 +374,10 @@ function DeleteAccountSection() {
             <button onClick={handleRequestDelete} disabled={loading} className="btn-danger text-sm h-9 py-0">
               {loading ? 'Sending code…' : 'Send verification code'}
             </button>
-            <button onClick={() => setStep('idle')} className="h-9 px-3 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-surface cursor-pointer transition-colors">
+            <button
+              onClick={() => setStep('idle')}
+              className="h-9 px-3 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-surface cursor-pointer transition-colors"
+            >
               Cancel
             </button>
           </div>
@@ -291,10 +399,20 @@ function DeleteAccountSection() {
             placeholder="000000"
           />
           <div className="flex gap-2">
-            <button onClick={handleConfirmDelete} disabled={loading || otpCode.length !== 6} className="btn-danger text-sm h-9 py-0 disabled:opacity-50">
+            <button
+              onClick={handleConfirmDelete}
+              disabled={loading || otpCode.length !== 6}
+              className="btn-danger text-sm h-9 py-0 disabled:opacity-50"
+            >
               {loading ? 'Deleting…' : 'Delete my account'}
             </button>
-            <button onClick={() => { setStep('idle'); setOtpCode(''); }} className="h-9 px-3 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-surface cursor-pointer transition-colors">
+            <button
+              onClick={() => {
+                setStep('idle');
+                setOtpCode('');
+              }}
+              className="h-9 px-3 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-surface cursor-pointer transition-colors"
+            >
               Cancel
             </button>
           </div>
@@ -305,10 +423,22 @@ function DeleteAccountSection() {
 }
 
 const PROFILE_BANNER_COLORS = [
-  '#121314', '#34373b', '#5f646a', '#c6d0da',
-  '#0b6f63', '#3fd1bf', '#5a6512', '#b9c25a',
-  '#6a35c9', '#a98bff', '#a01db3', '#e47af0',
-  '#a3245f', '#f07aa8', '#8a4b1f', '#e4ae39',
+  '#121314',
+  '#34373b',
+  '#5f646a',
+  '#c6d0da',
+  '#0b6f63',
+  '#3fd1bf',
+  '#5a6512',
+  '#b9c25a',
+  '#6a35c9',
+  '#a98bff',
+  '#a01db3',
+  '#e47af0',
+  '#a3245f',
+  '#f07aa8',
+  '#8a4b1f',
+  '#e4ae39',
 ];
 
 function ProfilePage({ user, onUpdate }: { user: User; onUpdate: (u: User) => void }) {
@@ -338,7 +468,11 @@ function ProfilePage({ user, onUpdate }: { user: User; onUpdate: (u: User) => vo
       updateMemberProfile(updated._id, { activityStatus: updated.activityStatus, banner: updated.banner });
       toast.success('Profile updated');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || "Couldn't save that. Try again.";
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+            "Couldn't save that. Try again.";
       toast.error(msg);
     } finally {
       setSaving(false);
@@ -357,10 +491,13 @@ function ProfilePage({ user, onUpdate }: { user: User; onUpdate: (u: User) => vo
       if (img) {
         setBanner(img.url);
       } else {
-        toast.error('That file isn\'t an image. Pick a PNG, JPG or GIF.');
+        toast.error("That file isn't an image. Pick a PNG, JPG or GIF.");
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
       toast.error(msg);
     } finally {
       setUploadingBanner(false);
@@ -372,27 +509,45 @@ function ProfilePage({ user, onUpdate }: { user: User; onUpdate: (u: User) => vo
     ? { backgroundImage: `url(${banner})`, backgroundSize: 'cover', backgroundPosition: 'center' }
     : banner
       ? { backgroundColor: banner }
-      : { background: `linear-gradient(135deg, color-mix(in oklab, ${identityColor(user._id)} 72%, var(--surface)), color-mix(in oklab, ${identityColor(user._id)} 46%, var(--surface)))` };
+      : {
+          background: `linear-gradient(135deg, color-mix(in oklab, ${identityColor(user._id)} 72%, var(--surface)), color-mix(in oklab, ${identityColor(user._id)} 46%, var(--surface)))`,
+        };
 
   return (
     <>
       <Page title="Profile" description="What people see when they open your profile card." wide>
         <div className="grid lg:grid-cols-[minmax(0,1fr)_300px] gap-4 items-start">
           <div className="space-y-4 min-w-0">
-            <Card title="Banner" description="A colour or an image across the top of your card. Leave it empty to use your name colour.">
+            <Card
+              title="Banner"
+              description="A colour or an image across the top of your card. Leave it empty to use your name colour."
+            >
               <div className="grid grid-cols-8 gap-2 w-fit mb-4">
                 {PROFILE_BANNER_COLORS.map((c) => (
                   <Swatch key={c} color={c} selected={banner === c} onClick={() => setBanner(c)} />
                 ))}
               </div>
               <div className="flex flex-wrap gap-2 items-center">
-                <input ref={bannerInputRef} type="file" accept="image/*" className="hidden" onChange={handleBannerUpload} />
-                <button onClick={() => bannerInputRef.current?.click()} disabled={uploadingBanner} className="btn-secondary text-sm h-9 py-0 inline-flex items-center gap-1.5">
+                <input
+                  ref={bannerInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleBannerUpload}
+                />
+                <button
+                  onClick={() => bannerInputRef.current?.click()}
+                  disabled={uploadingBanner}
+                  className="btn-secondary text-sm h-9 py-0 inline-flex items-center gap-1.5"
+                >
                   <ImagePlus className="w-4 h-4" />
                   {uploadingBanner ? 'Uploading…' : 'Upload image'}
                 </button>
                 {banner && (
-                  <button onClick={() => setBanner('')} className="h-9 px-3 rounded-lg text-sm font-medium text-fg-3 hover:text-mention hover:bg-surface-2 cursor-pointer transition-colors">
+                  <button
+                    onClick={() => setBanner('')}
+                    className="h-9 px-3 rounded-lg text-sm font-medium text-fg-3 hover:text-mention hover:bg-surface-2 cursor-pointer transition-colors"
+                  >
                     Use name colour
                   </button>
                 )}
@@ -420,13 +575,25 @@ function ProfilePage({ user, onUpdate }: { user: User; onUpdate: (u: User) => vo
               <div className="h-16" style={previewBanner} />
               <div className="px-4 -mt-8">
                 <span className="inline-block rounded-full ring-4 ring-surface">
-                  <Tile src={user.avatar} letter={user.displayName.charAt(0).toUpperCase()} style={avatarStyle(user._id)} size={64} round />
+                  <Tile
+                    src={user.avatar}
+                    letter={user.displayName.charAt(0).toUpperCase()}
+                    style={avatarStyle(user._id)}
+                    size={64}
+                    round
+                  />
                 </span>
               </div>
               <div className="px-4 pt-2 pb-4">
-                <p style={nameStyle(user._id)} className="font-bold text-base leading-tight">{user.displayName}</p>
+                <p style={nameStyle(user._id)} className="font-bold text-base leading-tight">
+                  {user.displayName}
+                </p>
                 <p className="text-fg-3 text-[13px]">@{user.username}</p>
-                {activityStatus && <p className="mt-3 text-fg-2 text-[13px] bg-surface-2 rounded-md px-3 py-2 break-words">{activityStatus}</p>}
+                {activityStatus && (
+                  <p className="mt-3 text-fg-2 text-[13px] bg-surface-2 rounded-md px-3 py-2 break-words">
+                    {activityStatus}
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -450,14 +617,19 @@ function PrivacyPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => vo
   const allowFriendRequests = user.allowFriendRequests ?? 'everyone';
   const [saving, setSaving] = useState(false);
 
-  const handleSave = async (updates: { allowDMs?: boolean; allowFriendRequests?: 'everyone' | 'friends_of_friends' | 'none' }) => {
+  const handleSave = async (updates: {
+    allowDMs?: boolean;
+    allowFriendRequests?: 'everyone' | 'friends_of_friends' | 'none';
+  }) => {
     setSaving(true);
     try {
       const { allowDMs: ad, allowFriendRequests: afr } = await userApi.updatePrivacySettings(updates);
       onUpdate({ ...user, allowDMs: ad, allowFriendRequests: afr as FriendRequestLevel });
       toast.success('Privacy settings updated');
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || "Couldn't save that. Try again.";
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+        "Couldn't save that. Try again.";
       toast.error(msg);
     } finally {
       setSaving(false);
@@ -476,7 +648,14 @@ function PrivacyPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => vo
         <SettingRow
           title="Direct messages from server members"
           description="When off, only friends can start a DM with you."
-          control={<Switch checked={allowDMs} disabled={saving} onChange={(v) => handleSave({ allowDMs: v })} label="Allow direct messages from server members" />}
+          control={
+            <Switch
+              checked={allowDMs}
+              disabled={saving}
+              onChange={(v) => handleSave({ allowDMs: v })}
+              label="Allow direct messages from server members"
+            />
+          }
         />
       </Card>
 
@@ -494,11 +673,15 @@ function PrivacyPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => vo
                 disabled={saving}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left cursor-pointer transition-colors ${on ? 'bg-surface-2' : 'hover:bg-surface-2'}`}
               >
-                <span className={`w-[18px] h-[18px] rounded-full shrink-0 flex items-center justify-center transition-colors ${on ? 'bg-fg' : 'bg-line-strong'}`}>
+                <span
+                  className={`w-[18px] h-[18px] rounded-full shrink-0 flex items-center justify-center transition-colors ${on ? 'bg-fg' : 'bg-line-strong'}`}
+                >
                   {on && <span className="w-2 h-2 rounded-full bg-bg" />}
                 </span>
                 <span className="min-w-0">
-                  <span className={`block text-sm ${on ? 'text-fg font-semibold' : 'text-fg-2 font-medium'}`}>{opt.label}</span>
+                  <span className={`block text-sm ${on ? 'text-fg font-semibold' : 'text-fg-2 font-medium'}`}>
+                    {opt.label}
+                  </span>
                   <span className="block text-[13px] text-fg-3">{opt.desc}</span>
                 </span>
               </button>
@@ -526,12 +709,12 @@ function NotificationsPage({ user, onUpdate }: { user: User; onUpdate: (u: User)
 
   const desktopEnabled = user.desktopNotifications ?? true;
   const notificationSound = user.notificationSound ?? true;
-  const isActive = typeof window !== 'undefined' && 'Notification' in window
-    ? Notification.permission === 'granted' && desktopEnabled
-    : false;
-  const isDenied = typeof window !== 'undefined' && 'Notification' in window
-    ? Notification.permission === 'denied'
-    : false;
+  const isActive =
+    typeof window !== 'undefined' && 'Notification' in window
+      ? Notification.permission === 'granted' && desktopEnabled
+      : false;
+  const isDenied =
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission === 'denied' : false;
 
   const handleToggleMute = async (serverId: string) => {
     try {
@@ -598,7 +781,14 @@ function NotificationsPage({ user, onUpdate }: { user: User; onUpdate: (u: User)
           <SettingRow
             title="Notification sound"
             description="Play a sound for a mention while Camp is open."
-            control={<Switch checked={notificationSound} disabled={savingSound} onChange={handleSetNotificationSound} label="Notification sound" />}
+            control={
+              <Switch
+                checked={notificationSound}
+                disabled={savingSound}
+                onChange={handleSetNotificationSound}
+                label="Notification sound"
+              />
+            }
           />
           <SettingRow
             title="Desktop notifications"
@@ -619,18 +809,32 @@ function NotificationsPage({ user, onUpdate }: { user: User; onUpdate: (u: User)
         </div>
       </Card>
 
-      <Card title="Muted servers" description="Muted servers never notify you, not even for @everyone. Mute one from its server menu.">
+      <Card
+        title="Muted servers"
+        description="Muted servers never notify you, not even for @everyone. Mute one from its server menu."
+      >
         {mutedServers.length === 0 ? (
           <p className="text-fg-3 text-sm">Nothing muted. Every server can reach you.</p>
         ) : (
           <ul className="space-y-1">
             {mutedServers.map((s) => (
-              <li key={s._id} className="flex items-center justify-between gap-3 px-2 h-12 rounded-lg hover:bg-surface-2 transition-colors">
+              <li
+                key={s._id}
+                className="flex items-center justify-between gap-3 px-2 h-12 rounded-lg hover:bg-surface-2 transition-colors"
+              >
                 <span className="flex items-center gap-3 min-w-0">
-                  <Tile src={s.icon} letter={s.name.charAt(0).toUpperCase()} style={{ background: 'var(--surface-2)', color: 'var(--fg)' }} size={32} />
+                  <Tile
+                    src={s.icon}
+                    letter={s.name.charAt(0).toUpperCase()}
+                    style={{ background: 'var(--surface-2)', color: 'var(--fg)' }}
+                    size={32}
+                  />
                   <span className="text-fg text-sm font-medium truncate">{s.name}</span>
                 </span>
-                <button onClick={() => handleToggleMute(s._id)} className="h-8 px-3 rounded-lg bg-surface-2 text-fg-2 hover:text-fg hover:bg-raised text-[13px] font-medium cursor-pointer transition-colors">
+                <button
+                  onClick={() => handleToggleMute(s._id)}
+                  className="h-8 px-3 rounded-lg bg-surface-2 text-fg-2 hover:text-fg hover:bg-raised text-[13px] font-medium cursor-pointer transition-colors"
+                >
                   Unmute
                 </button>
               </li>

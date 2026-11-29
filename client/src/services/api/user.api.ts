@@ -13,10 +13,7 @@ export const userApi = {
     return res.data;
   },
 
-  updatePassword: async (data: {
-    currentPassword: string;
-    newPassword: string;
-  }): Promise<{ message: string }> => {
+  updatePassword: async (data: { currentPassword: string; newPassword: string }): Promise<{ message: string }> => {
     const res = await apiClient.put<{ message: string }>('/users/me/password', data);
     return res.data;
   },
@@ -37,10 +34,7 @@ export const userApi = {
     allowDMs?: boolean;
     allowFriendRequests?: 'everyone' | 'friends_of_friends' | 'none';
   }): Promise<{ allowDMs: boolean; allowFriendRequests: string }> => {
-    const res = await apiClient.patch<{ allowDMs: boolean; allowFriendRequests: string }>(
-      '/users/me/privacy',
-      data
-    );
+    const res = await apiClient.patch<{ allowDMs: boolean; allowFriendRequests: string }>('/users/me/privacy', data);
     return res.data;
   },
 

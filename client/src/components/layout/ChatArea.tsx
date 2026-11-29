@@ -1,6 +1,28 @@
 import { useRef, useEffect, useState, useCallback, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Lock, Hash, X, Reply, Smile, Pin, Paperclip, Search, FileText, Menu, Users, Eye, EyeOff, Trash2, Pencil, ArrowUp, ArrowDown, MoreVertical, MoreHorizontal, SmilePlus, Copy } from '../ui/icons';
+import {
+  Lock,
+  Hash,
+  X,
+  Reply,
+  Smile,
+  Pin,
+  Paperclip,
+  Search,
+  FileText,
+  Menu,
+  Users,
+  Eye,
+  EyeOff,
+  Trash2,
+  Pencil,
+  ArrowUp,
+  ArrowDown,
+  MoreVertical,
+  MoreHorizontal,
+  SmilePlus,
+  Copy,
+} from '../ui/icons';
 import { usePermissions } from '../../hooks/usePermissions';
 import { Permissions } from '../../types';
 import InboxButton from '../ui/InboxButton';
@@ -53,7 +75,15 @@ const gutterTime = (d: string) =>
     .trim();
 
 /** Empty states keep the pixel voice: a dithered field and a pixel heading. */
-function EmptyState({ title, body, action }: { title: string; body: string; action?: { label: string; onClick: () => void } }) {
+function EmptyState({
+  title,
+  body,
+  action,
+}: {
+  title: string;
+  body: string;
+  action?: { label: string; onClick: () => void };
+}) {
   return (
     <div className="flex-1 flex items-center justify-center bg-bg relative overflow-hidden">
       <AmbientField contained />
@@ -71,7 +101,15 @@ function EmptyState({ title, body, action }: { title: string; body: string; acti
   );
 }
 
-export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberList, showChannelMenu, showMemberMenu, membersOpen, onToggleMembers }: Props) {
+export default function ChatArea({
+  onOpenDM,
+  onOpenChannelSidebar,
+  onOpenMemberList,
+  showChannelMenu,
+  showMemberMenu,
+  membersOpen,
+  onToggleMembers,
+}: Props) {
   const { currentServer, currentChannel, members } = useServerStore();
   const perms = usePermissions();
   const currentChannelId = currentChannel?._id ?? null;
@@ -81,7 +119,16 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
   const hasMore = useMessageStore((s) =>
     currentChannelId ? (s.messageCache[currentChannelId]?.hasMore ?? true) : true
   );
-  const { isLoading, prependMessages, setHasMore, updateReactions, togglePinLocal, addOptimisticMessage, replaceOptimisticMessage, removeOptimisticMessage } = useMessageStore();
+  const {
+    isLoading,
+    prependMessages,
+    setHasMore,
+    updateReactions,
+    togglePinLocal,
+    addOptimisticMessage,
+    replaceOptimisticMessage,
+    removeOptimisticMessage,
+  } = useMessageStore();
   const user = useAuthStore((s) => s.user);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -111,7 +158,9 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
   const [lastSearched, setLastSearched] = useState('');
   const [composerEmoji, setComposerEmoji] = useState<DOMRect | null>(null);
   const [isUploading, setIsUploading] = useState(false);
-  const [pendingAttachments, setPendingAttachments] = useState<{ url: string; type: string; name: string; size: number; spoiler?: boolean }[]>([]);
+  const [pendingAttachments, setPendingAttachments] = useState<
+    { url: string; type: string; name: string; size: number; spoiler?: boolean }[]
+  >([]);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [profilePopup, setProfilePopup] = useState<{ user: User; position: ProfileAnchor } | null>(null);
   const [revealedSpoilers, setRevealedSpoilers] = useState<Set<string>>(new Set());
@@ -121,16 +170,19 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
 
   /** Insert at the caret; server emoji go in as :name: and become tokens on send. */
   const placeCaret = usePendingCaret(messageInputRef, input);
-  const insertEmoji = useCallback((value: string) => {
-    const custom = /^<a?:([a-zA-Z0-9_]{2,32}):/.exec(value);
-    const text = custom ? `:${custom[1]}: ` : value;
-    const el = messageInputRef.current;
-    const cur = el?.value ?? '';
-    const start = el?.selectionStart ?? cur.length;
-    const end = el?.selectionEnd ?? cur.length;
-    placeCaret(start + text.length);
-    setInput(cur.slice(0, start) + text + cur.slice(end));
-  }, [placeCaret]);
+  const insertEmoji = useCallback(
+    (value: string) => {
+      const custom = /^<a?:([a-zA-Z0-9_]{2,32}):/.exec(value);
+      const text = custom ? `:${custom[1]}: ` : value;
+      const el = messageInputRef.current;
+      const cur = el?.value ?? '';
+      const start = el?.selectionStart ?? cur.length;
+      const end = el?.selectionEnd ?? cur.length;
+      placeCaret(start + text.length);
+      setInput(cur.slice(0, start) + text + cur.slice(end));
+    },
+    [placeCaret]
+  );
 
   useEffect(() => {
     if (shouldAutoScroll) {
@@ -198,7 +250,8 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
       const oldestMessage = messages[0];
       if (oldestMessage) {
         const prevHeight = container.scrollHeight;
-        messageApi.getMessages(currentChannel._id, oldestMessage._id)
+        messageApi
+          .getMessages(currentChannel._id, oldestMessage._id)
           .then(({ messages: older }) => {
             if (older.length === 0) {
               setHasMore(currentChannel._id, false);
@@ -222,8 +275,7 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
         else if (emojiPickerMsgId) {
           setEmojiPickerMsgId(null);
           setEmojiPickerAnchor(null);
-        }
-        else if (editingId) setEditingId(null);
+        } else if (editingId) setEditingId(null);
         else if (showPinned || showSearch) {
           setShowPinned(false);
           setShowSearch(false);
@@ -248,7 +300,10 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
       setRoles([]);
       return;
     }
-    roleApi.getRoles(currentServer._id).then(({ roles: r }) => setRoles(r)).catch(() => setRoles([]));
+    roleApi
+      .getRoles(currentServer._id)
+      .then(({ roles: r }) => setRoles(r))
+      .catch(() => setRoles([]));
   }, [currentServer?._id]);
 
   // Typing indicator
@@ -320,29 +375,33 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
 
     const socket = getSocket();
     if (socket) {
-      socket.emit('sendMessage', {
-        channelId: currentChannel._id,
-        content,
-        replyTo: replyToMsg?._id,
-        attachments: attachmentsToSend?.map((a) => ({
-          url: a.url,
-          type: a.type,
-          name: a.name,
-          size: a.size,
-          spoiler: a.spoiler || false,
-        })),
-      }, (res: { success: boolean; message?: Message; error?: string }) => {
-        if (!res.success) {
-          removeOptimisticMessage(tempId);
-          setInput(content);
-          setReplyingTo(replyToMsg);
-          setPendingAttachments(attachmentsToSend || []);
-          if (res.error) toast.error(res.error);
-        } else if (res.message) {
-          replaceOptimisticMessage(tempId, res.message);
+      socket.emit(
+        'sendMessage',
+        {
+          channelId: currentChannel._id,
+          content,
+          replyTo: replyToMsg?._id,
+          attachments: attachmentsToSend?.map((a) => ({
+            url: a.url,
+            type: a.type,
+            name: a.name,
+            size: a.size,
+            spoiler: a.spoiler || false,
+          })),
+        },
+        (res: { success: boolean; message?: Message; error?: string }) => {
+          if (!res.success) {
+            removeOptimisticMessage(tempId);
+            setInput(content);
+            setReplyingTo(replyToMsg);
+            setPendingAttachments(attachmentsToSend || []);
+            if (res.error) toast.error(res.error);
+          } else if (res.message) {
+            replaceOptimisticMessage(tempId, res.message);
+          }
+          setIsSending(false);
         }
-        setIsSending(false);
-      });
+      );
     } else {
       removeOptimisticMessage(tempId);
       setInput(content);
@@ -373,7 +432,10 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
 
   const handleSaveEdit = () => {
     if (!editingId || !editContent.trim()) return;
-    getSocket()?.emit('editMessage', { messageId: editingId, content: encodeShortcodes(editContent.trim(), (n) => findCustomEmoji(n, currentChannel?.serverId)) });
+    getSocket()?.emit('editMessage', {
+      messageId: editingId,
+      content: encodeShortcodes(editContent.trim(), (n) => findCustomEmoji(n, currentChannel?.serverId)),
+    });
     setEditingId(null);
     setEditContent('');
   };
@@ -384,7 +446,10 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
   const [pendingDeletes, setPendingDeletes] = useState<Set<string>>(new Set());
   // A reply in progress to a message that just got deleted is cancelled.
   useEffect(() => {
-    if (replyingTo && (pendingDeletes.has(replyingTo._id) || !messages.some((m) => m._id === replyingTo._id && !m.deleted))) {
+    if (
+      replyingTo &&
+      (pendingDeletes.has(replyingTo._id) || !messages.some((m) => m._id === replyingTo._id && !m.deleted))
+    ) {
       setReplyingTo(null);
     }
   }, [messages, pendingDeletes, replyingTo]);
@@ -521,7 +586,9 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
     setIsSearching(true);
     try {
       const { messages: results } = await messageApi.searchMessages(
-        currentServer._id, searchQuery.trim(), currentChannel?._id
+        currentServer._id,
+        searchQuery.trim(),
+        currentChannel?._id
       );
       setSearchResults(results);
       setLastSearched(searchQuery.trim());
@@ -566,9 +633,7 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
   };
 
   const togglePendingSpoiler = (index: number) => {
-    setPendingAttachments((prev) =>
-      prev.map((a, i) => (i === index ? { ...a, spoiler: !a.spoiler } : a))
-    );
+    setPendingAttachments((prev) => prev.map((a, i) => (i === index ? { ...a, spoiler: !a.spoiler } : a)));
   };
 
   // === Helpers ===
@@ -592,7 +657,9 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
   // @handle the chip shows), so two identical messages never disagree.
   const mentionsMe = (m: Message) => {
     if (!user || m.authorId._id === user._id) return false;
-    const byRecord = ((m.mentions ?? []) as unknown[]).some((id) => (typeof id === 'string' ? id : (id as { _id?: string })?._id) === user._id);
+    const byRecord = ((m.mentions ?? []) as unknown[]).some(
+      (id) => (typeof id === 'string' ? id : (id as { _id?: string })?._id) === user._id
+    );
     if (byRecord) return true;
     const handle = user.username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp(`(^|\\s)@(${handle}|everyone|here)(?![a-zA-Z0-9_]|\\.[a-zA-Z0-9_])`, 'i').test(m.content || '');
@@ -605,7 +672,11 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
       <EmptyState
         title="Welcome to Camp"
         body="Pick a server on the left, or create one with the + button."
-        action={showChannelMenu && onOpenChannelSidebar ? { label: 'Open channels', onClick: onOpenChannelSidebar } : undefined}
+        action={
+          showChannelMenu && onOpenChannelSidebar
+            ? { label: 'Open channels', onClick: onOpenChannelSidebar }
+            : undefined
+        }
       />
     );
   }
@@ -618,7 +689,11 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
         <EmptyState
           title="No text channels yet"
           body="This server has no text channels. Create one from the server menu, or pick a voice room."
-          action={showChannelMenu && onOpenChannelSidebar ? { label: 'Open channels', onClick: onOpenChannelSidebar } : undefined}
+          action={
+            showChannelMenu && onOpenChannelSidebar
+              ? { label: 'Open channels', onClick: onOpenChannelSidebar }
+              : undefined
+          }
         />
       </div>
     );
@@ -627,13 +702,15 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
   // === Render message ===
 
   const renderMessage = (msg: Message, idx: number, list: Message[]) => {
-    const showHeader = idx === 0 || (() => {
-      const prev = list[idx - 1];
-      if (prev.deleted) return true;
-      const sameAuthor = prev.authorId._id === msg.authorId._id;
-      const timeDiff = new Date(msg.createdAt).getTime() - new Date(prev.createdAt).getTime();
-      return !sameAuthor || timeDiff > 5 * 60 * 1000;
-    })();
+    const showHeader =
+      idx === 0 ||
+      (() => {
+        const prev = list[idx - 1];
+        if (prev.deleted) return true;
+        const sameAuthor = prev.authorId._id === msg.authorId._id;
+        const timeDiff = new Date(msg.createdAt).getTime() - new Date(prev.createdAt).getTime();
+        return !sameAuthor || timeDiff > 5 * 60 * 1000;
+      })();
 
     if (pendingDeletes.has(msg._id) || msg.deleted) return null;
 
@@ -645,7 +722,10 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
       const b = list[i];
       if (a.deleted || b.deleted || pendingDeletes.has(a._id) || pendingDeletes.has(b._id)) return false;
       if (new Date(a.createdAt).toDateString() !== new Date(b.createdAt).toDateString()) return false;
-      return a.authorId._id === b.authorId._id && new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() <= 5 * 60 * 1000;
+      return (
+        a.authorId._id === b.authorId._id &&
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() <= 5 * 60 * 1000
+      );
     };
     const tinted = mentionsMe(msg);
     const joinsAbove = tinted && isContinuation(idx) && mentionsMe(list[idx - 1]);
@@ -697,14 +777,15 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
               {(msg.authorId as User).avatar ? (
                 <img src={(msg.authorId as User).avatar} alt="" className="w-full h-full object-cover" />
               ) : (
-                <span className="text-[15px] font-semibold">
-                  {msg.authorId.displayName?.charAt(0).toUpperCase()}
-                </span>
+                <span className="text-[15px] font-semibold">{msg.authorId.displayName?.charAt(0).toUpperCase()}</span>
               )}
             </button>
           ) : (
             <div className="relative w-10 flex-shrink-0" aria-hidden="true">
-              <span title={formatTime(msg.createdAt)} className="absolute inset-x-0 top-0 h-[23px] flex items-center justify-center whitespace-nowrap text-fg-4 text-[10px] leading-none tabular-nums opacity-0 group-hover/msg:opacity-100 transition-opacity">
+              <span
+                title={formatTime(msg.createdAt)}
+                className="absolute inset-x-0 top-0 h-[23px] flex items-center justify-center whitespace-nowrap text-fg-4 text-[10px] leading-none tabular-nums opacity-0 group-hover/msg:opacity-100 transition-opacity"
+              >
                 {gutterTime(msg.createdAt)}
               </span>
             </div>
@@ -754,9 +835,10 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
                 <div className="text-fg text-[15px] leading-[1.55] break-words [overflow-wrap:anywhere]">
                   <MarkdownContent content={msg.content} />
                 </div>
-                {msg.content && extractUrls(msg.content).slice(0, 3).map((url) => (
-                  <LinkPreview key={url} url={url} />
-                ))}
+                {msg.content &&
+                  extractUrls(msg.content)
+                    .slice(0, 3)
+                    .map((url) => <LinkPreview key={url} url={url} />)}
               </>
             )}
 
@@ -768,50 +850,50 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
                   const isRevealed = revealedSpoilers.has(spoilerKey);
                   const isSpoiler = att.spoiler && !isRevealed;
                   return (
-                  <div key={i}>
-                    {att.type === 'image' ? (
-                      <div
-                        className={`relative max-w-[550px] max-h-[400px] rounded-xl overflow-hidden cursor-pointer ${isSpoiler ? 'select-none' : ''}`}
-                        onClick={() => {
-                          if (isSpoiler) {
-                            setRevealedSpoilers((prev) => new Set(prev).add(spoilerKey));
-                          } else {
-                            setLightboxUrl(att.url);
-                          }
-                        }}
-                      >
-                        <img
-                          src={att.url}
-                          alt={att.name}
-                          className={`w-full h-full object-contain transition-all ${isSpoiler ? 'blur-2xl pointer-events-none' : 'hover:brightness-110'}`}
-                        />
-                        {isSpoiler && (
-                          <div className="absolute inset-0 flex items-center justify-center bg-black/30 pointer-events-none">
-                            <span className="px-4 py-2 bg-black/80 text-fg text-sm font-semibold rounded-full">SPOILER</span>
-                          </div>
-                        )}
-                      </div>
-                    ) : att.type === 'video' ? (
-                      <video
-                        src={att.url}
-                        controls
-                        className="max-w-[550px] max-h-[400px] rounded-xl"
-                      />
-                    ) : (
-                      <a
-                        href={att.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-2.5 bg-surface px-3 py-2.5 rounded-xl shadow-[var(--shadow-soft)] hover:bg-surface-2 transition-colors"
-                      >
-                        <FileText className="w-5 h-5 text-fg-3" />
-                        <div className="min-w-0">
-                          <span className="text-link text-sm hover:underline block truncate max-w-[300px]">{att.name}</span>
-                          <span className="text-fg-4 text-xs">{(att.size / 1024).toFixed(0)} KB</span>
+                    <div key={i}>
+                      {att.type === 'image' ? (
+                        <div
+                          className={`relative max-w-[550px] max-h-[400px] rounded-xl overflow-hidden cursor-pointer ${isSpoiler ? 'select-none' : ''}`}
+                          onClick={() => {
+                            if (isSpoiler) {
+                              setRevealedSpoilers((prev) => new Set(prev).add(spoilerKey));
+                            } else {
+                              setLightboxUrl(att.url);
+                            }
+                          }}
+                        >
+                          <img
+                            src={att.url}
+                            alt={att.name}
+                            className={`w-full h-full object-contain transition-all ${isSpoiler ? 'blur-2xl pointer-events-none' : 'hover:brightness-110'}`}
+                          />
+                          {isSpoiler && (
+                            <div className="absolute inset-0 flex items-center justify-center bg-black/30 pointer-events-none">
+                              <span className="px-4 py-2 bg-black/80 text-fg text-sm font-semibold rounded-full">
+                                SPOILER
+                              </span>
+                            </div>
+                          )}
                         </div>
-                      </a>
-                    )}
-                  </div>
+                      ) : att.type === 'video' ? (
+                        <video src={att.url} controls className="max-w-[550px] max-h-[400px] rounded-xl" />
+                      ) : (
+                        <a
+                          href={att.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2.5 bg-surface px-3 py-2.5 rounded-xl shadow-[var(--shadow-soft)] hover:bg-surface-2 transition-colors"
+                        >
+                          <FileText className="w-5 h-5 text-fg-3" />
+                          <div className="min-w-0">
+                            <span className="text-link text-sm hover:underline block truncate max-w-[300px]">
+                              {att.name}
+                            </span>
+                            <span className="text-fg-4 text-xs">{(att.size / 1024).toFixed(0)} KB</span>
+                          </div>
+                        </a>
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -845,23 +927,23 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
                 })}
                 {/* Quick add reaction button */}
                 {canReactHere && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (emojiPickerMsgId === msg._id) {
-                      setEmojiPickerMsgId(null);
-                      setEmojiPickerAnchor(null);
-                    } else {
-                      setEmojiPickerMsgId(msg._id);
-                      setEmojiPickerAnchor((e.currentTarget as HTMLElement).getBoundingClientRect());
-                    }
-                  }}
-                  aria-label="Add reaction"
-                  title="Add reaction"
-                  className="flex items-center h-7 px-2 rounded-lg bg-surface-2 text-fg-3 hover:text-fg hover:bg-raised cursor-pointer transition-colors opacity-0 group-hover/msg:opacity-100 focus-visible:opacity-100"
-                >
-                  <SmilePlus className="w-4 h-4" />
-                </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (emojiPickerMsgId === msg._id) {
+                        setEmojiPickerMsgId(null);
+                        setEmojiPickerAnchor(null);
+                      } else {
+                        setEmojiPickerMsgId(msg._id);
+                        setEmojiPickerAnchor((e.currentTarget as HTMLElement).getBoundingClientRect());
+                      }
+                    }}
+                    aria-label="Add reaction"
+                    title="Add reaction"
+                    className="flex items-center h-7 px-2 rounded-lg bg-surface-2 text-fg-3 hover:text-fg hover:bg-raised cursor-pointer transition-colors opacity-0 group-hover/msg:opacity-100 focus-visible:opacity-100"
+                  >
+                    <SmilePlus className="w-4 h-4" />
+                  </button>
                 )}
               </div>
             )}
@@ -877,52 +959,56 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
               moreMenu?.id === msg._id ? 'flex' : 'hidden group-hover/msg:flex group-focus-within/msg:flex'
             }`}
           >
-            {canReactHere && quickReactions.slice(0, 3).map((emoji) => (
-              <button
-                key={emoji}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleReaction(msg._id, emoji);
-                }}
-                title={`React with ${emojiLabel(emoji)}`}
-                aria-label={`React with ${emojiLabel(emoji)}`}
-                className="group/q w-8 h-8 flex items-center justify-center rounded-lg hover:bg-surface-2 transition-colors cursor-pointer"
-              >
-                <AnyEmoji value={emoji} className="w-5 h-5 object-contain transition-transform duration-100 group-hover/q:scale-110 motion-reduce:transform-none" />
-              </button>
-            ))}
+            {canReactHere &&
+              quickReactions.slice(0, 3).map((emoji) => (
+                <button
+                  key={emoji}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleReaction(msg._id, emoji);
+                  }}
+                  title={`React with ${emojiLabel(emoji)}`}
+                  aria-label={`React with ${emojiLabel(emoji)}`}
+                  className="group/q w-8 h-8 flex items-center justify-center rounded-lg hover:bg-surface-2 transition-colors cursor-pointer"
+                >
+                  <AnyEmoji
+                    value={emoji}
+                    className="w-5 h-5 object-contain transition-transform duration-100 group-hover/q:scale-110 motion-reduce:transform-none"
+                  />
+                </button>
+              ))}
             {canReactHere && <span aria-hidden="true" className="w-px h-5 mx-0.5 bg-line-strong" />}
             {canReactHere && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                if (emojiPickerMsgId === msg._id) {
-                  setEmojiPickerMsgId(null);
-                  setEmojiPickerAnchor(null);
-                } else {
-                  setEmojiPickerMsgId(msg._id);
-                  setEmojiPickerAnchor((e.currentTarget as HTMLElement).getBoundingClientRect());
-                }
-              }}
-              className="w-8 h-8 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer"
-              title="Add reaction"
-              aria-label="Add reaction"
-            >
-              <SmilePlus className="w-[18px] h-[18px]" />
-            </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (emojiPickerMsgId === msg._id) {
+                    setEmojiPickerMsgId(null);
+                    setEmojiPickerAnchor(null);
+                  } else {
+                    setEmojiPickerMsgId(msg._id);
+                    setEmojiPickerAnchor((e.currentTarget as HTMLElement).getBoundingClientRect());
+                  }
+                }}
+                className="w-8 h-8 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer"
+                title="Add reaction"
+                aria-label="Add reaction"
+              >
+                <SmilePlus className="w-[18px] h-[18px]" />
+              </button>
             )}
             {canSendHere && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                handleReply(msg);
-              }}
-              className="w-8 h-8 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer"
-              title="Reply"
-              aria-label="Reply"
-            >
-              <Reply className="w-[18px] h-[18px]" />
-            </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleReply(msg);
+                }}
+                className="w-8 h-8 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer"
+                title="Reply"
+                aria-label="Reply"
+              >
+                <Reply className="w-[18px] h-[18px]" />
+              </button>
             )}
             {msg.authorId._id === user?._id && (
               <button
@@ -957,36 +1043,37 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
         )}
 
         {/* More menu for this message */}
-        {moreMenu?.id === msg._id && createPortal(
-          <MessageMenu
-            anchor={moreMenu.rect}
-            pinned={!!msg.pinned}
-            canPin={canManageMessages}
-            canEdit={msg.authorId._id === user?._id}
-            canDelete={msg.authorId._id === user?._id || canManageMessages}
-            onClose={() => setMoreMenu(null)}
-            canReact={canReactHere}
-            canReply={canSendHere}
-            onReact={(emoji) => handleReaction(msg._id, emoji)}
-            onOpenPicker={() => {
-              setEmojiPickerMsgId(msg._id);
-              setEmojiPickerAnchor(moreMenu.rect);
-            }}
-            onReply={() => handleReply(msg)}
-            onCopy={async () => {
-              try {
-                await navigator.clipboard.writeText(msg.content || '');
-                toast.success('Message text copied');
-              } catch {
-                toast.error("Couldn't copy. Select the text and copy it by hand.");
-              }
-            }}
-            onPin={() => handleTogglePin(msg._id)}
-            onEdit={() => handleEdit(msg)}
-            onDelete={() => handleDelete(msg._id)}
-          />,
-          document.body
-        )}
+        {moreMenu?.id === msg._id &&
+          createPortal(
+            <MessageMenu
+              anchor={moreMenu.rect}
+              pinned={!!msg.pinned}
+              canPin={canManageMessages}
+              canEdit={msg.authorId._id === user?._id}
+              canDelete={msg.authorId._id === user?._id || canManageMessages}
+              onClose={() => setMoreMenu(null)}
+              canReact={canReactHere}
+              canReply={canSendHere}
+              onReact={(emoji) => handleReaction(msg._id, emoji)}
+              onOpenPicker={() => {
+                setEmojiPickerMsgId(msg._id);
+                setEmojiPickerAnchor(moreMenu.rect);
+              }}
+              onReply={() => handleReply(msg)}
+              onCopy={async () => {
+                try {
+                  await navigator.clipboard.writeText(msg.content || '');
+                  toast.success('Message text copied');
+                } catch {
+                  toast.error("Couldn't copy. Select the text and copy it by hand.");
+                }
+              }}
+              onPin={() => handleTogglePin(msg._id)}
+              onEdit={() => handleEdit(msg)}
+              onDelete={() => handleDelete(msg._id)}
+            />,
+            document.body
+          )}
 
         {/* Reaction picker for this message */}
         {emojiPickerMsgId === msg._id && emojiPickerAnchor && (
@@ -1024,95 +1111,108 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
             </button>
           )}
           <Hash className="w-[18px] h-[18px] text-fg-4 shrink-0" strokeWidth={2} />
-          <h1 className="text-fg font-semibold text-[15px] tracking-[-0.01em] truncate min-w-0 flex-1 sm:flex-none sm:shrink-0 sm:max-w-[40%]">{currentChannel.name}</h1>
+          <h1 className="text-fg font-semibold text-[15px] tracking-[-0.01em] truncate min-w-0 flex-1 sm:flex-none sm:shrink-0 sm:max-w-[40%]">
+            {currentChannel.name}
+          </h1>
           {currentChannel.topic ? (
             <>
               <span aria-hidden="true" className="hidden sm:block w-px h-4 bg-line-strong shrink-0" />
-              <span className="hidden sm:block text-fg-3 text-[13px] truncate flex-1 min-w-0" title={currentChannel.topic}>{currentChannel.topic}</span>
+              <span
+                className="hidden sm:block text-fg-3 text-[13px] truncate flex-1 min-w-0"
+                title={currentChannel.topic}
+              >
+                {currentChannel.topic}
+              </span>
             </>
           ) : (
             <span className="hidden sm:block flex-1" />
           )}
           <div className="flex items-center gap-1 shrink-0">
-          <button
-            ref={pinButtonRef}
-            onClick={togglePinnedPanel}
-            className={`hidden md:flex w-10 h-10 md:w-8 md:h-8 items-center justify-center rounded-lg transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-link ${showPinned ? 'text-fg bg-raised' : 'text-fg-3 hover:text-fg hover:bg-surface-2'}`}
-            title="Pinned messages"
-            aria-label="Toggle pinned messages"
-          >
-            <Pin className="w-4 h-4" />
-          </button>
-          <button
-            ref={searchButtonRef}
-            onClick={toggleSearchPanel}
-            className={`w-10 h-10 md:w-8 md:h-8 flex items-center justify-center rounded-lg transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-link ${showSearch ? 'text-fg bg-raised' : 'text-fg-3 hover:text-fg hover:bg-surface-2'}`}
-            title={`Search (${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K)`}
-            aria-label="Search messages"
-          >
-            <Search className="w-4 h-4" />
-          </button>
-          {onToggleMembers && (
             <button
-              onClick={onToggleMembers}
-              aria-pressed={!!membersOpen}
-              className={`w-10 h-10 md:w-8 md:h-8 flex items-center justify-center rounded-lg transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-link ${membersOpen ? 'text-fg bg-raised' : 'text-fg-3 hover:text-fg hover:bg-surface-2'}`}
-              title={membersOpen ? 'Hide member list' : 'Show member list'}
-              aria-label={membersOpen ? 'Hide member list' : 'Show member list'}
+              ref={pinButtonRef}
+              onClick={togglePinnedPanel}
+              className={`hidden md:flex w-10 h-10 md:w-8 md:h-8 items-center justify-center rounded-lg transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-link ${showPinned ? 'text-fg bg-raised' : 'text-fg-3 hover:text-fg hover:bg-surface-2'}`}
+              title="Pinned messages"
+              aria-label="Toggle pinned messages"
             >
-              <Users className="w-4 h-4" />
+              <Pin className="w-4 h-4" />
             </button>
-          )}
-          {showMemberMenu && onOpenMemberList && (
             <button
-              onClick={onOpenMemberList}
-              className="hidden md:flex w-10 h-10 md:w-8 md:h-8 items-center justify-center rounded-lg transition-colors cursor-pointer text-fg-3 hover:text-fg hover:bg-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-link"
-              aria-label="Open member list"
+              ref={searchButtonRef}
+              onClick={toggleSearchPanel}
+              className={`w-10 h-10 md:w-8 md:h-8 flex items-center justify-center rounded-lg transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-link ${showSearch ? 'text-fg bg-raised' : 'text-fg-3 hover:text-fg hover:bg-surface-2'}`}
+              title={`Search (${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} K)`}
+              aria-label="Search messages"
             >
-              <Users className="w-4 h-4" />
+              <Search className="w-4 h-4" />
             </button>
-          )}
-          <InboxButton />
-          {/* Phones: pins and members live in one overflow menu so the channel name keeps its room */}
-          <div className="relative md:hidden">
-            <button
-              onClick={() => setHeaderMore((v) => !v)}
-              aria-haspopup="menu"
-              aria-expanded={headerMore}
-              aria-label="More channel actions"
-              className={`w-10 h-10 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${headerMore ? 'text-fg bg-raised' : 'text-fg-3 hover:text-fg hover:bg-surface-2'}`}
-            >
-              <MoreVertical className="w-4 h-4" />
-            </button>
-            {headerMore && (
-              <>
-                <div className="fixed inset-0 z-40" onClick={() => setHeaderMore(false)} aria-hidden="true" />
-                <div
-                  role="menu"
-                  onKeyDown={(e) => e.key === 'Escape' && setHeaderMore(false)}
-                  className="pop absolute right-0 top-full mt-1.5 z-50 w-52 rounded-xl p-1"
-                >
-                  <button
-                    role="menuitem"
-                    autoFocus
-                    onClick={() => { setHeaderMore(false); togglePinnedPanel(); }}
-                    className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-10 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer"
+            {onToggleMembers && (
+              <button
+                onClick={onToggleMembers}
+                aria-pressed={!!membersOpen}
+                className={`w-10 h-10 md:w-8 md:h-8 flex items-center justify-center rounded-lg transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-link ${membersOpen ? 'text-fg bg-raised' : 'text-fg-3 hover:text-fg hover:bg-surface-2'}`}
+                title={membersOpen ? 'Hide member list' : 'Show member list'}
+                aria-label={membersOpen ? 'Hide member list' : 'Show member list'}
+              >
+                <Users className="w-4 h-4" />
+              </button>
+            )}
+            {showMemberMenu && onOpenMemberList && (
+              <button
+                onClick={onOpenMemberList}
+                className="hidden md:flex w-10 h-10 md:w-8 md:h-8 items-center justify-center rounded-lg transition-colors cursor-pointer text-fg-3 hover:text-fg hover:bg-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-link"
+                aria-label="Open member list"
+              >
+                <Users className="w-4 h-4" />
+              </button>
+            )}
+            <InboxButton />
+            {/* Phones: pins and members live in one overflow menu so the channel name keeps its room */}
+            <div className="relative md:hidden">
+              <button
+                onClick={() => setHeaderMore((v) => !v)}
+                aria-haspopup="menu"
+                aria-expanded={headerMore}
+                aria-label="More channel actions"
+                className={`w-10 h-10 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${headerMore ? 'text-fg bg-raised' : 'text-fg-3 hover:text-fg hover:bg-surface-2'}`}
+              >
+                <MoreVertical className="w-4 h-4" />
+              </button>
+              {headerMore && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setHeaderMore(false)} aria-hidden="true" />
+                  <div
+                    role="menu"
+                    onKeyDown={(e) => e.key === 'Escape' && setHeaderMore(false)}
+                    className="pop absolute right-0 top-full mt-1.5 z-50 w-52 rounded-xl p-1"
                   >
-                    <Pin className="w-4 h-4" /> Pinned messages
-                  </button>
-                  {showMemberMenu && onOpenMemberList && (
                     <button
                       role="menuitem"
-                      onClick={() => { setHeaderMore(false); onOpenMemberList(); }}
+                      autoFocus
+                      onClick={() => {
+                        setHeaderMore(false);
+                        togglePinnedPanel();
+                      }}
                       className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-10 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer"
                     >
-                      <Users className="w-4 h-4" /> Members
+                      <Pin className="w-4 h-4" /> Pinned messages
                     </button>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
+                    {showMemberMenu && onOpenMemberList && (
+                      <button
+                        role="menuitem"
+                        onClick={() => {
+                          setHeaderMore(false);
+                          onOpenMemberList();
+                        }}
+                        className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-10 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer"
+                      >
+                        <Users className="w-4 h-4" /> Members
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -1128,26 +1228,35 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
             role="log"
             aria-label="Message list"
           >
-            {isLoading && messages.length === 0 && (
-              <MessageSkeleton />
-            )}
+            {isLoading && messages.length === 0 && <MessageSkeleton />}
 
             {!isLoading && messages.length === 0 && (
               <div className="min-h-full flex flex-col justify-end pb-4 px-3">
                 <span className="w-14 h-14 rounded-full bg-surface-2 flex items-center justify-center mb-4">
                   <Hash className="w-7 h-7 text-fg-2" />
                 </span>
-                <h2 className="text-[28px] leading-tight font-bold tracking-[-0.02em] text-fg">Welcome to #{currentChannel.name}</h2>
+                <h2 className="text-[28px] leading-tight font-bold tracking-[-0.02em] text-fg">
+                  Welcome to #{currentChannel.name}
+                </h2>
                 <p className="text-fg-3 text-[15px] mt-1">
-                  This is the start of #{currentChannel.name}. {currentChannel.topic ? currentChannel.topic : canSendHere ? 'Say hi and get the conversation going.' : ''}
+                  This is the start of #{currentChannel.name}.{' '}
+                  {currentChannel.topic
+                    ? currentChannel.topic
+                    : canSendHere
+                      ? 'Say hi and get the conversation going.'
+                      : ''}
                 </p>
               </div>
             )}
 
             {!hasMore && messages.length > 0 && (
               <div className="pt-12 pb-4 px-3">
-                <h2 className="text-[28px] leading-tight font-bold tracking-[-0.02em] text-fg">Welcome to #{currentChannel.name}</h2>
-                <p className="text-fg-3 text-[15px] mt-1">This is the start of the channel. Everything posted here stays in its history.</p>
+                <h2 className="text-[28px] leading-tight font-bold tracking-[-0.02em] text-fg">
+                  Welcome to #{currentChannel.name}
+                </h2>
+                <p className="text-fg-3 text-[15px] mt-1">
+                  This is the start of the channel. Everything posted here stays in its history.
+                </p>
               </div>
             )}
 
@@ -1156,9 +1265,15 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
               return (
                 <div key={msg._id}>
                   {showDate && (
-                    <div className="flex items-center gap-3 mt-6 mb-2 px-3" role="separator" aria-label={formatDate(msg.createdAt)}>
+                    <div
+                      className="flex items-center gap-3 mt-6 mb-2 px-3"
+                      role="separator"
+                      aria-label={formatDate(msg.createdAt)}
+                    >
                       <div className="flex-1 h-px bg-line-strong" />
-                      <span className="text-fg-4 text-[11px] font-semibold uppercase tracking-[0.08em]">{formatDate(msg.createdAt)}</span>
+                      <span className="text-fg-4 text-[11px] font-semibold uppercase tracking-[0.08em]">
+                        {formatDate(msg.createdAt)}
+                      </span>
                       <div className="flex-1 h-px bg-line-strong" />
                     </div>
                   )}
@@ -1177,7 +1292,9 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
                 className="absolute bottom-3 left-1/2 -translate-x-1/2 h-8 pl-3 pr-3.5 rounded-full bg-fg text-bg text-[13px] font-semibold shadow-[var(--shadow-pop)] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer hover:opacity-90 animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
               >
                 <ArrowDown className="w-4 h-4" />
-                {newBelow > 0 ? `${newBelow} new ${newBelow === 1 ? 'message' : 'messages'} · Jump to present` : 'Jump to present'}
+                {newBelow > 0
+                  ? `${newBelow} new ${newBelow === 1 ? 'message' : 'messages'} · Jump to present`
+                  : 'Jump to present'}
               </button>
             </div>
           )}
@@ -1185,28 +1302,31 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
           {/* Typing indicator */}
           {/* The typing row keeps its 24px even when empty, so the list never jumps */}
           <div className="px-5 h-6 flex items-center gap-1.5 text-fg-3 text-[13px] shrink-0" aria-live="polite">
-          {Object.keys(typingUsers).length > 0 && (
-            <>
-              <span aria-hidden="true" className="flex gap-[3px] mr-1">
-                {[0, 1, 2].map((d) => (
-                  <span key={d} className="block w-[5px] h-[5px] bg-fg-3 animate-[typing-dot_1.2s_ease-in-out_infinite] motion-reduce:animate-none" style={{ animationDelay: `${d * 0.15}s` }} />
-                ))}
-              </span>
-              <div className="flex gap-1">
-                {Object.keys(typingUsers).map((uid, i, all) => {
-                  const m = members.find((x) => x._id === uid);
-                  return (
-                    <span key={uid} style={nameStyle(uid)} className="font-semibold">
-                      {m?.displayName || 'Someone'}{i < all.length - 1 ? ',' : ''}
-                    </span>
-                  );
-                })}
-              </div>
-              <span>
-                {Object.keys(typingUsers).length === 1 ? 'is' : 'are'} typing...
-              </span>
-            </>
-          )}
+            {Object.keys(typingUsers).length > 0 && (
+              <>
+                <span aria-hidden="true" className="flex gap-[3px] mr-1">
+                  {[0, 1, 2].map((d) => (
+                    <span
+                      key={d}
+                      className="block w-[5px] h-[5px] bg-fg-3 animate-[typing-dot_1.2s_ease-in-out_infinite] motion-reduce:animate-none"
+                      style={{ animationDelay: `${d * 0.15}s` }}
+                    />
+                  ))}
+                </span>
+                <div className="flex gap-1">
+                  {Object.keys(typingUsers).map((uid, i, all) => {
+                    const m = members.find((x) => x._id === uid);
+                    return (
+                      <span key={uid} style={nameStyle(uid)} className="font-semibold">
+                        {m?.displayName || 'Someone'}
+                        {i < all.length - 1 ? ',' : ''}
+                      </span>
+                    );
+                  })}
+                </div>
+                <span>{Object.keys(typingUsers).length === 1 ? 'is' : 'are'} typing...</span>
+              </>
+            )}
           </div>
 
           {pendingAttachments.length > 0 && (
@@ -1240,7 +1360,9 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
                         />
                         {att.spoiler && (
                           <div className="absolute inset-0 flex items-center justify-center bg-black/40 pointer-events-none">
-                            <span className="px-3 py-1 bg-black/80 text-fg text-xs font-semibold rounded-full">SPOILER</span>
+                            <span className="px-3 py-1 bg-black/80 text-fg text-xs font-semibold rounded-full">
+                              SPOILER
+                            </span>
                           </div>
                         )}
                       </div>
@@ -1267,120 +1389,132 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
           {/* Message input; a reply strip joins its top edge so the two read as one control */}
           <div className="px-4 pb-4 flex-shrink-0">
             {!canSendHere ? (
-              <div role="status" className="flex items-center gap-2.5 h-[52px] px-4 rounded-xl bg-surface-2 text-sm text-fg-3">
+              <div
+                role="status"
+                className="flex items-center gap-2.5 h-[52px] px-4 rounded-xl bg-surface-2 text-sm text-fg-3"
+              >
                 <Lock aria-hidden="true" className="w-4 h-4 shrink-0" />
                 <span className="truncate">You don't have permission to send messages in #{currentChannel.name}.</span>
               </div>
             ) : (
-            <div className="bg-surface shadow-[var(--shadow-soft)] ring-1 ring-line focus-within:ring-line-strong transition-shadow duration-150 rounded-xl">
-            {replyingTo && (
-              <div className="flex items-center gap-2 pl-3 pr-1.5 h-9 bg-surface-2 rounded-t-xl text-[13px]">
-                <Reply aria-hidden="true" className="w-3.5 h-3.5 text-fg-4 shrink-0 -scale-x-100" />
-                <span className="text-fg-3 shrink-0">Replying to</span>
-                <span style={nameStyle(replyingTo.authorId._id)} className="font-semibold shrink-0">{replyingTo.authorId.displayName}</span>
-                <span className="text-fg-3 truncate flex-1 min-w-0">{replyingTo.content}</span>
-                <button
-                  onClick={() => {
-                    setReplyingTo(null);
-                    messageInputRef.current?.focus();
-                  }}
-                  aria-label="Cancel reply"
-                  title="Cancel reply (Esc)"
-                  className="w-7 h-7 rounded-md flex items-center justify-center text-fg-3 hover:text-fg hover:bg-raised cursor-pointer shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-            <div className="flex items-center gap-1 pl-2 pr-2 min-h-[52px]">
-              {canAttachHere && (
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isUploading}
-                aria-label="Attach a file"
-                className="w-9 h-9 shrink-0 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-50"
-                title="Attach a file"
-              >
-                {isUploading ? (
-                  <div className="w-5 h-5 border-2 border-fg-3 border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <Paperclip className="w-5 h-5" />
+              <div className="bg-surface shadow-[var(--shadow-soft)] ring-1 ring-line focus-within:ring-line-strong transition-shadow duration-150 rounded-xl">
+                {replyingTo && (
+                  <div className="flex items-center gap-2 pl-3 pr-1.5 h-9 bg-surface-2 rounded-t-xl text-[13px]">
+                    <Reply aria-hidden="true" className="w-3.5 h-3.5 text-fg-4 shrink-0 -scale-x-100" />
+                    <span className="text-fg-3 shrink-0">Replying to</span>
+                    <span style={nameStyle(replyingTo.authorId._id)} className="font-semibold shrink-0">
+                      {replyingTo.authorId.displayName}
+                    </span>
+                    <span className="text-fg-3 truncate flex-1 min-w-0">{replyingTo.content}</span>
+                    <button
+                      onClick={() => {
+                        setReplyingTo(null);
+                        messageInputRef.current?.focus();
+                      }}
+                      aria-label="Cancel reply"
+                      title="Cancel reply (Esc)"
+                      className="w-7 h-7 rounded-md flex items-center justify-center text-fg-3 hover:text-fg hover:bg-raised cursor-pointer shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 )}
-              </button>
-              )}
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                className="hidden"
-                accept="image/*,video/*,.pdf,.txt,.zip,.rar"
-                onChange={handleFileSelect}
-              />
-              <input
-                ref={messageInputRef}
-                type="text"
-                value={input}
-                onChange={(e) => handleInputChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    handleSend();
-                  }
-                  if (e.key === 'Escape' && replyingTo) {
-                    setReplyingTo(null);
-                  }
-                }}
-                className="flex-1 min-w-0 bg-transparent text-fg placeholder-fg-4 py-3 px-1 focus:outline-none focus-visible:outline-none text-[15px]"
-                placeholder={replyingTo ? `Reply to ${replyingTo.authorId.displayName}` : `Message #${currentChannel.name}`}
-              />
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                  setComposerEmoji(composerEmoji ? null : r);
-                }}
-                aria-label="Add emoji"
-                aria-expanded={!!composerEmoji}
-                title="Emoji"
-                className={`w-9 h-9 shrink-0 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${composerEmoji ? 'text-fg bg-surface-2' : 'text-fg-3 hover:text-fg hover:bg-surface-2'}`}
-              >
-                <Smile className="w-5 h-5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSend()}
-                disabled={!canSend}
-                aria-label="Send message"
-                title="Send (Enter)"
-                className={`w-9 h-9 shrink-0 flex items-center justify-center rounded-full transition-all duration-150 ${canSend ? 'bg-fg text-bg hover:opacity-85 active:scale-95 cursor-pointer' : 'bg-surface-2 text-fg-4 cursor-default'}`}
-              >
-                <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.4} />
-              </button>
-              {composerEmoji && (
-                <EmojiPicker
-                  serverId={currentChannel?.serverId}
-                  anchor={composerEmoji}
-                  onSelect={insertEmoji}
-                  onClose={() => {
-                    setComposerEmoji(null);
-                    messageInputRef.current?.focus();
-                  }}
-                />
-              )}
-              <EmojiAutocomplete inputRef={messageInputRef} value={input} onChange={(v) => setInput(v)} serverId={currentChannel?.serverId} />
-              {currentChannel && user && (
-                <MentionAutocomplete
-                  inputRef={messageInputRef}
-                  value={input}
-                  onChange={(v) => setInput(v)}
-                  members={members}
-                  roles={roles}
-                  currentUserId={user._id}
-                />
-              )}
-            </div>
-            </div>
+                <div className="flex items-center gap-1 pl-2 pr-2 min-h-[52px]">
+                  {canAttachHere && (
+                    <button
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={isUploading}
+                      aria-label="Attach a file"
+                      className="w-9 h-9 shrink-0 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-50"
+                      title="Attach a file"
+                    >
+                      {isUploading ? (
+                        <div className="w-5 h-5 border-2 border-fg-3 border-t-transparent rounded-full animate-spin" />
+                      ) : (
+                        <Paperclip className="w-5 h-5" />
+                      )}
+                    </button>
+                  )}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    className="hidden"
+                    accept="image/*,video/*,.pdf,.txt,.zip,.rar"
+                    onChange={handleFileSelect}
+                  />
+                  <input
+                    ref={messageInputRef}
+                    type="text"
+                    value={input}
+                    onChange={(e) => handleInputChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        handleSend();
+                      }
+                      if (e.key === 'Escape' && replyingTo) {
+                        setReplyingTo(null);
+                      }
+                    }}
+                    className="flex-1 min-w-0 bg-transparent text-fg placeholder-fg-4 py-3 px-1 focus:outline-none focus-visible:outline-none text-[15px]"
+                    placeholder={
+                      replyingTo ? `Reply to ${replyingTo.authorId.displayName}` : `Message #${currentChannel.name}`
+                    }
+                  />
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                      setComposerEmoji(composerEmoji ? null : r);
+                    }}
+                    aria-label="Add emoji"
+                    aria-expanded={!!composerEmoji}
+                    title="Emoji"
+                    className={`w-9 h-9 shrink-0 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${composerEmoji ? 'text-fg bg-surface-2' : 'text-fg-3 hover:text-fg hover:bg-surface-2'}`}
+                  >
+                    <Smile className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSend()}
+                    disabled={!canSend}
+                    aria-label="Send message"
+                    title="Send (Enter)"
+                    className={`w-9 h-9 shrink-0 flex items-center justify-center rounded-full transition-all duration-150 ${canSend ? 'bg-fg text-bg hover:opacity-85 active:scale-95 cursor-pointer' : 'bg-surface-2 text-fg-4 cursor-default'}`}
+                  >
+                    <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.4} />
+                  </button>
+                  {composerEmoji && (
+                    <EmojiPicker
+                      serverId={currentChannel?.serverId}
+                      anchor={composerEmoji}
+                      onSelect={insertEmoji}
+                      onClose={() => {
+                        setComposerEmoji(null);
+                        messageInputRef.current?.focus();
+                      }}
+                    />
+                  )}
+                  <EmojiAutocomplete
+                    inputRef={messageInputRef}
+                    value={input}
+                    onChange={(v) => setInput(v)}
+                    serverId={currentChannel?.serverId}
+                  />
+                  {currentChannel && user && (
+                    <MentionAutocomplete
+                      inputRef={messageInputRef}
+                      value={input}
+                      onChange={(v) => setInput(v)}
+                      members={members}
+                      roles={roles}
+                      currentUserId={user._id}
+                    />
+                  )}
+                </div>
+              </div>
             )}
           </div>
         </div>
@@ -1396,7 +1530,9 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
                 {showSearch ? <Search className="w-4 h-4 text-fg-3" /> : <Pin className="w-4 h-4 text-fg-3" />}
                 {showSearch ? 'Search' : 'Pinned messages'}
                 {showPinned && pinnedMessages.length > 0 && (
-                  <span className="text-fg-3 text-xs font-semibold bg-surface-2 rounded-md px-1.5 py-0.5 tabular-nums">{pinnedMessages.length}</span>
+                  <span className="text-fg-3 text-xs font-semibold bg-surface-2 rounded-md px-1.5 py-0.5 tabular-nums">
+                    {pinnedMessages.length}
+                  </span>
                 )}
               </span>
               <button
@@ -1466,7 +1602,10 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
               {(showSearch ? isSearching : loadingPinned) ? (
                 <div className="space-y-2 px-1 pt-1" aria-label="Loading">
                   {[0, 1, 2].map((i) => (
-                    <div key={i} className="rounded-xl bg-surface-2/70 h-[76px] animate-pulse motion-reduce:animate-none" />
+                    <div
+                      key={i}
+                      className="rounded-xl bg-surface-2/70 h-[76px] animate-pulse motion-reduce:animate-none"
+                    />
                   ))}
                 </div>
               ) : (showSearch ? searchResults : pinnedMessages).length === 0 ? (
@@ -1475,7 +1614,11 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
                     {showSearch ? <Search className="w-5 h-5 text-fg-3" /> : <Pin className="w-5 h-5 text-fg-3" />}
                   </span>
                   <p className="text-fg text-sm font-semibold">
-                    {showSearch ? (searchResults.length === 0 && searchQuery && lastSearched === searchQuery ? 'No matches' : 'Find a message') : 'Nothing pinned yet'}
+                    {showSearch
+                      ? searchResults.length === 0 && searchQuery && lastSearched === searchQuery
+                        ? 'No matches'
+                        : 'Find a message'
+                      : 'Nothing pinned yet'}
                   </p>
                   <p className="text-fg-3 text-[13px] mt-1 leading-relaxed">
                     {showSearch
@@ -1500,23 +1643,37 @@ export default function ChatArea({ onOpenDM, onOpenChannelSidebar, onOpenMemberL
                         title="Jump to this message"
                         className="w-full text-left rounded-xl px-2.5 py-2.5 hover:bg-surface-2 transition-colors cursor-pointer group/res"
                       >
-                      <div className="flex items-center gap-2 mb-1">
-                        <span style={avatarStyle(msg.authorId._id)} className="w-6 h-6 rounded-full flex items-center justify-center overflow-hidden shrink-0">
-                          {msg.authorId.avatar ? (
-                            <img src={msg.authorId.avatar} alt="" className="w-full h-full object-cover" />
+                        <div className="flex items-center gap-2 mb-1">
+                          <span
+                            style={avatarStyle(msg.authorId._id)}
+                            className="w-6 h-6 rounded-full flex items-center justify-center overflow-hidden shrink-0"
+                          >
+                            {msg.authorId.avatar ? (
+                              <img src={msg.authorId.avatar} alt="" className="w-full h-full object-cover" />
+                            ) : (
+                              <span className="text-[11px] font-semibold">
+                                {msg.authorId.displayName?.charAt(0).toUpperCase()}
+                              </span>
+                            )}
+                          </span>
+                          <span style={nameStyle(msg.authorId._id)} className="text-[13px] font-semibold truncate">
+                            {msg.authorId.displayName}
+                          </span>
+                          <span className="text-fg-4 text-xs ml-auto shrink-0 tabular-nums">
+                            {new Date(msg.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}{' '}
+                            · {formatTime(msg.createdAt)}
+                          </span>
+                        </div>
+                        <div className="pl-8 text-[13px] text-fg-2 leading-relaxed break-words line-clamp-4">
+                          {showSearch ? (
+                            <Highlight text={msg.content} term={lastSearched} />
                           ) : (
-                            <span className="text-[11px] font-semibold">{msg.authorId.displayName?.charAt(0).toUpperCase()}</span>
+                            <MarkdownContent content={msg.content} />
                           )}
+                        </div>
+                        <span className="pl-8 mt-1 hidden group-hover/res:inline-flex group-focus-visible/res:inline-flex items-center gap-1 text-xs text-fg-3">
+                          Jump <ArrowDown className="w-3 h-3 -rotate-90" />
                         </span>
-                        <span style={nameStyle(msg.authorId._id)} className="text-[13px] font-semibold truncate">{msg.authorId.displayName}</span>
-                        <span className="text-fg-4 text-xs ml-auto shrink-0 tabular-nums">{new Date(msg.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · {formatTime(msg.createdAt)}</span>
-                      </div>
-                      <div className="pl-8 text-[13px] text-fg-2 leading-relaxed break-words line-clamp-4">
-                        {showSearch ? <Highlight text={msg.content} term={lastSearched} /> : <MarkdownContent content={msg.content} />}
-                      </div>
-                      <span className="pl-8 mt-1 hidden group-hover/res:inline-flex group-focus-visible/res:inline-flex items-center gap-1 text-xs text-fg-3">
-                        Jump <ArrowDown className="w-3 h-3 -rotate-90" />
-                      </span>
                       </button>
                     </li>
                   ))}
@@ -1579,7 +1736,10 @@ function Highlight({ text, term }: { text: string; term: string }) {
     <>
       {parts.map((part, i) =>
         part.toLowerCase() === term.toLowerCase() ? (
-          <mark key={i} className="bg-[color-mix(in_oklab,var(--color-unread)_35%,transparent)] text-fg rounded-[3px] px-0.5">
+          <mark
+            key={i}
+            className="bg-[color-mix(in_oklab,var(--color-unread)_35%,transparent)] text-fg rounded-[3px] px-0.5"
+          >
             {part}
           </mark>
         ) : (
@@ -1590,10 +1750,23 @@ function Highlight({ text, term }: { text: string; term: string }) {
   );
 }
 
-
 /** The per-message "More" menu: quick reactions, then actions, destructive last. */
 function MessageMenu({
-  anchor, pinned, canPin, canEdit, canDelete, canReact, canReply, onClose, onReact, onOpenPicker, onReply, onCopy, onPin, onEdit, onDelete,
+  anchor,
+  pinned,
+  canPin,
+  canEdit,
+  canDelete,
+  canReact,
+  canReply,
+  onClose,
+  onReact,
+  onOpenPicker,
+  onReply,
+  onCopy,
+  onPin,
+  onEdit,
+  onDelete,
 }: {
   anchor: DOMRect;
   canReact: boolean;
@@ -1639,7 +1812,8 @@ function MessageMenu({
     onClose();
     fn();
   };
-  const row = 'w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors';
+  const row =
+    'w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors';
 
   return (
     <div
@@ -1662,26 +1836,26 @@ function MessageMenu({
       style={{ left: pos?.left ?? -9999, top: pos?.top ?? 0 }}
     >
       {canReact && (
-      <>
-      <div className="grid grid-cols-4 gap-1 p-1">
-        {quick.map((emoji) => (
-          <button
-            key={emoji}
-            role="menuitem"
-            onClick={act(() => onReact(emoji))}
-            aria-label={`React with ${emojiLabel(emoji)}`}
-            title={emojiLabel(emoji)}
-            className="h-10 rounded-lg bg-surface-2 hover:bg-raised flex items-center justify-center cursor-pointer transition-colors"
-          >
-            <AnyEmoji value={emoji} className="w-[22px] h-[22px] object-contain" />
+        <>
+          <div className="grid grid-cols-4 gap-1 p-1">
+            {quick.map((emoji) => (
+              <button
+                key={emoji}
+                role="menuitem"
+                onClick={act(() => onReact(emoji))}
+                aria-label={`React with ${emojiLabel(emoji)}`}
+                title={emojiLabel(emoji)}
+                className="h-10 rounded-lg bg-surface-2 hover:bg-raised flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <AnyEmoji value={emoji} className="w-[22px] h-[22px] object-contain" />
+              </button>
+            ))}
+          </div>
+          <button role="menuitem" onClick={act(onOpenPicker)} className={row}>
+            <SmilePlus className="w-4 h-4" /> Add reaction
           </button>
-        ))}
-      </div>
-      <button role="menuitem" onClick={act(onOpenPicker)} className={row}>
-        <SmilePlus className="w-4 h-4" /> Add reaction
-      </button>
-      <div className="mx-2.5 my-1 h-px bg-line" />
-      </>
+          <div className="mx-2.5 my-1 h-px bg-line" />
+        </>
       )}
       {canReply && (
         <button role="menuitem" onClick={act(onReply)} className={row}>
@@ -1704,7 +1878,11 @@ function MessageMenu({
       {canDelete && (
         <>
           <div className="mx-2.5 my-1 h-px bg-line" />
-          <button role="menuitem" onClick={act(onDelete)} className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors">
+          <button
+            role="menuitem"
+            onClick={act(onDelete)}
+            className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors"
+          >
             <Trash2 className="w-4 h-4" /> Delete message
           </button>
         </>

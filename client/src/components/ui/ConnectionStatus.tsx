@@ -63,7 +63,10 @@ export default function ConnectionStatus() {
         {back ? (
           <span className="w-2 h-2 rounded-full bg-online" aria-hidden="true" />
         ) : (
-          <span className="w-3.5 h-3.5 rounded-full border-2 border-line-strong border-t-fg animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          <span
+            className="w-3.5 h-3.5 rounded-full border-2 border-line-strong border-t-fg animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
         )}
         {back ? 'Back online' : 'Reconnecting… messages will send when you’re back'}
       </div>

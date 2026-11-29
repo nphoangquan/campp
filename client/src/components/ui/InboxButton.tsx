@@ -13,7 +13,12 @@ export default function InboxButton() {
 
   useEffect(() => {
     const load = () =>
-      notificationApi.getUnreadCount().then(({ count }) => setUnreadCount(count)).catch(() => { /* keep the last count */ });
+      notificationApi
+        .getUnreadCount()
+        .then(({ count }) => setUnreadCount(count))
+        .catch(() => {
+          /* keep the last count */
+        });
     load();
     // Reading a channel or receiving a mention elsewhere asks the badge to recount.
     window.addEventListener(INBOX_REFRESH_EVENT, load);

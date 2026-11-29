@@ -36,11 +36,19 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
   const user = useAuthStore((s) => s.user);
   const [menuMemberId, setMenuMemberId] = useState<string | null>(null);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
-  const [showReasonModal, setShowReasonModal] = useState<{ action: string; memberId: string; memberName: string } | null>(null);
+  const [showReasonModal, setShowReasonModal] = useState<{
+    action: string;
+    memberId: string;
+    memberName: string;
+  } | null>(null);
   const [reason, setReason] = useState('');
   const [muteDuration, setMuteDuration] = useState(5);
   const [roles, setRoles] = useState<Role[]>([]);
-  const [profilePopup, setProfilePopup] = useState<{ user: User; position: ProfileAnchor; isServerOwner?: boolean } | null>(null);
+  const [profilePopup, setProfilePopup] = useState<{
+    user: User;
+    position: ProfileAnchor;
+    isServerOwner?: boolean;
+  } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<User[]>([]);
   const [searching, setSearching] = useState(false);
@@ -78,13 +86,19 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
 
   useEffect(() => {
     if (!currentServer) return;
-    roleApi.getRoles(currentServer._id).then(({ roles: r }) => setRoles(r)).catch(() => { });
+    roleApi
+      .getRoles(currentServer._id)
+      .then(({ roles: r }) => setRoles(r))
+      .catch(() => {});
   }, [currentServer?._id]);
 
   // Refetch roles when opening member menu so custom roles (created by admin/moderator) are included
   useEffect(() => {
     if (!menuMemberId || !currentServer) return;
-    roleApi.getRoles(currentServer._id).then(({ roles: r }) => setRoles(r)).catch(() => {});
+    roleApi
+      .getRoles(currentServer._id)
+      .then(({ roles: r }) => setRoles(r))
+      .catch(() => {});
   }, [menuMemberId, currentServer?._id]);
 
   useEffect(() => {
@@ -108,7 +122,6 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
     }
     return null;
   };
-
 
   const getMemberHighestRole = (memberId: string): Role | null => {
     if (!currentServer) return null;
@@ -223,7 +236,8 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
       const { server } = await serverApi.getServer(currentServer._id);
       useServerStore.getState().updateServer(server);
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to update role';
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to update role';
       toast.error(msg);
     } finally {
       setAssigningRole(null);
@@ -236,9 +250,9 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
   const flatItems: FlatItem[] = searchQuery.trim()
     ? searchResults.map((m) => ({ type: 'member' as const, member: m }))
     : groups.flatMap((g) => [
-      { type: 'header' as const, label: g.label, count: g.members.length },
-      ...g.members.map((m) => ({ type: 'member' as const, member: m })),
-    ]);
+        { type: 'header' as const, label: g.label, count: g.members.length },
+        ...g.members.map((m) => ({ type: 'member' as const, member: m })),
+      ]);
   const useVirtualList = flatItems.length > 50;
   const listContainerRef = useRef<HTMLDivElement>(null);
   const [listHeight, setListHeight] = useState(400);
@@ -258,9 +272,18 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
     [flatItems]
   );
 
-  const renderMember = (member: typeof members[0]) => {
+  const renderMember = (member: (typeof members)[0]) => {
     const isSelf = member._id === user?._id;
-    const effectiveMember = isSelf && user ? { ...member, avatar: user.avatar, banner: user.banner, displayName: user.displayName, activityStatus: user.activityStatus } : member;
+    const effectiveMember =
+      isSelf && user
+        ? {
+            ...member,
+            avatar: user.avatar,
+            banner: user.banner,
+            displayName: user.displayName,
+            activityStatus: user.activityStatus,
+          }
+        : member;
     const isServerOwner = member._id === currentServer?.ownerId;
     const isOffline = member.status === 'offline' || member.status === 'invisible';
     // One colour per person everywhere; roles show through the group header and the crown.
@@ -283,13 +306,14 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
           }}
           className="relative shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
         >
-          <div style={isOffline ? undefined : avatarStyle(member._id)} className={`w-8 h-8 rounded-full flex items-center justify-center overflow-hidden ${isOffline ? 'bg-raised text-fg-4 grayscale' : ''}`}>
+          <div
+            style={isOffline ? undefined : avatarStyle(member._id)}
+            className={`w-8 h-8 rounded-full flex items-center justify-center overflow-hidden ${isOffline ? 'bg-raised text-fg-4 grayscale' : ''}`}
+          >
             {effectiveMember.avatar ? (
               <img src={effectiveMember.avatar} alt="" className="w-full h-full object-cover" />
             ) : (
-              <span className="text-xs font-semibold">
-                {effectiveMember.displayName.charAt(0).toUpperCase()}
-              </span>
+              <span className="text-xs font-semibold">{effectiveMember.displayName.charAt(0).toUpperCase()}</span>
             )}
           </div>
           <StatusDot status={member.status} className="absolute -bottom-0.5 -right-0.5" />
@@ -315,7 +339,9 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
               In {voiceRoom}
             </p>
           ) : (
-            effectiveMember.activityStatus && <p className="text-fg-3 text-[12px] truncate">{effectiveMember.activityStatus}</p>
+            effectiveMember.activityStatus && (
+              <p className="text-fg-3 text-[12px] truncate">{effectiveMember.activityStatus}</p>
+            )
           )}
         </div>
 
@@ -379,106 +405,113 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
 
         {/* Manage roles submenu — opens below so it stays on screen (member list is on the right) */}
         {perms.canManageRoles && (
-        <div className="relative">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setShowRoleSubmenu(!showRoleSubmenu);
-            }}
-            className="w-full text-left px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors rounded-lg flex items-center gap-2"
-          >
-            <Shield className="w-3.5 h-3.5" />
-            Manage roles
-          </button>
-          {showRoleSubmenu && (
-            <div className="pop absolute left-0 top-full mt-0.5 rounded-xl p-1 w-52 z-[101] max-h-64 overflow-y-auto">
-              <p className="px-3 py-1 text-fg-3 text-2xs font-bold uppercase">Assign server role</p>
-              {assignableServerRoles.length === 0 ? (
-                <p className="px-3 py-2 text-fg-4 text-2xs">No server roles to assign</p>
-              ) : (
-                assignableServerRoles.map((role) => {
-                  const isCurrentRole = memberCurrentRole === role.type;
-                  return (
-                    <button
-                      key={role._id}
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleAssignRole(menuMemberId, role);
-                      }}
-                      disabled={assigningRole === role._id || isCurrentRole}
-                      className={`w-full text-left px-2.5 h-9 text-sm cursor-pointer transition-colors rounded-lg flex items-center gap-2 ${isCurrentRole ? 'text-fg font-semibold bg-surface-2' : 'text-fg-2 hover:bg-surface-2 hover:text-fg'} disabled:opacity-50`}
-                    >
-                      <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: role.color }} />
-                      {role.name}
-                      {isCurrentRole && <Check aria-label="Assigned" className="w-3.5 h-3.5 ml-auto" />}
-                    </button>
-                  );
-                })
-              )}
-              {customRoles.length > 0 && (
-                <>
-                  <p className="px-3 py-1.5 pt-2 text-fg-3 text-2xs font-bold uppercase border-t border-line mt-1">Custom roles</p>
-                  {customRoles.map((role) => {
-                    const hasCustomRole = memberCustomRoleIds.includes(role._id);
+          <div className="relative">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowRoleSubmenu(!showRoleSubmenu);
+              }}
+              className="w-full text-left px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors rounded-lg flex items-center gap-2"
+            >
+              <Shield className="w-3.5 h-3.5" />
+              Manage roles
+            </button>
+            {showRoleSubmenu && (
+              <div className="pop absolute left-0 top-full mt-0.5 rounded-xl p-1 w-52 z-[101] max-h-64 overflow-y-auto">
+                <p className="px-3 py-1 text-fg-3 text-2xs font-bold uppercase">Assign server role</p>
+                {assignableServerRoles.length === 0 ? (
+                  <p className="px-3 py-2 text-fg-4 text-2xs">No server roles to assign</p>
+                ) : (
+                  assignableServerRoles.map((role) => {
+                    const isCurrentRole = memberCurrentRole === role.type;
                     return (
                       <button
                         key={role._id}
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleToggleCustomRole(menuMemberId, role);
+                          handleAssignRole(menuMemberId, role);
                         }}
-                        disabled={assigningRole === role._id}
-                        className={`w-full text-left px-2.5 h-9 text-sm cursor-pointer transition-colors rounded-lg flex items-center gap-2 ${hasCustomRole ? 'text-fg font-semibold bg-surface-2' : 'text-fg-2 hover:bg-surface-2 hover:text-fg'} disabled:opacity-50`}
+                        disabled={assigningRole === role._id || isCurrentRole}
+                        className={`w-full text-left px-2.5 h-9 text-sm cursor-pointer transition-colors rounded-lg flex items-center gap-2 ${isCurrentRole ? 'text-fg font-semibold bg-surface-2' : 'text-fg-2 hover:bg-surface-2 hover:text-fg'} disabled:opacity-50`}
                       >
                         <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: role.color }} />
                         {role.name}
-                        {hasCustomRole && <Check aria-label="Assigned" className="w-3.5 h-3.5 ml-auto" />}
+                        {isCurrentRole && <Check aria-label="Assigned" className="w-3.5 h-3.5 ml-auto" />}
                       </button>
                     );
-                  })}
-                </>
-              )}
-            </div>
-          )}
-        </div>
-
+                  })
+                )}
+                {customRoles.length > 0 && (
+                  <>
+                    <p className="px-3 py-1.5 pt-2 text-fg-3 text-2xs font-bold uppercase border-t border-line mt-1">
+                      Custom roles
+                    </p>
+                    {customRoles.map((role) => {
+                      const hasCustomRole = memberCustomRoleIds.includes(role._id);
+                      return (
+                        <button
+                          key={role._id}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleCustomRole(menuMemberId, role);
+                          }}
+                          disabled={assigningRole === role._id}
+                          className={`w-full text-left px-2.5 h-9 text-sm cursor-pointer transition-colors rounded-lg flex items-center gap-2 ${hasCustomRole ? 'text-fg font-semibold bg-surface-2' : 'text-fg-2 hover:bg-surface-2 hover:text-fg'} disabled:opacity-50`}
+                        >
+                          <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: role.color }} />
+                          {role.name}
+                          {hasCustomRole && <Check aria-label="Assigned" className="w-3.5 h-3.5 ml-auto" />}
+                        </button>
+                      );
+                    })}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         )}
 
         {canMute && (
-        <>
-        <button
-          onClick={() => { setShowReasonModal({ action: 'mute', memberId: member._id, memberName: member.displayName }); }}
-          className="w-full text-left px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors rounded-lg mx-0"
-        >
-          Mute
-        </button>
-        <button
-          onClick={() => handleUnmute(member._id)}
-          className="w-full text-left px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors rounded-lg"
-        >
-          Unmute
-        </button>
-        </>
+          <>
+            <button
+              onClick={() => {
+                setShowReasonModal({ action: 'mute', memberId: member._id, memberName: member.displayName });
+              }}
+              className="w-full text-left px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors rounded-lg mx-0"
+            >
+              Mute
+            </button>
+            <button
+              onClick={() => handleUnmute(member._id)}
+              className="w-full text-left px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors rounded-lg"
+            >
+              Unmute
+            </button>
+          </>
         )}
         {(canKick || canBan) && (perms.canManageRoles || canMute) && <div className="h-px bg-line my-1 mx-2.5" />}
         {canKick && (
-        <button
-          onClick={() => { setShowReasonModal({ action: 'kick', memberId: member._id, memberName: member.displayName }); }}
-          className="w-full text-left px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors rounded-lg"
-        >
-          Kick
-        </button>
+          <button
+            onClick={() => {
+              setShowReasonModal({ action: 'kick', memberId: member._id, memberName: member.displayName });
+            }}
+            className="w-full text-left px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors rounded-lg"
+          >
+            Kick
+          </button>
         )}
         {canBan && (
-        <button
-          onClick={() => { setShowReasonModal({ action: 'ban', memberId: member._id, memberName: member.displayName }); }}
-          className="w-full text-left px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors rounded-lg"
-        >
-          Ban
-        </button>
+          <button
+            onClick={() => {
+              setShowReasonModal({ action: 'ban', memberId: member._id, memberName: member.displayName });
+            }}
+            className="w-full text-left px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors rounded-lg"
+          >
+            Ban
+          </button>
         )}
       </div>,
       document.body
@@ -606,78 +639,101 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
       )}
 
       {/* Moderation modal */}
-      {showReasonModal && createPortal(
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4" onClick={() => setShowReasonModal(null)} onKeyDown={(e) => e.key === 'Escape' && setShowReasonModal(null)}>
-          <div className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none" onClick={(e) => e.stopPropagation()}>
-            <div className="p-6">
-              <div className="flex items-center justify-between mb-1">
-                <h3 className="text-fg font-bold text-[18px] tracking-[-0.01em]">{showReasonModal.action === 'kick' ? 'Kick' : showReasonModal.action === 'ban' ? 'Ban' : 'Mute'} {showReasonModal.memberName}?</h3>
-                <button onClick={() => setShowReasonModal(null)} aria-label="Close" className="w-8 h-8 -mr-1.5 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors">
-                  <X className="w-4 h-4" />
+      {showReasonModal &&
+        createPortal(
+          <div
+            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4"
+            onClick={() => setShowReasonModal(null)}
+            onKeyDown={(e) => e.key === 'Escape' && setShowReasonModal(null)}
+          >
+            <div
+              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="p-6">
+                <div className="flex items-center justify-between mb-1">
+                  <h3 className="text-fg font-bold text-[18px] tracking-[-0.01em]">
+                    {showReasonModal.action === 'kick' ? 'Kick' : showReasonModal.action === 'ban' ? 'Ban' : 'Mute'}{' '}
+                    {showReasonModal.memberName}?
+                  </h3>
+                  <button
+                    onClick={() => setShowReasonModal(null)}
+                    aria-label="Close"
+                    className="w-8 h-8 -mr-1.5 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <p className="text-fg-3 text-sm mb-5">
+                  {showReasonModal.action === 'kick'
+                    ? `${showReasonModal.memberName} will be removed from the server but can rejoin with an invite.`
+                    : showReasonModal.action === 'ban'
+                      ? `${showReasonModal.memberName} will be permanently removed and cannot rejoin.`
+                      : `${showReasonModal.memberName} will be temporarily unable to send messages.`}
+                </p>
+
+                {showReasonModal.action === 'mute' && (
+                  <div className="mb-4">
+                    <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">
+                      Duration
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { value: 1, label: '1 min' },
+                        { value: 5, label: '5 min' },
+                        { value: 10, label: '10 min' },
+                        { value: 60, label: '1 hour' },
+                        { value: 1440, label: '1 day' },
+                        { value: 10080, label: '1 week' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.value}
+                          onClick={() => setMuteDuration(opt.value)}
+                          aria-pressed={muteDuration === opt.value}
+                          className={`h-9 rounded-lg text-sm font-medium cursor-pointer transition-colors ${
+                            muteDuration === opt.value
+                              ? 'bg-fg text-bg font-semibold'
+                              : 'bg-surface-2 text-fg-2 hover:bg-raised hover:text-fg'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="mb-2">
+                  <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">
+                    Reason
+                  </label>
+                  <textarea
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    className="input text-sm resize-none h-20"
+                    placeholder="Optional. Shows up in the audit log."
+                  />
+                </div>
+              </div>
+
+              <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
+                <button
+                  onClick={() => setShowReasonModal(null)}
+                  className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleAction}
+                  className={`${showReasonModal.action === 'mute' ? 'btn-primary' : 'btn-danger'} text-sm cursor-pointer`}
+                >
+                  {showReasonModal.action === 'kick' ? 'Kick' : showReasonModal.action === 'ban' ? 'Ban' : 'Mute'}
                 </button>
               </div>
-              <p className="text-fg-3 text-sm mb-5">
-                {showReasonModal.action === 'kick'
-                  ? `${showReasonModal.memberName} will be removed from the server but can rejoin with an invite.`
-                  : showReasonModal.action === 'ban'
-                    ? `${showReasonModal.memberName} will be permanently removed and cannot rejoin.`
-                    : `${showReasonModal.memberName} will be temporarily unable to send messages.`}
-              </p>
-
-              {showReasonModal.action === 'mute' && (
-                <div className="mb-4">
-                  <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">Duration</label>
-                  <div className="grid grid-cols-3 gap-2">
-                    {[
-                      { value: 1, label: '1 min' },
-                      { value: 5, label: '5 min' },
-                      { value: 10, label: '10 min' },
-                      { value: 60, label: '1 hour' },
-                      { value: 1440, label: '1 day' },
-                      { value: 10080, label: '1 week' },
-                    ].map((opt) => (
-                      <button
-                        key={opt.value}
-                        onClick={() => setMuteDuration(opt.value)}
-                        aria-pressed={muteDuration === opt.value}
-                        className={`h-9 rounded-lg text-sm font-medium cursor-pointer transition-colors ${muteDuration === opt.value
-                          ? 'bg-fg text-bg font-semibold'
-                          : 'bg-surface-2 text-fg-2 hover:bg-raised hover:text-fg'
-                          }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="mb-2">
-                <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">Reason</label>
-                <textarea
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  className="input text-sm resize-none h-20"
-                  placeholder="Optional. Shows up in the audit log."
-                />
-              </div>
             </div>
-
-            <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
-              <button onClick={() => setShowReasonModal(null)} className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors">
-                Cancel
-              </button>
-              <button
-                onClick={handleAction}
-                className={`${showReasonModal.action === 'mute' ? 'btn-primary' : 'btn-danger'} text-sm cursor-pointer`}
-              >
-                {showReasonModal.action === 'kick' ? 'Kick' : showReasonModal.action === 'ban' ? 'Ban' : 'Mute'}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+          </div>,
+          document.body
+        )}
     </>
   );
 }

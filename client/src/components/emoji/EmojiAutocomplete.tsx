@@ -3,7 +3,15 @@ import { createPortal } from 'react-dom';
 import { usePendingCaret } from '../../hooks/usePendingCaret';
 import { useEmojiStore } from '../../stores/useEmojiStore';
 import { useServerStore } from '../../stores/useServerStore';
-import { customToken, emojiDataReady, loadEmojiData, searchEmoji, shortcodeOf, withSkin, type EmojiItem } from './emojiCore';
+import {
+  customToken,
+  emojiDataReady,
+  loadEmojiData,
+  searchEmoji,
+  shortcodeOf,
+  withSkin,
+  type EmojiItem,
+} from './emojiCore';
 
 const MAX = 10;
 
@@ -67,10 +75,12 @@ export default function EmojiAutocomplete({ inputRef, value, onChange, serverId 
 
   useEffect(() => {
     if (!active || data) return;
-    loadEmojiData().then((d) => {
-      setData(d);
-      setReady(true);
-    }).catch(() => {});
+    loadEmojiData()
+      .then((d) => {
+        setData(d);
+        setReady(true);
+      })
+      .catch(() => {});
   }, [active, data]);
 
   const options = useMemo<Option[]>(() => {
@@ -83,7 +93,14 @@ export default function EmojiAutocomplete({ inputRef, value, onChange, serverId 
       if (out.length >= MAX) break;
       const name = e.name.toLowerCase();
       if (name.startsWith(q) || (q.length >= 3 && name.includes(q))) {
-        out.push({ key: e._id, insert: `:${e.name}: `, freq: customToken(e), src: e.url, label: e.name, source: here!.name });
+        out.push({
+          key: e._id,
+          insert: `:${e.name}: `,
+          freq: customToken(e),
+          src: e.url,
+          label: e.name,
+          source: here!.name,
+        });
       }
     }
     if (ready && data) {
@@ -125,10 +142,19 @@ export default function EmojiAutocomplete({ inputRef, value, onChange, serverId 
         e.preventDefault();
         e.stopPropagation();
       };
-      if (e.key === 'ArrowDown') { stop(); setSelected((i) => (i + 1) % options.length); }
-      else if (e.key === 'ArrowUp') { stop(); setSelected((i) => (i - 1 + options.length) % options.length); }
-      else if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { stop(); choose(options[selected]); }
-      else if (e.key === 'Escape') { stop(); if (parsed) setDismissed(`${parsed.start}:${parsed.query}`); }
+      if (e.key === 'ArrowDown') {
+        stop();
+        setSelected((i) => (i + 1) % options.length);
+      } else if (e.key === 'ArrowUp') {
+        stop();
+        setSelected((i) => (i - 1 + options.length) % options.length);
+      } else if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+        stop();
+        choose(options[selected]);
+      } else if (e.key === 'Escape') {
+        stop();
+        if (parsed) setDismissed(`${parsed.start}:${parsed.query}`);
+      }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
@@ -143,7 +169,13 @@ export default function EmojiAutocomplete({ inputRef, value, onChange, serverId 
       role="listbox"
       aria-label="Emoji suggestions"
       className="pop fixed z-[100] rounded-xl overflow-hidden flex flex-col"
-      style={{ top: anchor.top - 8, left: anchor.left, width: anchor.width, transform: 'translateY(-100%)', maxHeight: 360 }}
+      style={{
+        top: anchor.top - 8,
+        left: anchor.left,
+        width: anchor.width,
+        transform: 'translateY(-100%)',
+        maxHeight: 360,
+      }}
     >
       <p className="px-3 pt-2.5 pb-1.5 text-fg-3 text-[11px] font-semibold uppercase tracking-[0.08em] truncate shrink-0">
         Emoji matching <span className="text-fg normal-case tracking-normal">:{parsed.query}</span>
@@ -152,7 +184,9 @@ export default function EmojiAutocomplete({ inputRef, value, onChange, serverId 
         {options.map((o, i) => (
           <button
             key={o.key}
-            ref={(el) => { itemRefs.current[i] = el; }}
+            ref={(el) => {
+              itemRefs.current[i] = el;
+            }}
             type="button"
             role="option"
             aria-selected={i === selected}

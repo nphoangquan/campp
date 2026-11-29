@@ -30,9 +30,48 @@ const TEMPLATES: Record<string, Record<ActivityEvent['kind'], string>> = {
     join: '{name} vừa vào server',
   },
 };
-const UI: Record<string, { live: string; online: string; inVoice: string; idle: string; quiet: string; quietShort: string; around: string; inRoom: string; about: string; pause: string; play: string }> = {
-  en: { live: 'LIVE', online: 'online', inVoice: 'in voice', idle: 'Quiet right now. Messages, voice moves and new members show up here.', quiet: 'Quiet · activity from other channels shows up here', quietShort: 'Quiet', around: 'Around now:', inRoom: 'in voice', about: 'Live activity in this server: messages in other channels, voice moves and people coming online.', pause: 'Pause live activity', play: 'Resume live activity' },
-  vi: { live: 'LIVE', online: 'online', inVoice: 'trong voice', idle: 'Đang yên ắng. Tin nhắn, người vào voice và thành viên mới sẽ hiện ở đây.', quiet: 'Đang yên · hoạt động ở kênh khác sẽ hiện ở đây', quietShort: 'Đang yên', around: 'Đang ở đây:', inRoom: 'trong voice', about: 'Hoạt động trực tiếp của server: tin nhắn ở kênh khác, người vào voice và người vừa online.', pause: 'Tạm dừng hoạt động', play: 'Tiếp tục hoạt động' },
+const UI: Record<
+  string,
+  {
+    live: string;
+    online: string;
+    inVoice: string;
+    idle: string;
+    quiet: string;
+    quietShort: string;
+    around: string;
+    inRoom: string;
+    about: string;
+    pause: string;
+    play: string;
+  }
+> = {
+  en: {
+    live: 'LIVE',
+    online: 'online',
+    inVoice: 'in voice',
+    idle: 'Quiet right now. Messages, voice moves and new members show up here.',
+    quiet: 'Quiet · activity from other channels shows up here',
+    quietShort: 'Quiet',
+    around: 'Around now:',
+    inRoom: 'in voice',
+    about: 'Live activity in this server: messages in other channels, voice moves and people coming online.',
+    pause: 'Pause live activity',
+    play: 'Resume live activity',
+  },
+  vi: {
+    live: 'LIVE',
+    online: 'online',
+    inVoice: 'trong voice',
+    idle: 'Đang yên ắng. Tin nhắn, người vào voice và thành viên mới sẽ hiện ở đây.',
+    quiet: 'Đang yên · hoạt động ở kênh khác sẽ hiện ở đây',
+    quietShort: 'Đang yên',
+    around: 'Đang ở đây:',
+    inRoom: 'trong voice',
+    about: 'Hoạt động trực tiếp của server: tin nhắn ở kênh khác, người vào voice và người vừa online.',
+    pause: 'Tạm dừng hoạt động',
+    play: 'Tiếp tục hoạt động',
+  },
 };
 
 const MERGE_MS = 30 * 1000; // presence of the same kind within this window becomes one item
@@ -218,7 +257,9 @@ export default function LiveBand() {
       >
         {idle ? (
           presentNow.online.length > 0 || presentNow.rooms.length > 0 ? (
-            <p className={`h-full flex items-center gap-1.5 text-[13px] text-band-fg/60 whitespace-nowrap overflow-hidden ${narrow ? 'px-2' : 'px-6'}`}>
+            <p
+              className={`h-full flex items-center gap-1.5 text-[13px] text-band-fg/60 whitespace-nowrap overflow-hidden ${narrow ? 'px-2' : 'px-6'}`}
+            >
               <span className="shrink-0">{t.around}</span>
               {presentNow.online.map((m, i) => (
                 <span key={m._id} className="font-semibold shrink-0" style={{ color: identityColor(m._id, true) }}>
@@ -234,7 +275,9 @@ export default function LiveBand() {
                 ))}
             </p>
           ) : (
-            <p className="h-full flex items-center px-6 text-[13px] text-band-fg/55 whitespace-nowrap truncate">{narrow ? t.quietShort : t.quiet}</p>
+            <p className="h-full flex items-center px-6 text-[13px] text-band-fg/55 whitespace-nowrap truncate">
+              {narrow ? t.quietShort : t.quiet}
+            </p>
           )
         ) : scrolling ? (
           <div

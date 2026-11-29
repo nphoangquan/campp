@@ -1,11 +1,47 @@
 import { useState, useEffect, useRef } from 'react';
 import {
-  X, Plus, Shield, Users, Lock,
-  Paintbrush, Gavel, ScrollText, UserX, Image, ImagePlus, Link2, Copy,
-  UserPlus, Search, LogOut, Ban, Unlock, MicOff, Mic, Tag, Pencil, Trash2, Sparkles, ClipboardList, Smile,
+  X,
+  Plus,
+  Shield,
+  Users,
+  Lock,
+  Paintbrush,
+  Gavel,
+  ScrollText,
+  UserX,
+  Image,
+  ImagePlus,
+  Link2,
+  Copy,
+  UserPlus,
+  Search,
+  LogOut,
+  Ban,
+  Unlock,
+  MicOff,
+  Mic,
+  Tag,
+  Pencil,
+  Trash2,
+  Sparkles,
+  ClipboardList,
+  Smile,
 } from '../ui/icons';
 import ServerEmojiPage from '../settings/ServerEmojiPage';
-import { SettingsShell, NavSection, NavItem, Page, Card, Field, Switch, SettingRow, Swatch, SaveBar, Tile, labelCls } from '../settings/kit';
+import {
+  SettingsShell,
+  NavSection,
+  NavItem,
+  Page,
+  Card,
+  Field,
+  Switch,
+  SettingRow,
+  Swatch,
+  SaveBar,
+  Tile,
+  labelCls,
+} from '../settings/kit';
 import { avatarStyle, nameStyle } from '../../utils/identity';
 import { usePermissions, invalidateRoles, outranks } from '../../hooks/usePermissions';
 import { useServerStore } from '../../stores/useServerStore';
@@ -21,15 +57,39 @@ type Page = 'overview' | 'invites' | 'roles' | 'emoji' | 'members' | 'bans' | 'a
 type RoleTab = 'display' | 'permissions' | 'members';
 
 const PRESET_COLORS = [
-  '#5f646a', '#0b6f63', '#3fd1bf', '#5a6512', '#b9c25a', '#6a35c9', '#a98bff',
-  '#a01db3', '#e47af0', '#a3245f', '#f07aa8', '#8a4b1f', '#d99a6c', '#34373b',
-]
+  '#5f646a',
+  '#0b6f63',
+  '#3fd1bf',
+  '#5a6512',
+  '#b9c25a',
+  '#6a35c9',
+  '#a98bff',
+  '#a01db3',
+  '#e47af0',
+  '#a3245f',
+  '#f07aa8',
+  '#8a4b1f',
+  '#d99a6c',
+  '#34373b',
+];
 
 const BANNER_COLORS = [
-  '#121314', '#34373b', '#5f646a', '#c6d0da',
-  '#0b6f63', '#3fd1bf', '#5a6512', '#b9c25a',
-  '#6a35c9', '#a98bff', '#a01db3', '#e47af0',
-  '#a3245f', '#f07aa8', '#8a4b1f', '#e4ae39',
+  '#121314',
+  '#34373b',
+  '#5f646a',
+  '#c6d0da',
+  '#0b6f63',
+  '#3fd1bf',
+  '#5a6512',
+  '#b9c25a',
+  '#6a35c9',
+  '#a98bff',
+  '#a01db3',
+  '#e47af0',
+  '#a3245f',
+  '#f07aa8',
+  '#8a4b1f',
+  '#e4ae39',
 ];
 
 const PERMISSION_DESCRIPTIONS: Record<number, string> = {
@@ -155,7 +215,8 @@ export default function ServerSettings({ onClose }: Props) {
       toast.success('Role created');
       if (currentServer) invalidateRoles(currentServer._id);
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to create role';
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to create role';
       toast.error(msg);
       throw err;
     }
@@ -216,22 +277,37 @@ export default function ServerSettings({ onClose }: Props) {
 
   const formatDate = (d: string) =>
     new Date(d).toLocaleDateString(undefined, {
-      month: 'short', day: 'numeric', year: 'numeric',
-      hour: '2-digit', minute: '2-digit',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
     });
 
   const actionLabels: Record<string, string> = {
-    MEMBER_KICK: 'kicked', MEMBER_BAN: 'banned', MEMBER_UNBAN: 'unbanned',
-    MEMBER_MUTE: 'muted', MEMBER_UNMUTE: 'unmuted',
-    ROLE_CREATE: 'created role', ROLE_UPDATE: 'updated role', ROLE_DELETE: 'deleted role',
-    ROLE_ASSIGN: 'assigned role to', ROLE_REMOVE: 'removed role from',
+    MEMBER_KICK: 'kicked',
+    MEMBER_BAN: 'banned',
+    MEMBER_UNBAN: 'unbanned',
+    MEMBER_MUTE: 'muted',
+    MEMBER_UNMUTE: 'unmuted',
+    ROLE_CREATE: 'created role',
+    ROLE_UPDATE: 'updated role',
+    ROLE_DELETE: 'deleted role',
+    ROLE_ASSIGN: 'assigned role to',
+    ROLE_REMOVE: 'removed role from',
   };
 
   const actionIcons: Record<string, React.ReactNode> = {
-    MEMBER_KICK: <LogOut className="w-4 h-4" />, MEMBER_BAN: <Ban className="w-4 h-4" />, MEMBER_UNBAN: <Unlock className="w-4 h-4" />,
-    MEMBER_MUTE: <MicOff className="w-4 h-4" />, MEMBER_UNMUTE: <Mic className="w-4 h-4" />,
-    ROLE_CREATE: <Sparkles className="w-4 h-4" />, ROLE_UPDATE: <Pencil className="w-4 h-4" />, ROLE_DELETE: <Trash2 className="w-4 h-4" />,
-    ROLE_ASSIGN: <Tag className="w-4 h-4" />, ROLE_REMOVE: <Tag className="w-4 h-4" />,
+    MEMBER_KICK: <LogOut className="w-4 h-4" />,
+    MEMBER_BAN: <Ban className="w-4 h-4" />,
+    MEMBER_UNBAN: <Unlock className="w-4 h-4" />,
+    MEMBER_MUTE: <MicOff className="w-4 h-4" />,
+    MEMBER_UNMUTE: <Mic className="w-4 h-4" />,
+    ROLE_CREATE: <Sparkles className="w-4 h-4" />,
+    ROLE_UPDATE: <Pencil className="w-4 h-4" />,
+    ROLE_DELETE: <Trash2 className="w-4 h-4" />,
+    ROLE_ASSIGN: <Tag className="w-4 h-4" />,
+    ROLE_REMOVE: <Tag className="w-4 h-4" />,
   };
 
   if (!currentServer || !canAccessSettings) return null;
@@ -242,26 +318,32 @@ export default function ServerSettings({ onClose }: Props) {
 
   return (
     <SettingsShell
-      badge={<Tile src={currentServer.icon} letter={currentServer.name.charAt(0).toUpperCase()} style={{ background: 'var(--fg)', color: 'var(--bg)' }} />}
+      badge={
+        <Tile
+          src={currentServer.icon}
+          letter={currentServer.name.charAt(0).toUpperCase()}
+          style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+        />
+      }
       title={currentServer.name}
       caption="Server settings"
       onClose={onClose}
       nav={
         <>
           {(allowed.overview || allowed.invites || allowed.roles || allowed.emoji) && (
-          <NavSection title="Server">
-            {allowed.overview && item('overview', 'Overview', <Image className="w-4 h-4" />)}
-            {allowed.invites && item('invites', 'Invites', <Link2 className="w-4 h-4" />)}
-            {allowed.roles && item('roles', 'Roles', <Shield className="w-4 h-4" />)}
-            {allowed.emoji && item('emoji', 'Emoji', <Smile className="w-4 h-4" />)}
-          </NavSection>
+            <NavSection title="Server">
+              {allowed.overview && item('overview', 'Overview', <Image className="w-4 h-4" />)}
+              {allowed.invites && item('invites', 'Invites', <Link2 className="w-4 h-4" />)}
+              {allowed.roles && item('roles', 'Roles', <Shield className="w-4 h-4" />)}
+              {allowed.emoji && item('emoji', 'Emoji', <Smile className="w-4 h-4" />)}
+            </NavSection>
           )}
           {(allowed.members || allowed.bans || allowed['audit-log']) && (
-          <NavSection title="Moderation">
-            {allowed.members && item('members', 'Members', <Users className="w-4 h-4" />)}
-            {allowed.bans && item('bans', 'Bans', <UserX className="w-4 h-4" />)}
-            {allowed['audit-log'] && item('audit-log', 'Audit log', <ScrollText className="w-4 h-4" />)}
-          </NavSection>
+            <NavSection title="Moderation">
+              {allowed.members && item('members', 'Members', <Users className="w-4 h-4" />)}
+              {allowed.bans && item('bans', 'Bans', <UserX className="w-4 h-4" />)}
+              {allowed['audit-log'] && item('audit-log', 'Audit log', <ScrollText className="w-4 h-4" />)}
+            </NavSection>
           )}
         </>
       }
@@ -285,11 +367,20 @@ export default function ServerSettings({ onClose }: Props) {
           roleTab={roleTab}
           setRoleTab={setRoleTab}
           editName={editName}
-          setEditName={(v) => { setEditName(v); markChanged(); }}
+          setEditName={(v) => {
+            setEditName(v);
+            markChanged();
+          }}
           editColor={editColor}
-          setEditColor={(v) => { setEditColor(v); markChanged(); }}
+          setEditColor={(v) => {
+            setEditColor(v);
+            markChanged();
+          }}
           editPerms={editPerms}
-          setEditPerms={(v) => { setEditPerms(v); markChanged(); }}
+          setEditPerms={(v) => {
+            setEditPerms(v);
+            markChanged();
+          }}
           showCustomColor={showCustomColor}
           setShowCustomColor={setShowCustomColor}
           colorInputRef={colorInputRef}
@@ -312,7 +403,12 @@ export default function ServerSettings({ onClose }: Props) {
       ) : page === 'emoji' ? (
         <ServerEmojiPage serverId={currentServer._id} />
       ) : page === 'members' ? (
-        <MembersPage serverId={currentServer._id} ownerId={currentServer.ownerId} meId={user?._id ?? ''} perms={perms} />
+        <MembersPage
+          serverId={currentServer._id}
+          ownerId={currentServer.ownerId}
+          meId={user?._id ?? ''}
+          perms={perms}
+        />
       ) : page === 'bans' ? (
         <BansPage bans={bans} onUnban={handleUnban} />
       ) : (
@@ -323,7 +419,11 @@ export default function ServerSettings({ onClose }: Props) {
 }
 
 /* ===== Overview Page ===== */
-function OverviewPage({ currentServer }: { currentServer: { _id: string; name: string; description?: string; icon?: string; banner?: string } }) {
+function OverviewPage({
+  currentServer,
+}: {
+  currentServer: { _id: string; name: string; description?: string; icon?: string; banner?: string };
+}) {
   const { updateServer } = useServerStore();
   const [name, setName] = useState(currentServer.name);
   const [description, setDescription] = useState(currentServer.description || '');
@@ -375,7 +475,10 @@ function OverviewPage({ currentServer }: { currentServer: { _id: string; name: s
         toast.error("That file isn't an image. Pick a PNG, JPG or GIF.");
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
       toast.error(msg);
     } finally {
       setUploadingIcon(false);
@@ -397,7 +500,10 @@ function OverviewPage({ currentServer }: { currentServer: { _id: string; name: s
         toast.error("That file isn't an image. Pick a PNG, JPG or GIF.");
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
       toast.error(msg);
     } finally {
       setUploadingBanner(false);
@@ -411,11 +517,20 @@ function OverviewPage({ currentServer }: { currentServer: { _id: string; name: s
       <Page title="Overview" description="How your server looks in the sidebar and on invite links.">
         <Card title="Identity">
           <div className="flex items-center gap-4 mb-5">
-            <Tile src={icon} letter={(name || '?').charAt(0).toUpperCase()} style={{ background: 'var(--fg)', color: 'var(--bg)' }} size={72} />
+            <Tile
+              src={icon}
+              letter={(name || '?').charAt(0).toUpperCase()}
+              style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+              size={72}
+            />
             <div>
               <div className="flex flex-wrap gap-2">
                 <input ref={iconInputRef} type="file" accept="image/*" className="hidden" onChange={handleIconUpload} />
-                <button onClick={() => iconInputRef.current?.click()} disabled={uploadingIcon} className="btn-primary text-sm h-9 py-0 inline-flex items-center gap-1.5">
+                <button
+                  onClick={() => iconInputRef.current?.click()}
+                  disabled={uploadingIcon}
+                  className="btn-primary text-sm h-9 py-0 inline-flex items-center gap-1.5"
+                >
                   <ImagePlus className="w-4 h-4" />
                   {uploadingIcon ? 'Uploading…' : 'Change icon'}
                 </button>
@@ -430,9 +545,21 @@ function OverviewPage({ currentServer }: { currentServer: { _id: string; name: s
           </div>
           <div className="space-y-4">
             <Field label="Server name" htmlFor="ss-name">
-              <input id="ss-name" type="text" value={name} onChange={(e) => setName(e.target.value)} className="input" placeholder="Hội Bạn Thân Sài Gòn" />
+              <input
+                id="ss-name"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="input"
+                placeholder="Hội Bạn Thân Sài Gòn"
+              />
             </Field>
-            <Field label="Description" htmlFor="ss-desc" hint="Shown on the invite page." counter={`${description.length}/500`}>
+            <Field
+              label="Description"
+              htmlFor="ss-desc"
+              hint="Shown on the invite page."
+              counter={`${description.length}/500`}
+            >
               <textarea
                 id="ss-desc"
                 value={description}
@@ -445,8 +572,20 @@ function OverviewPage({ currentServer }: { currentServer: { _id: string; name: s
           </div>
         </Card>
 
-        <Card title="Banner" description="Sits behind the server name in the channel sidebar and on invites. Pick a colour or upload an image.">
-          <div className="rounded-lg overflow-hidden h-28 mb-4 bg-surface-2 flex items-end p-3" style={banner ? (isBannerImage ? { backgroundImage: `url(${banner})`, backgroundSize: 'cover', backgroundPosition: 'center' } : { backgroundColor: banner }) : undefined}>
+        <Card
+          title="Banner"
+          description="Sits behind the server name in the channel sidebar and on invites. Pick a colour or upload an image."
+        >
+          <div
+            className="rounded-lg overflow-hidden h-28 mb-4 bg-surface-2 flex items-end p-3"
+            style={
+              banner
+                ? isBannerImage
+                  ? { backgroundImage: `url(${banner})`, backgroundSize: 'cover', backgroundPosition: 'center' }
+                  : { backgroundColor: banner }
+                : undefined
+            }
+          >
             {!banner && <span className="text-fg-3 text-[13px]">No banner yet</span>}
           </div>
           <div className="grid grid-cols-8 gap-2 w-fit mb-4">
@@ -456,12 +595,19 @@ function OverviewPage({ currentServer }: { currentServer: { _id: string; name: s
           </div>
           <div className="flex flex-wrap gap-2 items-center">
             <input ref={bannerInputRef} type="file" accept="image/*" className="hidden" onChange={handleBannerUpload} />
-            <button onClick={() => bannerInputRef.current?.click()} disabled={uploadingBanner} className="btn-secondary text-sm h-9 py-0 inline-flex items-center gap-1.5">
+            <button
+              onClick={() => bannerInputRef.current?.click()}
+              disabled={uploadingBanner}
+              className="btn-secondary text-sm h-9 py-0 inline-flex items-center gap-1.5"
+            >
               <ImagePlus className="w-4 h-4" />
               {uploadingBanner ? 'Uploading…' : 'Upload image'}
             </button>
             {banner && (
-              <button onClick={() => setBanner('')} className="h-9 px-3 rounded-lg text-sm font-medium text-fg-3 hover:text-mention hover:bg-surface-2 cursor-pointer transition-colors">
+              <button
+                onClick={() => setBanner('')}
+                className="h-9 px-3 rounded-lg text-sm font-medium text-fg-3 hover:text-mention hover:bg-surface-2 cursor-pointer transition-colors"
+              >
                 Remove banner
               </button>
             )}
@@ -488,9 +634,7 @@ function InvitesPage({ currentServer }: { currentServer: { _id: string; name: st
   const { updateServer } = useServerStore();
   const [regenerating, setRegenerating] = useState(false);
 
-  const inviteUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/invite/${currentServer.inviteCode}`
-    : '';
+  const inviteUrl = typeof window !== 'undefined' ? `${window.location.origin}/invite/${currentServer.inviteCode}` : '';
 
   const handleCopy = async () => {
     try {
@@ -519,7 +663,10 @@ function InvitesPage({ currentServer }: { currentServer: { _id: string; name: st
   };
 
   return (
-    <Page title="Invites" description="Anyone with the link can join. Make a new one if it ends up somewhere it shouldn't.">
+    <Page
+      title="Invites"
+      description="Anyone with the link can join. Make a new one if it ends up somewhere it shouldn't."
+    >
       <Card title="Invite link">
         <div className="flex items-center gap-2">
           <button
@@ -540,7 +687,11 @@ function InvitesPage({ currentServer }: { currentServer: { _id: string; name: st
         title="Replace the link"
         description="Makes a new link and copies it. The current link stops working straight away."
         action={
-          <button onClick={handleRegenerate} disabled={regenerating} className="btn-secondary text-sm h-9 py-0 inline-flex items-center gap-1.5 shrink-0">
+          <button
+            onClick={handleRegenerate}
+            disabled={regenerating}
+            className="btn-secondary text-sm h-9 py-0 inline-flex items-center gap-1.5 shrink-0"
+          >
             {regenerating ? (
               <>
                 <span className="w-3.5 h-3.5 border-2 border-fg-4 border-t-fg rounded-full animate-spin" />
@@ -561,12 +712,32 @@ function InvitesPage({ currentServer }: { currentServer: { _id: string; name: st
 
 /* ===== Roles Page ===== */
 function RolesPage({
-  roles, loading, selectedRole, setSelectedRole, roleTab, setRoleTab,
-  editName, setEditName, editColor, setEditColor, editPerms, setEditPerms,
-  showCustomColor, setShowCustomColor, colorInputRef,
-  hasChanges, onSave, onReset, onDelete, onCreate,
+  roles,
+  loading,
+  selectedRole,
+  setSelectedRole,
+  roleTab,
+  setRoleTab,
+  editName,
+  setEditName,
+  editColor,
+  setEditColor,
+  editPerms,
+  setEditPerms,
+  showCustomColor,
+  setShowCustomColor,
+  colorInputRef,
+  hasChanges,
+  onSave,
+  onReset,
+  onDelete,
+  onCreate,
   canCreateRole,
-  members, currentServer, isOwner, isModerator, onRefreshServer,
+  members,
+  currentServer,
+  isOwner,
+  isModerator,
+  onRefreshServer,
 }: {
   roles: Role[];
   loading: boolean;
@@ -631,7 +802,11 @@ function RolesPage({
   return (
     <div className="flex-1 flex flex-col md:flex-row min-h-0">
       {showCreateRoleModal && (
-        <div data-settings-modal className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 px-4" onClick={() => !creating && setShowCreateRoleModal(false)}>
+        <div
+          data-settings-modal
+          className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 px-4"
+          onClick={() => !creating && setShowCreateRoleModal(false)}
+        >
           <form
             role="dialog"
             aria-label="Create role"
@@ -647,7 +822,15 @@ function RolesPage({
             <p className="text-fg-3 text-sm mt-1 mb-5">You can change permissions right after.</p>
             <div className="space-y-4">
               <Field label="Role name" htmlFor="new-role-name">
-                <input id="new-role-name" type="text" value={newRoleName} onChange={(e) => setNewRoleName(e.target.value.slice(0, 100))} placeholder="Đội trưởng" className="input" autoFocus />
+                <input
+                  id="new-role-name"
+                  type="text"
+                  value={newRoleName}
+                  onChange={(e) => setNewRoleName(e.target.value.slice(0, 100))}
+                  placeholder="Đội trưởng"
+                  className="input"
+                  autoFocus
+                />
               </Field>
               <div>
                 <p className={labelCls}>Colour</p>
@@ -659,7 +842,14 @@ function RolesPage({
               </div>
             </div>
             <div className="flex justify-end gap-2 mt-6">
-              <button type="button" onClick={() => !creating && setShowCreateRoleModal(false)} className="btn-secondary text-sm h-9 py-0" disabled={creating}>Cancel</button>
+              <button
+                type="button"
+                onClick={() => !creating && setShowCreateRoleModal(false)}
+                className="btn-secondary text-sm h-9 py-0"
+                disabled={creating}
+              >
+                Cancel
+              </button>
               <button type="submit" className="btn-primary text-sm h-9 py-0" disabled={creating}>
                 {creating ? 'Creating…' : 'Create role'}
               </button>
@@ -675,29 +865,41 @@ function RolesPage({
             Roles <span className="text-fg-4 tabular-nums">{roles.length}</span>
           </span>
           {canCreateRole && (
-            <button onClick={openCreateModal} className="h-7 pl-1.5 pr-2.5 rounded-lg bg-surface text-fg-2 hover:text-fg shadow-[var(--shadow-soft)] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors">
+            <button
+              onClick={openCreateModal}
+              className="h-7 pl-1.5 pr-2.5 rounded-lg bg-surface text-fg-2 hover:text-fg shadow-[var(--shadow-soft)] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+            >
               <Plus className="w-3.5 h-3.5" /> New
             </button>
           )}
         </div>
         <div className="flex md:flex-col gap-0.5 overflow-x-auto md:overflow-y-auto pb-2 [scrollbar-width:none]">
           {loading && roles.length === 0
-            ? [0, 1, 2].map((i) => <div key={i} className="h-9 rounded-lg bg-surface/70 animate-pulse motion-reduce:animate-none" />)
-            : [...roles].sort((a, b) => (b.position ?? 0) - (a.position ?? 0)).map((role) => {
-                const active = selectedRole?._id === role._id;
-                return (
-                  <button
-                    key={role._id}
-                    onClick={() => { setSelectedRole(role); setRoleTab('display' as RoleTab); }}
-                    aria-current={active ? 'true' : undefined}
-                    className={`shrink-0 md:w-full flex items-center gap-2.5 px-2.5 h-9 rounded-lg text-left cursor-pointer transition-colors ${active ? 'bg-surface text-fg shadow-[var(--shadow-soft)]' : 'text-fg-2 hover:bg-surface/70 hover:text-fg'}`}
-                  >
-                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: role.color }} />
-                    <span className={`text-sm truncate flex-1 min-w-0 ${active ? 'font-semibold' : 'font-medium'}`}>{role.name}</span>
-                    <span className="text-fg-4 text-xs tabular-nums shrink-0">{countFor(role)}</span>
-                  </button>
-                );
-              })}
+            ? [0, 1, 2].map((i) => (
+                <div key={i} className="h-9 rounded-lg bg-surface/70 animate-pulse motion-reduce:animate-none" />
+              ))
+            : [...roles]
+                .sort((a, b) => (b.position ?? 0) - (a.position ?? 0))
+                .map((role) => {
+                  const active = selectedRole?._id === role._id;
+                  return (
+                    <button
+                      key={role._id}
+                      onClick={() => {
+                        setSelectedRole(role);
+                        setRoleTab('display' as RoleTab);
+                      }}
+                      aria-current={active ? 'true' : undefined}
+                      className={`shrink-0 md:w-full flex items-center gap-2.5 px-2.5 h-9 rounded-lg text-left cursor-pointer transition-colors ${active ? 'bg-surface text-fg shadow-[var(--shadow-soft)]' : 'text-fg-2 hover:bg-surface/70 hover:text-fg'}`}
+                    >
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: role.color }} />
+                      <span className={`text-sm truncate flex-1 min-w-0 ${active ? 'font-semibold' : 'font-medium'}`}>
+                        {role.name}
+                      </span>
+                      <span className="text-fg-4 text-xs tabular-nums shrink-0">{countFor(role)}</span>
+                    </button>
+                  );
+                })}
         </div>
       </div>
 
@@ -707,15 +909,31 @@ function RolesPage({
           <div className="flex-1 overflow-y-auto">
             <div className="max-w-[680px] px-5 md:px-8 pt-6 md:pt-8 pb-32">
               <div className="flex items-center gap-2.5 pr-12">
-                <h1 className="text-fg font-bold text-[22px] tracking-[-0.01em] leading-tight truncate">{selectedRole.name}</h1>
-                {selectedRole.isSystemRole && <span className="text-[11px] font-semibold text-fg-3 bg-surface rounded-md px-1.5 py-0.5 shrink-0">Built-in</span>}
+                <h1 className="text-fg font-bold text-[22px] tracking-[-0.01em] leading-tight truncate">
+                  {selectedRole.name}
+                </h1>
+                {selectedRole.isSystemRole && (
+                  <span className="text-[11px] font-semibold text-fg-3 bg-surface rounded-md px-1.5 py-0.5 shrink-0">
+                    Built-in
+                  </span>
+                )}
               </div>
-              <div role="tablist" aria-label="Role sections" className="inline-flex max-w-full overflow-x-auto [scrollbar-width:none] items-center gap-0.5 p-1 rounded-lg bg-surface mt-4 mb-5">
-                {([
-                  { key: 'display', icon: <Paintbrush className="w-3.5 h-3.5" />, label: 'Display' },
-                  { key: 'permissions', icon: <Lock className="w-3.5 h-3.5" />, label: 'Permissions' },
-                  { key: 'members', icon: <Users className="w-3.5 h-3.5" />, label: `Members · ${countFor(selectedRole)}` },
-                ] as { key: RoleTab; icon: React.ReactNode; label: string }[]).map((t) => (
+              <div
+                role="tablist"
+                aria-label="Role sections"
+                className="inline-flex max-w-full overflow-x-auto [scrollbar-width:none] items-center gap-0.5 p-1 rounded-lg bg-surface mt-4 mb-5"
+              >
+                {(
+                  [
+                    { key: 'display', icon: <Paintbrush className="w-3.5 h-3.5" />, label: 'Display' },
+                    { key: 'permissions', icon: <Lock className="w-3.5 h-3.5" />, label: 'Permissions' },
+                    {
+                      key: 'members',
+                      icon: <Users className="w-3.5 h-3.5" />,
+                      label: `Members · ${countFor(selectedRole)}`,
+                    },
+                  ] as { key: RoleTab; icon: React.ReactNode; label: string }[]
+                ).map((t) => (
                   <button
                     key={t.key}
                     role="tab"
@@ -750,11 +968,21 @@ function RolesPage({
                         action={
                           confirmDelete ? (
                             <span className="flex gap-2 shrink-0">
-                              <button onClick={() => setConfirmDelete(false)} className="h-9 px-3 rounded-lg text-sm font-medium text-fg-2 hover:bg-surface-2 cursor-pointer">Keep</button>
-                              <button onClick={onDelete} className="btn-danger text-sm h-9 py-0">Delete</button>
+                              <button
+                                onClick={() => setConfirmDelete(false)}
+                                className="h-9 px-3 rounded-lg text-sm font-medium text-fg-2 hover:bg-surface-2 cursor-pointer"
+                              >
+                                Keep
+                              </button>
+                              <button onClick={onDelete} className="btn-danger text-sm h-9 py-0">
+                                Delete
+                              </button>
                             </span>
                           ) : (
-                            <button onClick={() => setConfirmDelete(true)} className="h-9 px-3 rounded-lg text-sm font-semibold bg-[var(--mention-tint)] text-mention cursor-pointer shrink-0 inline-flex items-center gap-1.5">
+                            <button
+                              onClick={() => setConfirmDelete(true)}
+                              className="h-9 px-3 rounded-lg text-sm font-semibold bg-[var(--mention-tint)] text-mention cursor-pointer shrink-0 inline-flex items-center gap-1.5"
+                            >
                               <Trash2 className="w-4 h-4" /> Delete role
                             </button>
                           )
@@ -764,10 +992,21 @@ function RolesPage({
                   </>
                 )}
                 {roleTab === 'permissions' && (
-                  <PermissionsTab editPerms={editPerms} togglePerm={(p) => setEditPerms(editPerms ^ p)} isOwner={isOwner} isModerator={isModerator} />
+                  <PermissionsTab
+                    editPerms={editPerms}
+                    togglePerm={(p) => setEditPerms(editPerms ^ p)}
+                    isOwner={isOwner}
+                    isModerator={isModerator}
+                  />
                 )}
                 {roleTab === 'members' && (
-                  <MembersTab role={selectedRole} members={members} serverMembers={currentServer.members} serverId={currentServer._id} onRefreshServer={onRefreshServer} />
+                  <MembersTab
+                    role={selectedRole}
+                    members={members}
+                    serverMembers={currentServer.members}
+                    serverId={currentServer._id}
+                    onRefreshServer={onRefreshServer}
+                  />
                 )}
               </div>
             </div>
@@ -785,8 +1024,14 @@ function RolesPage({
 
 /* ===== Display Tab ===== */
 function DisplayTab({
-  editName, setEditName, editColor, setEditColor,
-  showCustomColor, setShowCustomColor, colorInputRef, isDefault,
+  editName,
+  setEditName,
+  editColor,
+  setEditColor,
+  showCustomColor,
+  setShowCustomColor,
+  colorInputRef,
+  isDefault,
 }: {
   editName: string;
   setEditName: (v: string) => void;
@@ -801,15 +1046,33 @@ function DisplayTab({
     <Card>
       <div className="space-y-5">
         <Field label="Role name" htmlFor="role-name" hint={isDefault ? 'Built-in roles keep their name.' : undefined}>
-          <input id="role-name" type="text" value={editName} onChange={(e) => setEditName(e.target.value)} className="input disabled:opacity-60" placeholder="Đội trưởng" disabled={isDefault} />
+          <input
+            id="role-name"
+            type="text"
+            value={editName}
+            onChange={(e) => setEditName(e.target.value)}
+            className="input disabled:opacity-60"
+            placeholder="Đội trưởng"
+            disabled={isDefault}
+          />
         </Field>
 
         <div>
           <p className={labelCls}>Colour</p>
-          <p className="text-fg-3 text-[13px] mb-3">Marks the role in this list and on role badges. Member names keep each person's own colour.</p>
+          <p className="text-fg-3 text-[13px] mb-3">
+            Marks the role in this list and on role badges. Member names keep each person's own colour.
+          </p>
           <div className="flex flex-wrap gap-2">
             {PRESET_COLORS.map((color) => (
-              <Swatch key={color} color={color} selected={editColor === color && !showCustomColor} onClick={() => { setEditColor(color); setShowCustomColor(false); }} />
+              <Swatch
+                key={color}
+                color={color}
+                selected={editColor === color && !showCustomColor}
+                onClick={() => {
+                  setEditColor(color);
+                  setShowCustomColor(false);
+                }}
+              />
             ))}
             <button
               type="button"
@@ -859,7 +1122,11 @@ function DisplayTab({
           <p className={labelCls}>Preview</p>
           <div className="rounded-lg bg-surface-2 p-3 flex items-center gap-3">
             <span className="inline-flex items-center gap-1.5 h-6 px-2 rounded-md bg-surface text-[13px] font-medium text-fg">
-              <span aria-hidden="true" className="block w-2.5 h-2.5 rounded-full" style={{ backgroundColor: editColor }} />
+              <span
+                aria-hidden="true"
+                className="block w-2.5 h-2.5 rounded-full"
+                style={{ backgroundColor: editColor }}
+              />
               {editName || 'Role'}
             </span>
             <span className="text-fg-3 text-xs">as it shows on a member</span>
@@ -871,11 +1138,22 @@ function DisplayTab({
 }
 
 /* ===== Permissions Tab ===== */
-function PermissionsTab({ editPerms, togglePerm, isOwner }: { editPerms: number; togglePerm: (p: number) => void; isOwner: boolean; isModerator?: boolean }) {
+function PermissionsTab({
+  editPerms,
+  togglePerm,
+  isOwner,
+}: {
+  editPerms: number;
+  togglePerm: (p: number) => void;
+  isOwner: boolean;
+  isModerator?: boolean;
+}) {
   // Owner: sees and can toggle all permissions. Moderator: only moderation and below (no Administrator / Manage Server / Manage Channels / Manage Roles).
   const ADMIN_ONLY_PERMS = new Set([
-    Permissions.ADMINISTRATOR, Permissions.MANAGE_SERVER,
-    Permissions.MANAGE_CHANNELS, Permissions.MANAGE_ROLES,
+    Permissions.ADMINISTRATOR,
+    Permissions.MANAGE_SERVER,
+    Permissions.MANAGE_CHANNELS,
+    Permissions.MANAGE_ROLES,
   ]);
   const canSeeAdminPerms = isOwner;
   const canToggleAdminPerm = isOwner;
@@ -895,7 +1173,11 @@ function PermissionsTab({ editPerms, togglePerm, isOwner }: { editPerms: number;
                 title={
                   <span className="inline-flex items-center gap-2">
                     {PERMISSION_LABELS[value]}
-                    {isAdmin && isEnabled && <span className="text-[11px] font-semibold text-mention bg-[var(--mention-tint)] rounded px-1.5 py-0.5">Grants everything</span>}
+                    {isAdmin && isEnabled && (
+                      <span className="text-[11px] font-semibold text-mention bg-[var(--mention-tint)] rounded px-1.5 py-0.5">
+                        Grants everything
+                      </span>
+                    )}
                   </span>
                 }
                 description={
@@ -904,7 +1186,14 @@ function PermissionsTab({ editPerms, togglePerm, isOwner }: { editPerms: number;
                     {locked && <span className="block text-fg-4">Only the server owner can change this.</span>}
                   </>
                 }
-                control={<Switch checked={isEnabled} disabled={locked} onChange={() => togglePerm(value)} label={PERMISSION_LABELS[value]} />}
+                control={
+                  <Switch
+                    checked={isEnabled}
+                    disabled={locked}
+                    onChange={() => togglePerm(value)}
+                    label={PERMISSION_LABELS[value]}
+                  />
+                }
               />
             );
           })}
@@ -915,7 +1204,11 @@ function PermissionsTab({ editPerms, togglePerm, isOwner }: { editPerms: number;
 
 /* ===== Members Tab ===== */
 function MembersTab({
-  role, members, serverMembers, serverId, onRefreshServer,
+  role,
+  members,
+  serverMembers,
+  serverId,
+  onRefreshServer,
 }: {
   role: Role;
   members: { _id: string; displayName: string; avatar: string; status: string; username?: string }[];
@@ -933,24 +1226,24 @@ function MembersTab({
 
   // System roles: members with this server role. Custom roles: members whose customRoleIds include this role.
   const membersWithRole = role.isSystemRole
-    ? serverMembers
-        .filter((sm) => sm.role === role.type || (role.type === 'member'))
+    ? (serverMembers
+        .filter((sm) => sm.role === role.type || role.type === 'member')
         .map((sm) => members.find((m) => m._id === sm.userId))
-        .filter(Boolean) as typeof members
-    : serverMembers
+        .filter(Boolean) as typeof members)
+    : (serverMembers
         .filter((sm) => (sm.customRoleIds ?? []).includes(role._id))
         .map((sm) => members.find((m) => m._id === sm.userId))
-        .filter(Boolean) as typeof members;
+        .filter(Boolean) as typeof members);
 
   const membersWithoutRole = role.isSystemRole
-    ? serverMembers
+    ? (serverMembers
         .filter((sm) => sm.role !== role.type)
         .map((sm) => members.find((m) => m._id === sm.userId))
-        .filter(Boolean) as typeof members
-    : serverMembers
+        .filter(Boolean) as typeof members)
+    : (serverMembers
         .filter((sm) => !(sm.customRoleIds ?? []).includes(role._id))
         .map((sm) => members.find((m) => m._id === sm.userId))
-        .filter(Boolean) as typeof members;
+        .filter(Boolean) as typeof members);
 
   useEffect(() => {
     if (!showAddModal) return;
@@ -964,10 +1257,16 @@ function MembersTab({
         .getMembers(serverId, { search: searchQuery.trim(), limit: 100 })
         .then(({ members: m }) => {
           if (role.isSystemRole) {
-            const withoutRole = m.filter((u) => !serverMembers.find((sm) => sm.userId === u._id) || serverMembers.find((sm) => sm.userId === u._id)?.role !== role.type);
+            const withoutRole = m.filter(
+              (u) =>
+                !serverMembers.find((sm) => sm.userId === u._id) ||
+                serverMembers.find((sm) => sm.userId === u._id)?.role !== role.type
+            );
             setSearchResultsToAdd(withoutRole);
           } else {
-            const withoutCustomRole = m.filter((u) => !(serverMembers.find((sm) => sm.userId === u._id)?.customRoleIds ?? []).includes(role._id));
+            const withoutCustomRole = m.filter(
+              (u) => !(serverMembers.find((sm) => sm.userId === u._id)?.customRoleIds ?? []).includes(role._id)
+            );
             setSearchResultsToAdd(withoutCustomRole);
           }
         })
@@ -979,9 +1278,7 @@ function MembersTab({
     };
   }, [showAddModal, searchQuery, serverId, role._id, role.isSystemRole, serverMembers]);
 
-  const filteredToAdd = searchQuery.trim()
-    ? searchResultsToAdd
-    : membersWithoutRole;
+  const filteredToAdd = searchQuery.trim() ? searchResultsToAdd : membersWithoutRole;
   const DISPLAY_LIMIT = 100;
   const toDisplay = filteredToAdd.slice(0, DISPLAY_LIMIT);
   const hasMoreToAdd = filteredToAdd.length > DISPLAY_LIMIT;
@@ -999,7 +1296,8 @@ function MembersTab({
       setShowAddModal(false);
       toast.success('Member added to role');
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to add member';
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to add member';
       toast.error(msg);
     } finally {
       setAssigning(null);
@@ -1019,7 +1317,8 @@ function MembersTab({
       await onRefreshServer();
       toast.success('Member removed from role');
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to remove member';
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to remove member';
       toast.error(msg);
     } finally {
       setRemoving(null);
@@ -1034,7 +1333,10 @@ function MembersTab({
       description={role.isSystemRole && role.type === 'member' ? 'Everyone in the server has this role.' : undefined}
       action={
         onRefreshServer && !(role.isSystemRole && role.type === 'member') ? (
-          <button onClick={() => setShowAddModal(true)} className="btn-primary text-sm h-9 py-0 inline-flex items-center gap-1.5 shrink-0">
+          <button
+            onClick={() => setShowAddModal(true)}
+            className="btn-primary text-sm h-9 py-0 inline-flex items-center gap-1.5 shrink-0"
+          >
             <UserPlus className="w-4 h-4" /> Add members
           </button>
         ) : undefined
@@ -1045,10 +1347,21 @@ function MembersTab({
       ) : (
         <ul className="space-y-0.5 -mx-2">
           {membersWithRole.map((m) => (
-            <li key={m._id} className="group flex items-center gap-3 px-2 h-12 rounded-lg hover:bg-surface-2 transition-colors">
-              <Tile src={m.avatar} letter={m.displayName?.charAt(0)?.toUpperCase() ?? '?'} style={avatarStyle(m._id)} size={32} round />
+            <li
+              key={m._id}
+              className="group flex items-center gap-3 px-2 h-12 rounded-lg hover:bg-surface-2 transition-colors"
+            >
+              <Tile
+                src={m.avatar}
+                letter={m.displayName?.charAt(0)?.toUpperCase() ?? '?'}
+                style={avatarStyle(m._id)}
+                size={32}
+                round
+              />
               <span className="flex-1 min-w-0">
-                <span style={nameStyle(m._id)} className="text-sm font-semibold block truncate">{m.displayName || m.username}</span>
+                <span style={nameStyle(m._id)} className="text-sm font-semibold block truncate">
+                  {m.displayName || m.username}
+                </span>
                 {m.username && <span className="text-fg-4 text-xs">@{m.username}</span>}
               </span>
               {canRemove && (
@@ -1059,7 +1372,11 @@ function MembersTab({
                   title={role.isSystemRole ? 'Move back to Member' : 'Remove role'}
                   className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-mention hover:bg-[var(--mention-tint)] transition-all cursor-pointer"
                 >
-                  {removing === m._id ? <span className="w-3.5 h-3.5 border-2 border-fg-4 border-t-mention rounded-full animate-spin" /> : <X className="w-4 h-4" />}
+                  {removing === m._id ? (
+                    <span className="w-3.5 h-3.5 border-2 border-fg-4 border-t-mention rounded-full animate-spin" />
+                  ) : (
+                    <X className="w-4 h-4" />
+                  )}
                 </button>
               )}
             </li>
@@ -1068,7 +1385,11 @@ function MembersTab({
       )}
 
       {showAddModal && (
-        <div data-settings-modal className="fixed inset-0 bg-black/50 flex items-center justify-center z-60 px-4" onClick={() => setShowAddModal(false)}>
+        <div
+          data-settings-modal
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-60 px-4"
+          onClick={() => setShowAddModal(false)}
+        >
           <div
             role="dialog"
             aria-label={`Add members to ${role.name}`}
@@ -1078,7 +1399,11 @@ function MembersTab({
           >
             <div className="flex items-center justify-between pl-5 pr-3 h-14 shrink-0">
               <h3 className="text-fg font-semibold">Add members to {role.name}</h3>
-              <button onClick={() => setShowAddModal(false)} aria-label="Close" className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer">
+              <button
+                onClick={() => setShowAddModal(false)}
+                aria-label="Close"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1099,27 +1424,50 @@ function MembersTab({
             <div className="flex-1 overflow-y-auto px-2 pb-2 min-h-0">
               {searchingToAdd ? (
                 <div className="space-y-1 px-2" aria-label="Searching">
-                  {[0, 1, 2].map((i) => <div key={i} className="h-12 rounded-lg bg-surface-2 animate-pulse motion-reduce:animate-none" />)}
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="h-12 rounded-lg bg-surface-2 animate-pulse motion-reduce:animate-none" />
+                  ))}
                 </div>
               ) : filteredToAdd.length === 0 ? (
-                <p className="text-fg-3 text-sm text-center py-8">{searchQuery ? 'No member by that name.' : 'Everyone already has this role.'}</p>
+                <p className="text-fg-3 text-sm text-center py-8">
+                  {searchQuery ? 'No member by that name.' : 'Everyone already has this role.'}
+                </p>
               ) : (
                 <ul className="space-y-0.5">
                   {toDisplay.map((m) => (
-                    <li key={m._id} className="flex items-center justify-between gap-3 px-2 h-12 rounded-lg hover:bg-surface-2 transition-colors">
+                    <li
+                      key={m._id}
+                      className="flex items-center justify-between gap-3 px-2 h-12 rounded-lg hover:bg-surface-2 transition-colors"
+                    >
                       <span className="flex items-center gap-3 min-w-0">
-                        <Tile src={m.avatar} letter={m.displayName?.charAt(0)?.toUpperCase() ?? '?'} style={avatarStyle(m._id)} size={32} round />
+                        <Tile
+                          src={m.avatar}
+                          letter={m.displayName?.charAt(0)?.toUpperCase() ?? '?'}
+                          style={avatarStyle(m._id)}
+                          size={32}
+                          round
+                        />
                         <span className="min-w-0">
-                          <span style={nameStyle(m._id)} className="text-sm font-semibold block truncate">{m.displayName || m.username}</span>
+                          <span style={nameStyle(m._id)} className="text-sm font-semibold block truncate">
+                            {m.displayName || m.username}
+                          </span>
                           {m.username && <span className="text-fg-4 text-xs">@{m.username}</span>}
                         </span>
                       </span>
-                      <button onClick={() => handleAssign(m._id)} disabled={assigning === m._id} className="h-8 px-3 rounded-lg bg-fg text-bg text-[13px] font-semibold hover:opacity-90 cursor-pointer transition shrink-0 disabled:opacity-60">
+                      <button
+                        onClick={() => handleAssign(m._id)}
+                        disabled={assigning === m._id}
+                        className="h-8 px-3 rounded-lg bg-fg text-bg text-[13px] font-semibold hover:opacity-90 cursor-pointer transition shrink-0 disabled:opacity-60"
+                      >
                         {assigning === m._id ? 'Adding…' : 'Add'}
                       </button>
                     </li>
                   ))}
-                  {hasMoreToAdd && <li className="text-fg-3 text-xs text-center py-3">{filteredToAdd.length - DISPLAY_LIMIT} more. Search to narrow it down.</li>}
+                  {hasMoreToAdd && (
+                    <li className="text-fg-3 text-xs text-center py-3">
+                      {filteredToAdd.length - DISPLAY_LIMIT} more. Search to narrow it down.
+                    </li>
+                  )}
                 </ul>
               )}
             </div>
@@ -1149,18 +1497,33 @@ function BansPage({ bans, onUnban }: { bans: BanEntry[]; onUnban: (id: string) =
         <Card title={`${bans.length} banned`}>
           <ul className="space-y-0.5 -mx-2">
             {bans.map((ban) => (
-              <li key={ban._id} className="group flex items-center gap-3 px-2 min-h-[56px] py-2 rounded-lg hover:bg-surface-2 transition-colors">
-                <Tile letter={ban.userId.displayName.charAt(0).toUpperCase()} style={avatarStyle(ban.userId._id)} size={36} round />
+              <li
+                key={ban._id}
+                className="group flex items-center gap-3 px-2 min-h-[56px] py-2 rounded-lg hover:bg-surface-2 transition-colors"
+              >
+                <Tile
+                  letter={ban.userId.displayName.charAt(0).toUpperCase()}
+                  style={avatarStyle(ban.userId._id)}
+                  size={36}
+                  round
+                />
                 <span className="flex-1 min-w-0">
                   <span className="flex items-baseline gap-1.5">
                     <span className="text-fg text-sm font-semibold truncate">{ban.userId.displayName}</span>
                     <span className="text-fg-4 text-xs">@{ban.userId.username}</span>
                   </span>
-                  <span className="block text-fg-3 text-[13px] truncate">{ban.reason ? `Reason: ${ban.reason}` : 'No reason given'}</span>
+                  <span className="block text-fg-3 text-[13px] truncate">
+                    {ban.reason ? `Reason: ${ban.reason}` : 'No reason given'}
+                  </span>
                 </span>
                 {confirmId === ban.userId._id ? (
                   <span className="flex gap-1.5 shrink-0">
-                    <button onClick={() => setConfirmId(null)} className="h-8 px-3 rounded-lg text-fg-2 hover:bg-surface text-[13px] font-medium cursor-pointer">Keep ban</button>
+                    <button
+                      onClick={() => setConfirmId(null)}
+                      className="h-8 px-3 rounded-lg text-fg-2 hover:bg-surface text-[13px] font-medium cursor-pointer"
+                    >
+                      Keep ban
+                    </button>
                     <button
                       onClick={() => {
                         setConfirmId(null);
@@ -1172,7 +1535,10 @@ function BansPage({ bans, onUnban }: { bans: BanEntry[]; onUnban: (id: string) =
                     </button>
                   </span>
                 ) : (
-                  <button onClick={() => setConfirmId(ban.userId._id)} className="h-8 px-3 rounded-lg bg-surface-2 group-hover:bg-surface text-fg-2 hover:text-fg text-[13px] font-medium cursor-pointer transition-colors shrink-0">
+                  <button
+                    onClick={() => setConfirmId(ban.userId._id)}
+                    className="h-8 px-3 rounded-lg bg-surface-2 group-hover:bg-surface text-fg-2 hover:text-fg text-[13px] font-medium cursor-pointer transition-colors shrink-0"
+                  >
                     Revoke ban
                   </button>
                 )}
@@ -1187,7 +1553,10 @@ function BansPage({ bans, onUnban }: { bans: BanEntry[]; onUnban: (id: string) =
 
 /* ===== Audit Log Page ===== */
 function AuditLogPage({
-  logs, actionLabels, actionIcons, formatDate,
+  logs,
+  actionLabels,
+  actionIcons,
+  formatDate,
 }: {
   logs: AuditLogEntry[];
   actionLabels: Record<string, string>;
@@ -1196,24 +1565,60 @@ function AuditLogPage({
 }) {
   const [who, setWho] = useState('');
   const [kind, setKind] = useState('');
-  const people = [...new Map(logs.flatMap((l) => [[l.moderatorId._id, l.moderatorId.displayName], [l.targetId._id, l.targetId.displayName]])).entries()];
+  const people = [
+    ...new Map(
+      logs.flatMap((l) => [
+        [l.moderatorId._id, l.moderatorId.displayName],
+        [l.targetId._id, l.targetId.displayName],
+      ])
+    ).entries(),
+  ];
   const kinds = [...new Set(logs.map((l) => l.action))];
-  const shown = logs.filter((l) => (!who || l.moderatorId._id === who || l.targetId._id === who) && (!kind || l.action === kind));
-  const selectCls = 'h-9 pl-3 pr-8 rounded-lg bg-surface-2 text-sm text-fg cursor-pointer focus:outline-none focus:ring-4 focus:ring-link/15';
+  const shown = logs.filter(
+    (l) => (!who || l.moderatorId._id === who || l.targetId._id === who) && (!kind || l.action === kind)
+  );
+  const selectCls =
+    'h-9 pl-3 pr-8 rounded-lg bg-surface-2 text-sm text-fg cursor-pointer focus:outline-none focus:ring-4 focus:ring-link/15';
   return (
     <Page title="Audit log" description="Every kick, ban, mute and role change, newest first.">
       {logs.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          <select aria-label="Filter by person" value={who} onChange={(e) => setWho(e.target.value)} className={selectCls}>
+          <select
+            aria-label="Filter by person"
+            value={who}
+            onChange={(e) => setWho(e.target.value)}
+            className={selectCls}
+          >
             <option value="">Everyone</option>
-            {people.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            {people.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
           </select>
-          <select aria-label="Filter by action" value={kind} onChange={(e) => setKind(e.target.value)} className={selectCls}>
+          <select
+            aria-label="Filter by action"
+            value={kind}
+            onChange={(e) => setKind(e.target.value)}
+            className={selectCls}
+          >
             <option value="">All actions</option>
-            {kinds.map((k) => <option key={k} value={k}>{actionLabels[k] ?? k}</option>)}
+            {kinds.map((k) => (
+              <option key={k} value={k}>
+                {actionLabels[k] ?? k}
+              </option>
+            ))}
           </select>
           {(who || kind) && (
-            <button onClick={() => { setWho(''); setKind(''); }} className="h-9 px-3 rounded-lg text-sm text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer">Clear</button>
+            <button
+              onClick={() => {
+                setWho('');
+                setKind('');
+              }}
+              className="h-9 px-3 rounded-lg text-sm text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer"
+            >
+              Clear
+            </button>
           )}
         </div>
       )}
@@ -1232,15 +1637,22 @@ function AuditLogPage({
           {shown.length === 0 && <p className="text-fg-3 text-sm py-6 text-center">Nothing matches these filters.</p>}
           <ol className="-mx-2">
             {shown.map((log) => (
-              <li key={log._id} className="flex items-start gap-3 px-2 py-3 rounded-lg hover:bg-surface-2 transition-colors">
+              <li
+                key={log._id}
+                className="flex items-start gap-3 px-2 py-3 rounded-lg hover:bg-surface-2 transition-colors"
+              >
                 <span className="w-8 h-8 rounded-lg bg-surface-2 text-fg-2 flex items-center justify-center shrink-0">
                   {actionIcons[log.action] || <ScrollText className="w-4 h-4" />}
                 </span>
                 <span className="flex-1 min-w-0">
                   <span className="block text-sm text-fg-2">
-                    <span style={nameStyle(log.moderatorId._id)} className="font-semibold">{log.moderatorId.displayName}</span>{' '}
+                    <span style={nameStyle(log.moderatorId._id)} className="font-semibold">
+                      {log.moderatorId.displayName}
+                    </span>{' '}
                     {actionLabels[log.action] || log.action}{' '}
-                    <span style={nameStyle(log.targetId._id)} className="font-semibold">{log.targetId.displayName}</span>
+                    <span style={nameStyle(log.targetId._id)} className="font-semibold">
+                      {log.targetId.displayName}
+                    </span>
                   </span>
                   {log.reason && <span className="block text-fg-3 text-[13px] mt-0.5">“{log.reason}”</span>}
                   <span className="block text-fg-4 text-xs mt-0.5 tabular-nums">{formatDate(log.createdAt)}</span>
@@ -1256,7 +1668,10 @@ function AuditLogPage({
 
 /* ===== Members Page ===== */
 function MembersPage({
-  serverId, ownerId, meId, perms,
+  serverId,
+  ownerId,
+  meId,
+  perms,
 }: {
   serverId: string;
   ownerId: string;
@@ -1273,10 +1688,15 @@ function MembersPage({
     .filter((r) => r.user)
     .filter((r) => {
       const q = query.trim().toLowerCase();
-      return !q || r.user!.displayName.toLowerCase().includes(q) || (r.user as { username?: string }).username?.toLowerCase().includes(q);
+      return (
+        !q ||
+        r.user!.displayName.toLowerCase().includes(q) ||
+        (r.user as { username?: string }).username?.toLowerCase().includes(q)
+      );
     })
     .sort((a, b) => {
-      const rank = (x: typeof a) => (x.sm.userId === ownerId ? 0 : x.sm.role === 'admin' ? 1 : x.sm.role === 'moderator' ? 2 : 3);
+      const rank = (x: typeof a) =>
+        x.sm.userId === ownerId ? 0 : x.sm.role === 'admin' ? 1 : x.sm.role === 'moderator' ? 2 : 3;
       return rank(a) - rank(b) || a.user!.displayName.localeCompare(b.user!.displayName);
     });
 
@@ -1291,7 +1711,10 @@ function MembersPage({
       await refresh();
       toast.success(ok);
     } catch (err: unknown) {
-      toast.error((err as { response?: { data?: { error?: string } } })?.response?.data?.error || "Couldn't do that. You may not have permission.");
+      toast.error(
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+          "Couldn't do that. You may not have permission."
+      );
     } finally {
       setBusy(null);
       setConfirm(null);
@@ -1301,7 +1724,11 @@ function MembersPage({
   const roleLabel: Record<string, string> = { admin: 'Admin', moderator: 'Moderator', member: 'Member' };
 
   return (
-    <Page title="Members" description="Everyone in the server, highest role first. Change a role or remove someone here." wide>
+    <Page
+      title="Members"
+      description="Everyone in the server, highest role first. Change a role or remove someone here."
+      wide
+    >
       <label className="flex items-center gap-2 h-10 px-3 rounded-lg bg-surface-2 focus-within:ring-4 focus-within:ring-link/15 max-w-sm">
         <Search className="w-4 h-4 text-fg-4" />
         <input
@@ -1320,16 +1747,36 @@ function MembersPage({
             const isMe = sm.userId === meId;
             const canTouch = !isOwnerRow && !isMe && outranks(currentServer, meId, sm.userId);
             return (
-              <li key={sm.userId} className="flex items-center gap-3 px-2 min-h-[56px] py-2 rounded-lg hover:bg-surface-2 transition-colors">
-                <Tile src={u!.avatar} letter={u!.displayName.charAt(0).toUpperCase()} style={avatarStyle(u!._id)} size={36} round />
+              <li
+                key={sm.userId}
+                className="flex items-center gap-3 px-2 min-h-[56px] py-2 rounded-lg hover:bg-surface-2 transition-colors"
+              >
+                <Tile
+                  src={u!.avatar}
+                  letter={u!.displayName.charAt(0).toUpperCase()}
+                  style={avatarStyle(u!._id)}
+                  size={36}
+                  round
+                />
                 <span className="flex-1 min-w-0">
                   <span className="flex items-center gap-1.5 min-w-0">
-                    <span style={nameStyle(u!._id)} className="text-sm font-semibold truncate">{u!.displayName}</span>
-                    {isOwnerRow && <span className="text-[11px] font-semibold text-fg-3 bg-surface-2 rounded px-1.5 py-0.5">Owner</span>}
+                    <span style={nameStyle(u!._id)} className="text-sm font-semibold truncate">
+                      {u!.displayName}
+                    </span>
+                    {isOwnerRow && (
+                      <span className="text-[11px] font-semibold text-fg-3 bg-surface-2 rounded px-1.5 py-0.5">
+                        Owner
+                      </span>
+                    )}
                     {isMe && <span className="text-[11px] text-fg-4">(you)</span>}
                   </span>
                   <span className="block text-fg-3 text-xs tabular-nums">
-                    Joined {new Date(sm.joinedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                    Joined{' '}
+                    {new Date(sm.joinedAt).toLocaleDateString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })}
                   </span>
                 </span>
                 {perms.canManageRoles && canTouch ? (
@@ -1337,7 +1784,13 @@ function MembersPage({
                     aria-label={`Role for ${u!.displayName}`}
                     value={sm.role}
                     disabled={busy === sm.userId}
-                    onChange={(e) => run(sm.userId, () => roleApi.assignRole(serverId, sm.userId, e.target.value), `${u!.displayName} is now ${roleLabel[e.target.value]}`)}
+                    onChange={(e) =>
+                      run(
+                        sm.userId,
+                        () => roleApi.assignRole(serverId, sm.userId, e.target.value),
+                        `${u!.displayName} is now ${roleLabel[e.target.value]}`
+                      )
+                    }
                     className="h-8 pl-2.5 pr-7 rounded-lg bg-surface-2 text-[13px] text-fg cursor-pointer focus:outline-none focus:ring-4 focus:ring-link/15"
                   >
                     <option value="member">Member</option>
@@ -1345,17 +1798,33 @@ function MembersPage({
                     {isOwnerRow ? null : <option value="admin">Admin</option>}
                   </select>
                 ) : (
-                  <span className="h-8 px-2.5 inline-flex items-center rounded-lg bg-surface-2 text-[13px] text-fg-2">{isOwnerRow ? 'Owner' : roleLabel[sm.role]}</span>
+                  <span className="h-8 px-2.5 inline-flex items-center rounded-lg bg-surface-2 text-[13px] text-fg-2">
+                    {isOwnerRow ? 'Owner' : roleLabel[sm.role]}
+                  </span>
                 )}
-                {canTouch && (perms.can(Permissions.KICK_MEMBERS) || perms.canBan) && (
-                  confirm?.id === sm.userId ? (
+                {canTouch &&
+                  (perms.can(Permissions.KICK_MEMBERS) || perms.canBan) &&
+                  (confirm?.id === sm.userId ? (
                     <span className="flex gap-1.5 shrink-0">
-                      <button onClick={() => setConfirm(null)} className="h-8 px-3 rounded-lg text-fg-2 hover:bg-surface text-[13px] font-medium cursor-pointer">Cancel</button>
+                      <button
+                        onClick={() => setConfirm(null)}
+                        className="h-8 px-3 rounded-lg text-fg-2 hover:bg-surface text-[13px] font-medium cursor-pointer"
+                      >
+                        Cancel
+                      </button>
                       <button
                         onClick={() =>
                           confirm.action === 'kick'
-                            ? run(sm.userId, () => moderationApi.kick(serverId, sm.userId), `${u!.displayName} was removed`)
-                            : run(sm.userId, () => moderationApi.ban(serverId, sm.userId), `${u!.displayName} was banned`)
+                            ? run(
+                                sm.userId,
+                                () => moderationApi.kick(serverId, sm.userId),
+                                `${u!.displayName} was removed`
+                              )
+                            : run(
+                                sm.userId,
+                                () => moderationApi.ban(serverId, sm.userId),
+                                `${u!.displayName} was banned`
+                              )
                         }
                         className="btn-danger text-[13px] h-8 py-0 cursor-pointer"
                       >
@@ -1365,14 +1834,23 @@ function MembersPage({
                   ) : (
                     <span className="flex gap-1 shrink-0">
                       {perms.can(Permissions.KICK_MEMBERS) && (
-                        <button onClick={() => setConfirm({ id: sm.userId, action: 'kick' })} className="h-8 px-2.5 rounded-lg text-[13px] text-fg-3 hover:text-fg hover:bg-surface cursor-pointer">Kick</button>
+                        <button
+                          onClick={() => setConfirm({ id: sm.userId, action: 'kick' })}
+                          className="h-8 px-2.5 rounded-lg text-[13px] text-fg-3 hover:text-fg hover:bg-surface cursor-pointer"
+                        >
+                          Kick
+                        </button>
                       )}
                       {perms.canBan && (
-                        <button onClick={() => setConfirm({ id: sm.userId, action: 'ban' })} className="h-8 px-2.5 rounded-lg text-[13px] text-mention hover:bg-[var(--mention-tint)] cursor-pointer">Ban</button>
+                        <button
+                          onClick={() => setConfirm({ id: sm.userId, action: 'ban' })}
+                          className="h-8 px-2.5 rounded-lg text-[13px] text-mention hover:bg-[var(--mention-tint)] cursor-pointer"
+                        >
+                          Ban
+                        </button>
                       )}
                     </span>
-                  )
-                )}
+                  ))}
               </li>
             );
           })}

@@ -20,7 +20,9 @@ function themeTones() {
   const v = (n: string) => cs.getPropertyValue(n).trim();
   const dark = document.documentElement.dataset.theme === 'dark';
   return {
-    cloud: dark ? ['#16171a', '#1c1e21', '#232528', '#2a2d30'] : [v('--line'), v('--line-strong'), '#bcc6d0', '#b0bac5'],
+    cloud: dark
+      ? ['#16171a', '#1c1e21', '#232528', '#2a2d30']
+      : [v('--line'), v('--line-strong'), '#bcc6d0', '#b0bac5'],
     mote: v('--fg') || (dark ? '#e9edf1' : '#121314'),
     dark,
   };

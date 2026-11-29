@@ -1,8 +1,19 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Hash, Volume2, Plus, ChevronDown, ChevronRight,
-  Settings, X, Trash2, Edit2, UserPlus, DoorOpen, Bell, MoreHorizontal,
+  Hash,
+  Volume2,
+  Plus,
+  ChevronDown,
+  ChevronRight,
+  Settings,
+  X,
+  Trash2,
+  Edit2,
+  UserPlus,
+  DoorOpen,
+  Bell,
+  MoreHorizontal,
   Lock,
 } from '../ui/icons';
 import { useAuthStore } from '../../stores/useAuthStore';
@@ -41,10 +52,25 @@ interface Props {
 import { avatarStyle, nameStyle } from '../../utils/identity';
 import UserBar from './UserBar';
 
-export default function ChannelSidebar({ onLogout, onClose, onChannelSelect, onReopenVoicePanel, callVisible = false }: Props) {
+export default function ChannelSidebar({
+  onLogout,
+  onClose,
+  onChannelSelect,
+  onReopenVoicePanel,
+  callVisible = false,
+}: Props) {
   const serverCount = useServerStore((st) => st.servers.length);
   const user = useAuthStore((s) => s.user);
-  const { currentServer, categories, uncategorizedChannels, currentChannel, setCurrentChannel, setChannelData, members, unreadCounts } = useServerStore();
+  const {
+    currentServer,
+    categories,
+    uncategorizedChannels,
+    currentChannel,
+    setCurrentChannel,
+    setChannelData,
+    members,
+    unreadCounts,
+  } = useServerStore();
   const { voiceStates, connected: voiceConnected, channelId: voiceChannelId } = useVoiceStore();
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(new Set());
   const [showSettings, setShowSettings] = useState(false);
@@ -69,7 +95,9 @@ export default function ChannelSidebar({ onLogout, onClose, onChannelSelect, onR
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
       const st = useServerStore.getState();
-      const ordered = [...st.uncategorizedChannels, ...st.categories.flatMap((c) => c.channels || [])].filter((c) => c.type === 'text');
+      const ordered = [...st.uncategorizedChannels, ...st.categories.flatMap((c) => c.channels || [])].filter(
+        (c) => c.type === 'text'
+      );
       if (ordered.length === 0) return;
       e.preventDefault();
       const i = ordered.findIndex((c) => c._id === st.currentChannel?._id);
@@ -86,13 +114,25 @@ export default function ChannelSidebar({ onLogout, onClose, onChannelSelect, onR
   }, [contextMenuOpen]);
 
   // Delete confirmation
-  const [deleteConfirm, setDeleteConfirm] = useState<{ type: 'channel' | 'category'; id: string; name: string } | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState<{ type: 'channel' | 'category'; id: string; name: string } | null>(
+    null
+  );
 
   // User volume context menu (for voice participants in sidebar)
-  const [userVolumeMenu, setUserVolumeMenu] = useState<{ userId: string; displayName: string; x: number; y: number } | null>(null);
+  const [userVolumeMenu, setUserVolumeMenu] = useState<{
+    userId: string;
+    displayName: string;
+    x: number;
+    y: number;
+  } | null>(null);
 
   // Edit channel/category
-  const [editTarget, setEditTarget] = useState<{ type: 'channel' | 'category'; id: string; name: string; topic?: string } | null>(null);
+  const [editTarget, setEditTarget] = useState<{
+    type: 'channel' | 'category';
+    id: string;
+    name: string;
+    topic?: string;
+  } | null>(null);
   const [editName, setEditName] = useState('');
   const [editTopic, setEditTopic] = useState('');
 
@@ -137,9 +177,13 @@ export default function ChannelSidebar({ onLogout, onClose, onChannelSelect, onR
     if (!currentServer) return;
     const socket = getSocket();
     if (socket) {
-      socket.emit('getVoiceStates', currentServer._id, (states: Record<string, { socketId: string; userId: string; muted: boolean; deafened: boolean }[]>) => {
-        useVoiceStore.getState().setAllVoiceStates(states);
-      });
+      socket.emit(
+        'getVoiceStates',
+        currentServer._id,
+        (states: Record<string, { socketId: string; userId: string; muted: boolean; deafened: boolean }[]>) => {
+          useVoiceStore.getState().setAllVoiceStates(states);
+        }
+      );
     }
   }, [currentServer?._id]);
 
@@ -152,12 +196,12 @@ export default function ChannelSidebar({ onLogout, onClose, onChannelSelect, onR
     });
   };
 
-const handleSelectChannel = (channel: Channel) => {
+  const handleSelectChannel = (channel: Channel) => {
     if (channel.type === 'text') {
       setCurrentChannel(channel);
       onChannelSelect?.();
     } else if (channel.type === 'voice') {
-    handleJoinVoice(channel);
+      handleJoinVoice(channel);
     }
   };
 
@@ -304,7 +348,7 @@ const handleSelectChannel = (channel: Channel) => {
       const isSelf = vu.userId === user?._id;
       return {
         ...vu,
-        displayName: isSelf && user ? user.displayName : (member?.displayName || 'Unknown'),
+        displayName: isSelf && user ? user.displayName : member?.displayName || 'Unknown',
         avatar: isSelf && user ? user.avatar : member?.avatar,
       };
     });
@@ -348,14 +392,20 @@ const handleSelectChannel = (channel: Channel) => {
             <span aria-hidden="true" className="relative w-4 h-4 shrink-0">
               <ChIcon className={`w-4 h-4 ${isVoice && isInThisVoice ? 'text-online' : 'opacity-70'}`} />
               {isPrivate && (
-                <span title="Private channel" className="absolute -right-[5px] -top-[5px] w-[13px] h-[13px] rounded-full bg-surface flex items-center justify-center">
+                <span
+                  title="Private channel"
+                  className="absolute -right-[5px] -top-[5px] w-[13px] h-[13px] rounded-full bg-surface flex items-center justify-center"
+                >
                   <Lock weight="fill" className="w-[10px] h-[10px]" />
                 </span>
               )}
             </span>
             <span className="truncate flex-1">{channel.name}</span>
             {!isVoice && (unreadCounts[channel._id] ?? 0) > 0 ? (
-              <span aria-hidden="true" className="shrink-0 min-w-[20px] h-[18px] rounded-full bg-unread text-[#121314] text-[11px] font-semibold tabular-nums flex items-center justify-center px-1.5">
+              <span
+                aria-hidden="true"
+                className="shrink-0 min-w-[20px] h-[18px] rounded-full bg-unread text-[#121314] text-[11px] font-semibold tabular-nums flex items-center justify-center px-1.5"
+              >
                 {(unreadCounts[channel._id] ?? 0) > 99 ? '99+' : unreadCounts[channel._id]}
               </span>
             ) : null}
@@ -393,13 +443,21 @@ const handleSelectChannel = (channel: Channel) => {
                       ? (e) => {
                           e.preventDefault();
                           e.stopPropagation();
-                          setUserVolumeMenu({ userId: p.userId, displayName: p.displayName, x: e.clientX, y: e.clientY });
+                          setUserVolumeMenu({
+                            userId: p.userId,
+                            displayName: p.displayName,
+                            x: e.clientX,
+                            y: e.clientY,
+                          });
                         }
                       : undefined
                   }
                 >
                   <div className="relative">
-                    <div style={avatarStyle(p.userId)} className={`w-5 h-5 rounded-full flex items-center justify-center overflow-hidden shrink-0 ${p.muted ? 'opacity-60' : ''}`}>
+                    <div
+                      style={avatarStyle(p.userId)}
+                      className={`w-5 h-5 rounded-full flex items-center justify-center overflow-hidden shrink-0 ${p.muted ? 'opacity-60' : ''}`}
+                    >
                       {p.avatar ? (
                         <img src={p.avatar} alt="" className="w-full h-full object-cover" />
                       ) : (
@@ -412,7 +470,10 @@ const handleSelectChannel = (channel: Channel) => {
                       </div>
                     )}
                   </div>
-                  <span style={p.muted ? undefined : nameStyle(p.userId)} className={`text-[13px] font-medium truncate ${p.muted ? 'text-fg-4' : ''}`}>
+                  <span
+                    style={p.muted ? undefined : nameStyle(p.userId)}
+                    className={`text-[13px] font-medium truncate ${p.muted ? 'text-fg-4' : ''}`}
+                  >
                     {p.displayName}
                   </span>
                 </div>
@@ -465,7 +526,9 @@ const handleSelectChannel = (channel: Channel) => {
                 <span className="text-fg font-semibold text-[15px] tracking-[-0.01em] truncate text-left">
                   {currentServer.name}
                 </span>
-                <ChevronDown className={`w-4 h-4 text-fg-3 shrink-0 transition-transform ${showServerMenu ? 'rotate-180' : ''}`} />
+                <ChevronDown
+                  className={`w-4 h-4 text-fg-3 shrink-0 transition-transform ${showServerMenu ? 'rotate-180' : ''}`}
+                />
               </>
             ) : (
               <span className="text-fg-3 text-sm">Select a server</span>
@@ -491,13 +554,22 @@ const handleSelectChannel = (channel: Channel) => {
               const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button')];
               const i = items.indexOf(document.activeElement as HTMLButtonElement);
               const next =
-                e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+                e.key === 'Home'
+                  ? 0
+                  : e.key === 'End'
+                    ? items.length - 1
+                    : e.key === 'ArrowDown'
+                      ? (i + 1) % items.length
+                      : (i - 1 + items.length) % items.length;
               items[next]?.focus();
             }}
             className="pop absolute top-full left-2 right-2 min-w-[220px] mt-1.5 rounded-xl p-1 z-50"
           >
             <button
-              onClick={() => { handleCopyInvite(); setShowServerMenu(false); }}
+              onClick={() => {
+                handleCopyInvite();
+                setShowServerMenu(false);
+              }}
               role="menuitem"
               className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm font-semibold text-fg hover:bg-surface-2 cursor-pointer transition-colors"
             >
@@ -513,7 +585,9 @@ const handleSelectChannel = (channel: Channel) => {
                   const u = useAuthStore.getState().user;
                   if (u) useAuthStore.getState().setUser({ ...u, mutedServers });
                   toast.success(muted ? 'Server muted' : 'Server unmuted');
-                } catch { toast.error("Couldn't change notifications for this server. Try again."); }
+                } catch {
+                  toast.error("Couldn't change notifications for this server. Try again.");
+                }
               }}
               role="menuitem"
               className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
@@ -524,9 +598,12 @@ const handleSelectChannel = (channel: Channel) => {
             {(canOpenSettings || canManageChannels) && <div className="mx-2.5 my-1 h-px bg-line" />}
             {canOpenSettings && (
               <button
-                onClick={() => { setShowSettings(true); setShowServerMenu(false); }}
+                onClick={() => {
+                  setShowSettings(true);
+                  setShowServerMenu(false);
+                }}
                 role="menuitem"
-              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+                className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
               >
                 <Settings className="w-4 h-4" />
                 Server settings
@@ -535,17 +612,23 @@ const handleSelectChannel = (channel: Channel) => {
             {canManageChannels && (
               <>
                 <button
-                  onClick={() => { openCreateChannel(); setShowServerMenu(false); }}
+                  onClick={() => {
+                    openCreateChannel();
+                    setShowServerMenu(false);
+                  }}
                   role="menuitem"
-              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+                  className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
                 >
                   <Plus className="w-4 h-4" />
                   Create channel
                 </button>
                 <button
-                  onClick={() => { setShowCreateCategory(true); setShowServerMenu(false); }}
+                  onClick={() => {
+                    setShowCreateCategory(true);
+                    setShowServerMenu(false);
+                  }}
                   role="menuitem"
-              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+                  className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
                 >
                   <Plus className="w-4 h-4" />
                   Create category
@@ -562,7 +645,7 @@ const handleSelectChannel = (channel: Channel) => {
                     setLeaveConfirm(true);
                   }}
                   role="menuitem"
-              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors"
+                  className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors"
                 >
                   <DoorOpen className="w-4 h-4" />
                   Leave server
@@ -574,9 +657,12 @@ const handleSelectChannel = (channel: Channel) => {
               <>
                 <div className="mx-2.5 my-1 h-px bg-line" />
                 <button
-                  onClick={() => { setDeleteServerConfirm(true); setShowServerMenu(false); }}
+                  onClick={() => {
+                    setDeleteServerConfirm(true);
+                    setShowServerMenu(false);
+                  }}
                   role="menuitem"
-              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors"
+                  className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors"
                 >
                   <Trash2 className="w-4 h-4" />
                   Delete server
@@ -630,11 +716,7 @@ const handleSelectChannel = (channel: Channel) => {
               )}
             </div>
 
-            {!collapsedCategories.has(cat._id) && (
-              <div className="space-y-0.5">
-                {cat.channels.map(renderChannel)}
-              </div>
-            )}
+            {!collapsedCategories.has(cat._id) && <div className="space-y-0.5">{cat.channels.map(renderChannel)}</div>}
           </div>
         ))}
 
@@ -656,8 +738,19 @@ const handleSelectChannel = (channel: Channel) => {
                   }}
                 />
                 <div className="flex gap-1 mt-1">
-                  <button onClick={handleCreateCategory} disabled={!newCategoryName.trim()} className="h-7 px-2.5 rounded-md bg-fg text-bg text-xs font-semibold cursor-pointer disabled:opacity-40">Create</button>
-                  <button onClick={() => setShowCreateCategory(false)} className="h-7 px-2.5 rounded-md text-xs font-medium text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer">Cancel</button>
+                  <button
+                    onClick={handleCreateCategory}
+                    disabled={!newCategoryName.trim()}
+                    className="h-7 px-2.5 rounded-md bg-fg text-bg text-xs font-semibold cursor-pointer disabled:opacity-40"
+                  >
+                    Create
+                  </button>
+                  <button
+                    onClick={() => setShowCreateCategory(false)}
+                    className="h-7 px-2.5 rounded-md text-xs font-medium text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
                 </div>
               </div>
             ) : (
@@ -679,428 +772,514 @@ const handleSelectChannel = (channel: Channel) => {
       <UserBar onLogout={onLogout} />
 
       {/* Create Channel Modal */}
-      {showCreateChannel && createPortal(
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4" onClick={() => setShowCreateChannel(false)} onKeyDown={(e) => e.key === 'Escape' && setShowCreateChannel(false)}>
-          <div className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none" onClick={(e) => e.stopPropagation()}>
-            <div className="p-6">
-              <div className={`flex items-center justify-between ${createChannelCategoryId ? 'mb-0.5' : 'mb-4'}`}>
-                <h3 className="text-fg font-bold text-[18px] tracking-[-0.01em]">Create a channel</h3>
-                <button onClick={() => setShowCreateChannel(false)} aria-label="Close" className="w-8 h-8 -mr-1.5 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors">
-                  <X className="w-4 h-4" />
+      {showCreateChannel &&
+        createPortal(
+          <div
+            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4"
+            onClick={() => setShowCreateChannel(false)}
+            onKeyDown={(e) => e.key === 'Escape' && setShowCreateChannel(false)}
+          >
+            <div
+              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="p-6">
+                <div className={`flex items-center justify-between ${createChannelCategoryId ? 'mb-0.5' : 'mb-4'}`}>
+                  <h3 className="text-fg font-bold text-[18px] tracking-[-0.01em]">Create a channel</h3>
+                  <button
+                    onClick={() => setShowCreateChannel(false)}
+                    aria-label="Close"
+                    className="w-8 h-8 -mr-1.5 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                {createChannelCategoryId && (
+                  <p className="text-fg-3 text-xs mb-4">
+                    in {categories.find((c) => c._id === createChannelCategoryId)?.name}
+                  </p>
+                )}
+
+                {/* Channel Type */}
+                <div className="mb-4">
+                  <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">
+                    Channel type
+                  </label>
+                  <div role="radiogroup" aria-label="Channel type" className="space-y-2">
+                    <button
+                      onClick={() => setNewChannelType('text')}
+                      role="radio"
+                      aria-checked={newChannelType === 'text'}
+                      className={`w-full flex items-center gap-3 p-3 rounded-xl cursor-pointer transition-colors ${
+                        newChannelType === 'text'
+                          ? 'bg-surface-2 shadow-[inset_0_0_0_2px_var(--fg)]'
+                          : 'bg-surface-2 hover:bg-raised'
+                      }`}
+                    >
+                      <div
+                        className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${newChannelType === 'text' ? 'bg-fg text-bg' : 'bg-surface text-fg-2'}`}
+                      >
+                        <Hash className="w-5 h-5" />
+                      </div>
+                      <div className="text-left">
+                        <p className="text-fg text-sm font-semibold">Text</p>
+                        <p className="text-fg-3 text-[13px]">Messages, images, links and replies.</p>
+                      </div>
+                      <div
+                        className={`ml-auto w-[18px] h-[18px] rounded-full shrink-0 flex items-center justify-center ${
+                          newChannelType === 'text' ? 'bg-fg' : 'bg-line-strong'
+                        }`}
+                      >
+                        {newChannelType === 'text' && <div className="w-2 h-2 rounded-full bg-bg" />}
+                      </div>
+                    </button>
+
+                    <button
+                      onClick={() => setNewChannelType('voice')}
+                      role="radio"
+                      aria-checked={newChannelType === 'voice'}
+                      className={`w-full flex items-center gap-3 p-3 rounded-xl cursor-pointer transition-colors ${
+                        newChannelType === 'voice'
+                          ? 'bg-surface-2 shadow-[inset_0_0_0_2px_var(--fg)]'
+                          : 'bg-surface-2 hover:bg-raised'
+                      }`}
+                    >
+                      <div
+                        className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${newChannelType === 'voice' ? 'bg-fg text-bg' : 'bg-surface text-fg-2'}`}
+                      >
+                        <Volume2 className="w-5 h-5" />
+                      </div>
+                      <div className="text-left">
+                        <p className="text-fg text-sm font-semibold">Voice</p>
+                        <p className="text-fg-3 text-[13px]">Talk, turn on cameras, share a screen.</p>
+                      </div>
+                      <div
+                        className={`ml-auto w-[18px] h-[18px] rounded-full shrink-0 flex items-center justify-center ${
+                          newChannelType === 'voice' ? 'bg-fg' : 'bg-line-strong'
+                        }`}
+                      >
+                        {newChannelType === 'voice' && <div className="w-2 h-2 rounded-full bg-bg" />}
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Channel Name */}
+                <div className="mb-2">
+                  <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">
+                    Channel name
+                  </label>
+                  <div className="flex items-center bg-surface-2 rounded-lg px-3 h-10 gap-2 focus-within:ring-4 focus-within:ring-link/15">
+                    {newChannelType === 'text' ? (
+                      <Hash className="w-4 h-4 text-fg-3 shrink-0" />
+                    ) : (
+                      <Volume2 className="w-4 h-4 text-fg-3 shrink-0" />
+                    )}
+                    <input
+                      type="text"
+                      value={newChannelName}
+                      onChange={(e) => setNewChannelName(e.target.value)}
+                      className="flex-1 bg-transparent text-fg text-sm outline-none focus-visible:outline-none placeholder-fg-4"
+                      aria-label="Channel name"
+                      placeholder="tam-su-dem-khuya"
+                      autoFocus
+                      onKeyDown={(e) => e.key === 'Enter' && handleCreateChannel()}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
+                <button
+                  onClick={() => setShowCreateChannel(false)}
+                  className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleCreateChannel}
+                  disabled={!newChannelName.trim()}
+                  className="btn-primary text-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  Create channel
                 </button>
               </div>
-              {createChannelCategoryId && (
-                <p className="text-fg-3 text-xs mb-4">
-                  in {categories.find((c) => c._id === createChannelCategoryId)?.name}
-                </p>
-              )}
-
-              {/* Channel Type */}
-              <div className="mb-4">
-                <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">Channel type</label>
-                <div role="radiogroup" aria-label="Channel type" className="space-y-2">
-                  <button
-                    onClick={() => setNewChannelType('text')}
-                    role="radio"
-                    aria-checked={newChannelType === 'text'}
-                    className={`w-full flex items-center gap-3 p-3 rounded-xl cursor-pointer transition-colors ${
-                      newChannelType === 'text'
-                        ? 'bg-surface-2 shadow-[inset_0_0_0_2px_var(--fg)]'
-                        : 'bg-surface-2 hover:bg-raised'
-                    }`}
-                  >
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${newChannelType === 'text' ? 'bg-fg text-bg' : 'bg-surface text-fg-2'}`}>
-                      <Hash className="w-5 h-5" />
-                    </div>
-                    <div className="text-left">
-                      <p className="text-fg text-sm font-semibold">Text</p>
-                      <p className="text-fg-3 text-[13px]">Messages, images, links and replies.</p>
-                    </div>
-                    <div className={`ml-auto w-[18px] h-[18px] rounded-full shrink-0 flex items-center justify-center ${
-                      newChannelType === 'text' ? 'bg-fg' : 'bg-line-strong'
-                    }`}>
-                      {newChannelType === 'text' && <div className="w-2 h-2 rounded-full bg-bg" />}
-                    </div>
-                  </button>
-
-                  <button
-                    onClick={() => setNewChannelType('voice')}
-                    role="radio"
-                    aria-checked={newChannelType === 'voice'}
-                    className={`w-full flex items-center gap-3 p-3 rounded-xl cursor-pointer transition-colors ${
-                      newChannelType === 'voice'
-                        ? 'bg-surface-2 shadow-[inset_0_0_0_2px_var(--fg)]'
-                        : 'bg-surface-2 hover:bg-raised'
-                    }`}
-                  >
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${newChannelType === 'voice' ? 'bg-fg text-bg' : 'bg-surface text-fg-2'}`}>
-                      <Volume2 className="w-5 h-5" />
-                    </div>
-                    <div className="text-left">
-                      <p className="text-fg text-sm font-semibold">Voice</p>
-                      <p className="text-fg-3 text-[13px]">Talk, turn on cameras, share a screen.</p>
-                    </div>
-                    <div className={`ml-auto w-[18px] h-[18px] rounded-full shrink-0 flex items-center justify-center ${
-                      newChannelType === 'voice' ? 'bg-fg' : 'bg-line-strong'
-                    }`}>
-                      {newChannelType === 'voice' && <div className="w-2 h-2 rounded-full bg-bg" />}
-                    </div>
-                  </button>
-                </div>
-              </div>
-
-              {/* Channel Name */}
-              <div className="mb-2">
-                <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">Channel name</label>
-                <div className="flex items-center bg-surface-2 rounded-lg px-3 h-10 gap-2 focus-within:ring-4 focus-within:ring-link/15">
-                  {newChannelType === 'text' ? (
-                    <Hash className="w-4 h-4 text-fg-3 shrink-0" />
-                  ) : (
-                    <Volume2 className="w-4 h-4 text-fg-3 shrink-0" />
-                  )}
-                  <input
-                    type="text"
-                    value={newChannelName}
-                    onChange={(e) => setNewChannelName(e.target.value)}
-                    className="flex-1 bg-transparent text-fg text-sm outline-none focus-visible:outline-none placeholder-fg-4"
-                    aria-label="Channel name"
-                    placeholder="tam-su-dem-khuya"
-                    autoFocus
-                    onKeyDown={(e) => e.key === 'Enter' && handleCreateChannel()}
-                  />
-                </div>
-              </div>
             </div>
-
-            <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
-              <button onClick={() => setShowCreateChannel(false)} className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors">
-                Cancel
-              </button>
-              <button
-                onClick={handleCreateChannel}
-                disabled={!newChannelName.trim()}
-                className="btn-primary text-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-              >
-                Create channel
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* Context Menu */}
-      {contextMenu && createPortal(
-        <div
-          ref={contextMenuRef}
-          role="menu"
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              e.stopPropagation();
-              setContextMenu(null);
-              return;
-            }
-            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-            e.preventDefault();
-            const items = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('button')];
-            const i = items.indexOf(document.activeElement as HTMLButtonElement);
-            const next = e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
-            items[next]?.focus();
-          }}
-          className="pop fixed z-60 rounded-xl p-1 min-w-[180px]"
-          style={{
-            top: Math.min(contextMenu.y, window.innerHeight - 200),
-            left: Math.min(contextMenu.x, window.innerWidth - 200),
-          }}
-        >
-          {contextMenu.type === 'channel' && (
-            <>
-              {canManageChannels && (
-              <button
-                onClick={() => {
-                  const ch = contextMenu.target as Channel;
-                  setEditTarget({ type: 'channel', id: ch._id, name: ch.name, topic: ch.topic });
-                  setEditName(ch.name);
-                  setEditTopic(ch.topic || '');
-                  setContextMenu(null);
-                }}
-                role="menuitem"
-              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
-              >
-                <Edit2 className="w-4 h-4" />
-                Edit channel
-              </button>
-              )}
-              {canEditChannelPerms && (
-              <button
-                onClick={() => {
-                  setPermTarget(contextMenu.target as Channel);
-                  setContextMenu(null);
-                }}
-                role="menuitem"
-              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
-              >
-                <Lock className="w-4 h-4" />
-                Permissions
-              </button>
-              )}
-              {canManageChannels && (
+      {contextMenu &&
+        createPortal(
+          <div
+            ref={contextMenuRef}
+            role="menu"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                setContextMenu(null);
+                return;
+              }
+              if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+              e.preventDefault();
+              const items = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('button')];
+              const i = items.indexOf(document.activeElement as HTMLButtonElement);
+              const next = e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+              items[next]?.focus();
+            }}
+            className="pop fixed z-60 rounded-xl p-1 min-w-[180px]"
+            style={{
+              top: Math.min(contextMenu.y, window.innerHeight - 200),
+              left: Math.min(contextMenu.x, window.innerWidth - 200),
+            }}
+          >
+            {contextMenu.type === 'channel' && (
               <>
-              <div className="mx-2.5 my-1 h-px bg-line" />
-              <button
-                onClick={() => {
-                  const ch = contextMenu.target as Channel;
-                  setDeleteConfirm({ type: 'channel', id: ch._id, name: ch.name });
-                  setContextMenu(null);
-                }}
-                role="menuitem"
-              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors"
-              >
-                <Trash2 className="w-4 h-4" />
-                Delete channel
-              </button>
+                {canManageChannels && (
+                  <button
+                    onClick={() => {
+                      const ch = contextMenu.target as Channel;
+                      setEditTarget({ type: 'channel', id: ch._id, name: ch.name, topic: ch.topic });
+                      setEditName(ch.name);
+                      setEditTopic(ch.topic || '');
+                      setContextMenu(null);
+                    }}
+                    role="menuitem"
+                    className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+                  >
+                    <Edit2 className="w-4 h-4" />
+                    Edit channel
+                  </button>
+                )}
+                {canEditChannelPerms && (
+                  <button
+                    onClick={() => {
+                      setPermTarget(contextMenu.target as Channel);
+                      setContextMenu(null);
+                    }}
+                    role="menuitem"
+                    className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+                  >
+                    <Lock className="w-4 h-4" />
+                    Permissions
+                  </button>
+                )}
+                {canManageChannels && (
+                  <>
+                    <div className="mx-2.5 my-1 h-px bg-line" />
+                    <button
+                      onClick={() => {
+                        const ch = contextMenu.target as Channel;
+                        setDeleteConfirm({ type: 'channel', id: ch._id, name: ch.name });
+                        setContextMenu(null);
+                      }}
+                      role="menuitem"
+                      className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      Delete channel
+                    </button>
+                  </>
+                )}
               </>
-              )}
-            </>
-          )}
-          {contextMenu.type === 'category' && (
-            <>
-              <button
-                onClick={() => {
-                  const cat = contextMenu.target as any;
-                  setEditTarget({ type: 'category', id: cat._id, name: cat.name });
-                  setEditName(cat.name);
-                  setContextMenu(null);
-                }}
-                role="menuitem"
-              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
-              >
-                <Edit2 className="w-4 h-4" />
-                Edit category
-              </button>
-              <button
-                onClick={() => {
-                  openCreateChannel((contextMenu.target as any)._id);
-                  setContextMenu(null);
-                }}
-                role="menuitem"
-              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
-              >
-                <Plus className="w-4 h-4" />
-                Create channel
-              </button>
-              <div className="mx-2.5 my-1 h-px bg-line" />
-              <button
-                onClick={() => {
-                  const cat = contextMenu.target as any;
-                  setDeleteConfirm({ type: 'category', id: cat._id, name: cat.name });
-                  setContextMenu(null);
-                }}
-                role="menuitem"
-              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors"
-              >
-                <Trash2 className="w-4 h-4" />
-                Delete category
-              </button>
-            </>
-          )}
-        </div>,
-        document.body
-      )}
+            )}
+            {contextMenu.type === 'category' && (
+              <>
+                <button
+                  onClick={() => {
+                    const cat = contextMenu.target as any;
+                    setEditTarget({ type: 'category', id: cat._id, name: cat.name });
+                    setEditName(cat.name);
+                    setContextMenu(null);
+                  }}
+                  role="menuitem"
+                  className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+                >
+                  <Edit2 className="w-4 h-4" />
+                  Edit category
+                </button>
+                <button
+                  onClick={() => {
+                    openCreateChannel((contextMenu.target as any)._id);
+                    setContextMenu(null);
+                  }}
+                  role="menuitem"
+                  className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                  Create channel
+                </button>
+                <div className="mx-2.5 my-1 h-px bg-line" />
+                <button
+                  onClick={() => {
+                    const cat = contextMenu.target as any;
+                    setDeleteConfirm({ type: 'category', id: cat._id, name: cat.name });
+                    setContextMenu(null);
+                  }}
+                  role="menuitem"
+                  className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Delete category
+                </button>
+              </>
+            )}
+          </div>,
+          document.body
+        )}
 
       {/* Delete Confirmation Modal */}
-      {deleteConfirm && createPortal(
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4" onClick={() => setDeleteConfirm(null)} onKeyDown={(e) => e.key === 'Escape' && setDeleteConfirm(null)}>
-          <div className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none" onClick={(e) => e.stopPropagation()}>
-            <div className="p-6">
-              <h3 className="text-fg font-bold text-[18px] tracking-[-0.01em] mb-2">
-                Delete {deleteConfirm.type === 'channel' ? 'channel' : 'category'}?
-              </h3>
-              <p className="text-fg-2 text-sm">
-                Are you sure you want to delete{' '}
-                <strong className="text-fg">
-                  {deleteConfirm.type === 'channel' ? `#${deleteConfirm.name}` : deleteConfirm.name}
-                </strong>
-? This can't be undone.
-                {deleteConfirm.type === 'category' && (
-                  <span className="block mt-1 text-fg-3 text-xs">
-                    All channels in this category will become uncategorized.
-                  </span>
-                )}
-              </p>
+      {deleteConfirm &&
+        createPortal(
+          <div
+            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4"
+            onClick={() => setDeleteConfirm(null)}
+            onKeyDown={(e) => e.key === 'Escape' && setDeleteConfirm(null)}
+          >
+            <div
+              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="p-6">
+                <h3 className="text-fg font-bold text-[18px] tracking-[-0.01em] mb-2">
+                  Delete {deleteConfirm.type === 'channel' ? 'channel' : 'category'}?
+                </h3>
+                <p className="text-fg-2 text-sm">
+                  Are you sure you want to delete{' '}
+                  <strong className="text-fg">
+                    {deleteConfirm.type === 'channel' ? `#${deleteConfirm.name}` : deleteConfirm.name}
+                  </strong>
+                  ? This can't be undone.
+                  {deleteConfirm.type === 'category' && (
+                    <span className="block mt-1 text-fg-3 text-xs">
+                      All channels in this category will become uncategorized.
+                    </span>
+                  )}
+                </p>
+              </div>
+              <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
+                <button
+                  onClick={() => setDeleteConfirm(null)}
+                  className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={deleteConfirm.type === 'channel' ? handleDeleteChannel : handleDeleteCategory}
+                  className="btn-danger text-sm cursor-pointer transition-colors"
+                >
+                  Delete {deleteConfirm.type === 'channel' ? 'channel' : 'category'}
+                </button>
+              </div>
             </div>
-            <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
-              <button
-                onClick={() => setDeleteConfirm(null)}
-                className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={deleteConfirm.type === 'channel' ? handleDeleteChannel : handleDeleteCategory}
-                className="btn-danger text-sm cursor-pointer transition-colors"
-              >
-                Delete {deleteConfirm.type === 'channel' ? 'channel' : 'category'}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* Edit Channel/Category Modal */}
       {permTarget && <ChannelPermissionsDialog channel={permTarget} onClose={() => setPermTarget(null)} />}
 
-      {editTarget && createPortal(
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4" onClick={() => setEditTarget(null)}>
-          <div className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none" onClick={(e) => e.stopPropagation()}>
-            <div className="p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-fg font-bold text-[18px] tracking-[-0.01em]">
-                  Edit {editTarget.type === 'channel' ? 'channel' : 'category'}
-                </h3>
-                <button onClick={() => setEditTarget(null)} aria-label="Close" className="w-8 h-8 -mr-1.5 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors">
-                  <X className="w-4 h-4" />
-                </button>
+      {editTarget &&
+        createPortal(
+          <div
+            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4"
+            onClick={() => setEditTarget(null)}
+          >
+            <div
+              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="p-6">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-fg font-bold text-[18px] tracking-[-0.01em]">
+                    Edit {editTarget.type === 'channel' ? 'channel' : 'category'}
+                  </h3>
+                  <button
+                    onClick={() => setEditTarget(null)}
+                    aria-label="Close"
+                    className="w-8 h-8 -mr-1.5 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">
+                  {editTarget.type === 'channel' ? 'Channel' : 'Category'} name
+                </label>
+                <input
+                  type="text"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full input text-sm px-3 py-2 mb-4"
+                  autoFocus
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      if (editTarget.type === 'channel') handleEditChannel();
+                      else handleEditCategory();
+                    }
+                    if (e.key === 'Escape') setEditTarget(null);
+                  }}
+                />
+                {editTarget.type === 'channel' && (
+                  <>
+                    <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">
+                      Topic
+                    </label>
+                    <textarea
+                      value={editTopic}
+                      onChange={(e) => setEditTopic(e.target.value)}
+                      placeholder="What is this channel about?"
+                      rows={3}
+                      maxLength={1024}
+                      className="w-full input text-sm px-3 py-2 resize-none"
+                    />
+                  </>
+                )}
               </div>
-              <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">
-                {editTarget.type === 'channel' ? 'Channel' : 'Category'} name
-              </label>
-              <input
-                type="text"
-                value={editName}
-                onChange={(e) => setEditName(e.target.value)}
-                className="w-full input text-sm px-3 py-2 mb-4"
-                autoFocus
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+              <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
+                <button
+                  onClick={() => setEditTarget(null)}
+                  className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
                     if (editTarget.type === 'channel') handleEditChannel();
                     else handleEditCategory();
+                  }}
+                  disabled={
+                    editTarget.type === 'category'
+                      ? !editName.trim() || editName.trim() === editTarget.name
+                      : !editName.trim() ||
+                        (editName.trim() === editTarget.name && editTopic.trim() === (editTarget.topic || ''))
                   }
-                  if (e.key === 'Escape') setEditTarget(null);
-                }}
-              />
-              {editTarget.type === 'channel' && (
-                <>
-                  <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">
-                    Topic
-                  </label>
-                  <textarea
-                    value={editTopic}
-                    onChange={(e) => setEditTopic(e.target.value)}
-                    placeholder="What is this channel about?"
-                    rows={3}
-                    maxLength={1024}
-                    className="w-full input text-sm px-3 py-2 resize-none"
-                  />
-                </>
-              )}
+                  className="btn-primary text-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  Save
+                </button>
+              </div>
             </div>
-            <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
-              <button
-                onClick={() => setEditTarget(null)}
-                className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  if (editTarget.type === 'channel') handleEditChannel();
-                  else handleEditCategory();
-                }}
-                disabled={
-                  editTarget.type === 'category'
-                    ? !editName.trim() || editName.trim() === editTarget.name
-                    : !editName.trim() ||
-                      (editName.trim() === editTarget.name && editTopic.trim() === (editTarget.topic || ''))
-                }
-                className="btn-primary text-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-              >
-                Save
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* Delete Server Confirmation Modal */}
-      {leaveConfirm && currentServer && createPortal(
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4" onClick={() => setLeaveConfirm(false)} onKeyDown={(e) => e.key === 'Escape' && setLeaveConfirm(false)}>
-          <div role="dialog" aria-modal="true" aria-labelledby="leave-title" className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none" onClick={(e) => e.stopPropagation()}>
-            <div className="p-6">
-              <h3 id="leave-title" className="text-fg font-bold text-[18px] tracking-[-0.01em] mb-2">Leave {currentServer.name}?</h3>
-              <p className="text-fg-2 text-sm">You'll stop seeing its channels. To come back you need a new invite.</p>
-            </div>
-            <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
-              <button autoFocus onClick={() => setLeaveConfirm(false)} className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors">
-                Stay
-              </button>
-              <button
-                onClick={async () => {
-                  setLeaveConfirm(false);
-                  try {
-                    await serverApi.leaveServer(currentServer._id);
-                    useServerStore.getState().removeServer(currentServer._id);
-                    toast.success(`You left ${currentServer.name}`);
-                  } catch {
-                    toast.error("Couldn't leave the server. Check your connection and try again.");
-                  }
-                }}
-                className="btn-danger text-sm cursor-pointer"
-              >
-                Leave server
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
-
-      {deleteServerConfirm && currentServer && createPortal(
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4" onClick={() => { setDeleteServerConfirm(false); setDeleteServerName(''); }}>
-          <div className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none" onClick={(e) => e.stopPropagation()}>
-            <div className="p-6">
-              <h3 className="text-fg font-bold text-[18px] tracking-[-0.01em] mb-2">Delete {currentServer.name}?</h3>
-              <div className="bg-[var(--mention-tint)] rounded-lg p-3 mb-4">
-                <p className="text-mention text-sm font-semibold mb-0.5">This can't be undone.</p>
-                <p className="text-fg-2 text-[13px]">Every channel and message goes, and everyone is removed from the server.</p>
+      {leaveConfirm &&
+        currentServer &&
+        createPortal(
+          <div
+            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4"
+            onClick={() => setLeaveConfirm(false)}
+            onKeyDown={(e) => e.key === 'Escape' && setLeaveConfirm(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="leave-title"
+              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="p-6">
+                <h3 id="leave-title" className="text-fg font-bold text-[18px] tracking-[-0.01em] mb-2">
+                  Leave {currentServer.name}?
+                </h3>
+                <p className="text-fg-2 text-sm">
+                  You'll stop seeing its channels. To come back you need a new invite.
+                </p>
               </div>
-              <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">
-                Type the server name to confirm
-              </label>
-              <input
-                type="text"
-                value={deleteServerName}
-                onChange={(e) => setDeleteServerName(e.target.value)}
-                className="w-full input text-sm px-3 py-2"
-                placeholder={currentServer.name}
-                autoFocus
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && deleteServerName === currentServer.name) handleDeleteServer();
-                  if (e.key === 'Escape') { setDeleteServerConfirm(false); setDeleteServerName(''); }
-                }}
-              />
+              <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
+                <button
+                  autoFocus
+                  onClick={() => setLeaveConfirm(false)}
+                  className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors"
+                >
+                  Stay
+                </button>
+                <button
+                  onClick={async () => {
+                    setLeaveConfirm(false);
+                    try {
+                      await serverApi.leaveServer(currentServer._id);
+                      useServerStore.getState().removeServer(currentServer._id);
+                      toast.success(`You left ${currentServer.name}`);
+                    } catch {
+                      toast.error("Couldn't leave the server. Check your connection and try again.");
+                    }
+                  }}
+                  className="btn-danger text-sm cursor-pointer"
+                >
+                  Leave server
+                </button>
+              </div>
             </div>
-            <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
-              <button
-                onClick={() => { setDeleteServerConfirm(false); setDeleteServerName(''); }}
-                className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleDeleteServer}
-                disabled={deleteServerName !== currentServer.name}
-                className="btn-danger text-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-              >
-                Delete server
-              </button>
+          </div>,
+          document.body
+        )}
+
+      {deleteServerConfirm &&
+        currentServer &&
+        createPortal(
+          <div
+            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4"
+            onClick={() => {
+              setDeleteServerConfirm(false);
+              setDeleteServerName('');
+            }}
+          >
+            <div
+              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="p-6">
+                <h3 className="text-fg font-bold text-[18px] tracking-[-0.01em] mb-2">Delete {currentServer.name}?</h3>
+                <div className="bg-[var(--mention-tint)] rounded-lg p-3 mb-4">
+                  <p className="text-mention text-sm font-semibold mb-0.5">This can't be undone.</p>
+                  <p className="text-fg-2 text-[13px]">
+                    Every channel and message goes, and everyone is removed from the server.
+                  </p>
+                </div>
+                <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">
+                  Type the server name to confirm
+                </label>
+                <input
+                  type="text"
+                  value={deleteServerName}
+                  onChange={(e) => setDeleteServerName(e.target.value)}
+                  className="w-full input text-sm px-3 py-2"
+                  placeholder={currentServer.name}
+                  autoFocus
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && deleteServerName === currentServer.name) handleDeleteServer();
+                    if (e.key === 'Escape') {
+                      setDeleteServerConfirm(false);
+                      setDeleteServerName('');
+                    }
+                  }}
+                />
+              </div>
+              <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
+                <button
+                  onClick={() => {
+                    setDeleteServerConfirm(false);
+                    setDeleteServerName('');
+                  }}
+                  className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleDeleteServer}
+                  disabled={deleteServerName !== currentServer.name}
+                  className="btn-danger text-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  Delete server
+                </button>
+              </div>
             </div>
-          </div>
-        </div>,
-        document.body
-      )}
+          </div>,
+          document.body
+        )}
 
       {userVolumeMenu && (
         <UserVolumeContextMenu

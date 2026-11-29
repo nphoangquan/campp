@@ -30,7 +30,10 @@ export async function getConversations(req: Request, res: Response): Promise<voi
 
     const mapped = conversations.map((c) => ({
       ...c,
-      participants: mapInvisibleToOffline(userId, (c as { participants: Array<{ _id?: unknown; status?: string }> }).participants),
+      participants: mapInvisibleToOffline(
+        userId,
+        (c as { participants: Array<{ _id?: unknown; status?: string }> }).participants
+      ),
     }));
 
     res.json({ conversations: mapped });
@@ -73,7 +76,10 @@ export async function getOrCreateConversation(req: Request, res: Response): Prom
     if (conversation) {
       const mapped = {
         ...conversation,
-        participants: mapInvisibleToOffline(userId, (conversation as { participants: Array<{ _id?: unknown; status?: string }> }).participants),
+        participants: mapInvisibleToOffline(
+          userId,
+          (conversation as { participants: Array<{ _id?: unknown; status?: string }> }).participants
+        ),
       };
       res.json({ conversation: mapped });
     } else {
@@ -90,9 +96,10 @@ export async function getDirectMessages(req: Request, res: Response): Promise<vo
   const { conversationId } = req.params as Record<string, string>;
   const before = req.query.before as string;
 
-  const beforeId = before && mongoose.Types.ObjectId.isValid(before) && String(new mongoose.Types.ObjectId(before)) === before
-    ? new mongoose.Types.ObjectId(before)
-    : null;
+  const beforeId =
+    before && mongoose.Types.ObjectId.isValid(before) && String(new mongoose.Types.ObjectId(before)) === before
+      ? new mongoose.Types.ObjectId(before)
+      : null;
 
   try {
     const conversation = await Conversation.findById(conversationId);
@@ -171,8 +178,10 @@ export async function sendDirectMessage(req: Request, res: Response): Promise<vo
     conversation.lastMessage = message._id as any;
     await conversation.save();
 
-    const populated = await DirectMessage.findById(message._id)
-      .populate('authorId', 'username displayName avatar banner status');
+    const populated = await DirectMessage.findById(message._id).populate(
+      'authorId',
+      'username displayName avatar banner status'
+    );
 
     res.status(201).json({ message: populated });
   } catch (error) {

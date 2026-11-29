@@ -21,7 +21,9 @@ export interface UnreadItem {
 }
 
 export const notificationApi = {
-  getNotifications: async (tab: 'for-you' | 'unreads' | 'mentions'): Promise<{
+  getNotifications: async (
+    tab: 'for-you' | 'unreads' | 'mentions'
+  ): Promise<{
     notifications?: NotificationItem[];
     unreads?: UnreadItem[];
   }> => {

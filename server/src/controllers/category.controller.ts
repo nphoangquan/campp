@@ -2,10 +2,7 @@ import { Request, Response } from 'express';
 import { Server } from '../models/Server';
 import { Category } from '../models/Category';
 import { Channel } from '../models/Channel';
-import {
-  createCategorySchema,
-  updateCategorySchema,
-} from '../validators/server.validator';
+import { createCategorySchema, updateCategorySchema } from '../validators/server.validator';
 
 export async function createCategory(req: Request, res: Response): Promise<void> {
   const { serverId } = req.params as Record<string, string>;

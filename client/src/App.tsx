@@ -111,13 +111,13 @@ export default function App() {
         theme={resolvedTheme}
         toastOptions={{
           style: {
-              background: 'var(--surface)',
-              border: '1px solid var(--line-strong)',
-              borderRadius: '2px',
-              color: 'var(--fg)',
-              fontFamily: "'Be Vietnam Pro', system-ui, sans-serif",
-              fontSize: '15px',
-            },
+            background: 'var(--surface)',
+            border: '1px solid var(--line-strong)',
+            borderRadius: '2px',
+            color: 'var(--fg)',
+            fontFamily: "'Be Vietnam Pro', system-ui, sans-serif",
+            fontSize: '15px',
+          },
         }}
       />
       <Routes>
@@ -209,7 +209,14 @@ export default function App() {
             </ProtectedRoute>
           }
         />
-        <Route path="/invite/:code" element={<ProtectedRoute><InvitePage /></ProtectedRoute>} />
+        <Route
+          path="/invite/:code"
+          element={
+            <ProtectedRoute>
+              <InvitePage />
+            </ProtectedRoute>
+          }
+        />
         <Route path="/" element={<Navigate to="/channels" replace />} />
       </Routes>
     </BrowserRouter>

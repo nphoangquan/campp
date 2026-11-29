@@ -29,7 +29,10 @@ export default function ServerList({ onSelectServer, isHome }: Props) {
 
   useEffect(() => {
     if (showModal && createStep === 'template') {
-      serverApi.getTemplates().then(({ templates: t }) => setTemplates(t)).catch(() => setTemplates([]));
+      serverApi
+        .getTemplates()
+        .then(({ templates: t }) => setTemplates(t))
+        .catch(() => setTemplates([]));
     }
   }, [showModal, createStep]);
 
@@ -70,7 +73,10 @@ export default function ServerList({ onSelectServer, isHome }: Props) {
   const handleJoin = async () => {
     if (!inviteCode.trim()) return;
     const code = extractInviteCode(inviteCode);
-    if (!code) { toast.error('Paste an invite code or link first.'); return; }
+    if (!code) {
+      toast.error('Paste an invite code or link first.');
+      return;
+    }
     setIsCreating(true);
     try {
       const { server, alreadyMember } = await serverApi.joinByInvite(code);
@@ -134,153 +140,164 @@ export default function ServerList({ onSelectServer, isHome }: Props) {
       </nav>
 
       {/* Create/Join Modal */}
-      {showModal && createPortal(
-        <div
-          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4"
-          onKeyDown={(e) => {
-            if (e.key !== 'Escape') return;
-            setShowModal(false);
-            setCreateStep('template');
-            setSelectedTemplate(null);
-            setServerName('');
-          }}
-          onClick={() => {
-            setShowModal(false);
-            setCreateStep('template');
-            setSelectedTemplate(null);
-            setServerName('');
-          }}
-        >
-          <div className="bg-surface rounded-xl shadow-[var(--shadow-pop)] p-6 w-full max-w-lg max-h-[85vh] overflow-y-auto animate-[pop-in_160ms_ease-out] motion-reduce:animate-none" onClick={(e) => e.stopPropagation()}>
-            {createStep === 'template' ? (
-              <>
-                <div className="flex items-center justify-between mb-1">
-                  <h2 className="text-[20px] font-bold tracking-[-0.01em] text-fg">Create a server</h2>
-                  <button
-                    onClick={() => {
-                      setShowModal(false);
-                      setCreateStep('template');
-                      setSelectedTemplate(null);
-                      setServerName('');
-                    }}
-                    aria-label="Close"
-                    className="w-8 h-8 -mr-1.5 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-                <p className="text-fg-3 text-sm mb-4">Start from a template. You can rename and add channels later.</p>
-                <div className="grid grid-cols-2 gap-3 mb-6">
-                  {templates.length === 0 ? (
+      {showModal &&
+        createPortal(
+          <div
+            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4"
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape') return;
+              setShowModal(false);
+              setCreateStep('template');
+              setSelectedTemplate(null);
+              setServerName('');
+            }}
+            onClick={() => {
+              setShowModal(false);
+              setCreateStep('template');
+              setSelectedTemplate(null);
+              setServerName('');
+            }}
+          >
+            <div
+              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] p-6 w-full max-w-lg max-h-[85vh] overflow-y-auto animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {createStep === 'template' ? (
+                <>
+                  <div className="flex items-center justify-between mb-1">
+                    <h2 className="text-[20px] font-bold tracking-[-0.01em] text-fg">Create a server</h2>
                     <button
-                      onClick={() => handleSelectTemplate({ id: 'default', name: 'Start from scratch', description: 'Basic server with general text and voice channels', categories: [{ name: 'Text Channels', channels: [{ name: 'general', type: 'text' }] }, { name: 'Voice Channels', channels: [{ name: 'General', type: 'voice' }] }] })}
-                      className="text-left p-4 rounded-xl bg-surface-2 hover:bg-raised transition-colors"
+                      onClick={() => {
+                        setShowModal(false);
+                        setCreateStep('template');
+                        setSelectedTemplate(null);
+                        setServerName('');
+                      }}
+                      aria-label="Close"
+                      className="w-8 h-8 -mr-1.5 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors"
                     >
-                      <div className="font-medium text-fg text-sm">Start from scratch</div>
-                      <div className="text-fg-3 text-xs">Basic server with general channels</div>
+                      <X className="w-4 h-4" />
                     </button>
-                  ) : (
-                    templates.map((t) => (
+                  </div>
+                  <p className="text-fg-3 text-sm mb-4">
+                    Start from a template. You can rename and add channels later.
+                  </p>
+                  <div className="grid grid-cols-2 gap-3 mb-6">
+                    {templates.length === 0 ? (
                       <button
-                        key={t.id}
-                        onClick={() => handleSelectTemplate(t)}
+                        onClick={() =>
+                          handleSelectTemplate({
+                            id: 'default',
+                            name: 'Start from scratch',
+                            description: 'Basic server with general text and voice channels',
+                            categories: [
+                              { name: 'Text Channels', channels: [{ name: 'general', type: 'text' }] },
+                              { name: 'Voice Channels', channels: [{ name: 'General', type: 'voice' }] },
+                            ],
+                          })
+                        }
                         className="text-left p-4 rounded-xl bg-surface-2 hover:bg-raised transition-colors"
                       >
-                        <div className="font-medium text-fg text-sm mb-1">{t.name}</div>
-                        <div className="text-fg-3 text-xs line-clamp-2">{t.description}</div>
-                        <div className="mt-2 flex flex-wrap gap-1">
-                          {t.categories.slice(0, 2).map((c) => (
-                            <span key={c.name} className="text-fg-4 text-[11px]">
-                              {c.name}: {c.channels.map((ch) => `${ch.type === 'text' ? '#' : ''}${ch.name}`).join(', ')}
-                            </span>
-                          ))}
-                        </div>
+                        <div className="font-medium text-fg text-sm">Start from scratch</div>
+                        <div className="text-fg-3 text-xs">Basic server with general channels</div>
                       </button>
-                    ))
-                  )}
-                </div>
-              </>
-            ) : (
-              <>
-                <button
-                  onClick={() => setCreateStep('template')}
-                  className="flex items-center gap-1 h-8 -ml-2 px-2 rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 text-sm mb-3 cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                  Back
-                </button>
-                <h2 className="text-[20px] font-bold tracking-[-0.01em] text-fg mb-2">Name your server</h2>
-                <p className="text-fg-3 text-sm mb-4">
-                  {selectedTemplate ? `Creating from "${selectedTemplate.name}" template` : 'Create a new server'}
-                </p>
-                <div className="flex gap-2 mb-6">
+                    ) : (
+                      templates.map((t) => (
+                        <button
+                          key={t.id}
+                          onClick={() => handleSelectTemplate(t)}
+                          className="text-left p-4 rounded-xl bg-surface-2 hover:bg-raised transition-colors"
+                        >
+                          <div className="font-medium text-fg text-sm mb-1">{t.name}</div>
+                          <div className="text-fg-3 text-xs line-clamp-2">{t.description}</div>
+                          <div className="mt-2 flex flex-wrap gap-1">
+                            {t.categories.slice(0, 2).map((c) => (
+                              <span key={c.name} className="text-fg-4 text-[11px]">
+                                {c.name}:{' '}
+                                {c.channels.map((ch) => `${ch.type === 'text' ? '#' : ''}${ch.name}`).join(', ')}
+                              </span>
+                            ))}
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <button
+                    onClick={() => setCreateStep('template')}
+                    className="flex items-center gap-1 h-8 -ml-2 px-2 rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 text-sm mb-3 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    Back
+                  </button>
+                  <h2 className="text-[20px] font-bold tracking-[-0.01em] text-fg mb-2">Name your server</h2>
+                  <p className="text-fg-3 text-sm mb-4">
+                    {selectedTemplate ? `Creating from "${selectedTemplate.name}" template` : 'Create a new server'}
+                  </p>
+                  <div className="flex gap-2 mb-6">
+                    <input
+                      type="text"
+                      value={serverName}
+                      onChange={(e) => setServerName(e.target.value)}
+                      className="input flex-1"
+                      placeholder="Server name"
+                      maxLength={100}
+                      onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
+                    />
+                    <button onClick={handleCreate} disabled={isCreating || !serverName.trim()} className="btn-primary">
+                      {isCreating ? 'Creating…' : 'Create'}
+                    </button>
+                  </div>
+                </>
+              )}
+
+              <div className="flex items-center gap-3 mb-6">
+                <div className="flex-1 h-px bg-line" />
+                <span className="text-fg-3 text-[11px] font-semibold uppercase tracking-[0.08em]">or</span>
+                <div className="flex-1 h-px bg-line" />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">
+                  Join with an invite code
+                </label>
+                <div className="flex gap-2">
                   <input
                     type="text"
-                    value={serverName}
-                    onChange={(e) => setServerName(e.target.value)}
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value)}
                     className="input flex-1"
-                    placeholder="Server name"
-                    maxLength={100}
-                    onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
+                    placeholder="e.g. hbts-2026"
+                    onKeyDown={(e) => e.key === 'Enter' && handleJoin()}
                   />
-                  <button onClick={handleCreate} disabled={isCreating || !serverName.trim()} className="btn-primary">
-                    {isCreating ? 'Creating…' : 'Create'}
+                  <button onClick={handleJoin} disabled={isCreating || !inviteCode.trim()} className="btn-secondary">
+                    Join
                   </button>
                 </div>
-              </>
-            )}
-
-            <div className="flex items-center gap-3 mb-6">
-              <div className="flex-1 h-px bg-line" />
-              <span className="text-fg-3 text-[11px] font-semibold uppercase tracking-[0.08em]">or</span>
-              <div className="flex-1 h-px bg-line" />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">
-                Join with an invite code
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value)}
-                  className="input flex-1"
-                  placeholder="e.g. hbts-2026"
-                  onKeyDown={(e) => e.key === 'Enter' && handleJoin()}
-                />
-                <button onClick={handleJoin} disabled={isCreating || !inviteCode.trim()} className="btn-secondary">
-                  Join
-                </button>
               </div>
+
+              <button
+                onClick={() => {
+                  setShowModal(false);
+                  setCreateStep('template');
+                  setSelectedTemplate(null);
+                  setServerName('');
+                }}
+                className="btn-ghost w-full mt-4 h-9 py-0"
+              >
+                Cancel
+              </button>
             </div>
+          </div>,
+          document.body
+        )}
 
-            <button
-              onClick={() => {
-                setShowModal(false);
-                setCreateStep('template');
-                setSelectedTemplate(null);
-                setServerName('');
-              }}
-              className="btn-ghost w-full mt-4 h-9 py-0"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>,
-        document.body
-      )}
-
-      {welcomeServer && (
-        <WelcomeScreen
-          server={welcomeServer}
-          onClose={() => setWelcomeServer(null)}
-        />
-      )}
+      {welcomeServer && <WelcomeScreen server={welcomeServer} onClose={() => setWelcomeServer(null)} />}
     </>
   );
 }
-
 
 interface RailItemProps {
   label: string;
@@ -303,13 +320,20 @@ function RailItem({ label, active, unread, mentions = 0, dashed, onClick, childr
       <span
         aria-hidden="true"
         className={`absolute left-0 top-1/2 -translate-y-1/2 w-[3px] bg-fg transition-[height,opacity] duration-200 ease-out ${
-          active ? 'h-7 opacity-100' : unread ? 'h-2 opacity-100 group-hover:h-4' : 'h-0 opacity-0 group-hover:h-4 group-hover:opacity-60'
+          active
+            ? 'h-7 opacity-100'
+            : unread
+              ? 'h-2 opacity-100 group-hover:h-4'
+              : 'h-0 opacity-0 group-hover:h-4 group-hover:opacity-60'
         }`}
       />
       <button
         type="button"
         onClick={onClick}
-        aria-label={label + (mentions ? `, ${mentions} ${mentions === 1 ? 'mention' : 'mentions'}` : unread ? ', unread messages' : '')}
+        aria-label={
+          label +
+          (mentions ? `, ${mentions} ${mentions === 1 ? 'mention' : 'mentions'}` : unread ? ', unread messages' : '')
+        }
         aria-current={active ? 'page' : undefined}
         title={label}
         className={`relative w-11 h-11 flex items-center justify-center overflow-visible rounded-xl cursor-pointer transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-link focus-visible:ring-offset-2 focus-visible:ring-offset-rail ${

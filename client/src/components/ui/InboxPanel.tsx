@@ -94,9 +94,16 @@ export default function InboxPanel({ anchorRef, onClose }: Props) {
   const top = rect ? rect.bottom + 8 : 56;
   const right = rect ? Math.max(8, window.innerWidth - rect.right) : 16;
 
-  const idOf = (v: NotificationItem['serverId'] | NotificationItem['channelId']) => (typeof v === 'object' ? v?._id : v);
+  const idOf = (v: NotificationItem['serverId'] | NotificationItem['channelId']) =>
+    typeof v === 'object' ? v?._id : v;
   const verb = (n: NotificationItem) =>
-    n.type === 'everyone' ? 'mentioned @everyone' : n.type === 'here' ? 'mentioned @here' : n.type === 'dm' ? 'messaged you' : 'mentioned you';
+    n.type === 'everyone'
+      ? 'mentioned @everyone'
+      : n.type === 'here'
+        ? 'mentioned @here'
+        : n.type === 'dm'
+          ? 'messaged you'
+          : 'mentioned you';
 
   const TABS: { key: Tab; label: string }[] = [
     { key: 'mentions', label: 'All mentions' },
@@ -160,7 +167,9 @@ export default function InboxPanel({ anchorRef, onClose }: Props) {
         </div>
       </div>
 
-      <div className={`flex-1 overflow-y-auto px-2 pb-2 ${loading || notifications.length === 0 ? 'min-h-[220px]' : ''}`}>
+      <div
+        className={`flex-1 overflow-y-auto px-2 pb-2 ${loading || notifications.length === 0 ? 'min-h-[220px]' : ''}`}
+      >
         {loading ? (
           <div className="space-y-1 pt-1" aria-label="Loading">
             {[0, 1, 2].map((i) => (
@@ -178,7 +187,9 @@ export default function InboxPanel({ anchorRef, onClose }: Props) {
             <span className="w-11 h-11 rounded-full bg-surface-2 flex items-center justify-center mb-3">
               {tab === 'mentions' ? <AtSign className="w-5 h-5 text-fg-3" /> : <Bell className="w-5 h-5 text-fg-3" />}
             </span>
-            <p className="text-fg text-sm font-semibold">{tab === 'mentions' ? 'No mentions yet' : 'No unseen mentions'}</p>
+            <p className="text-fg text-sm font-semibold">
+              {tab === 'mentions' ? 'No mentions yet' : 'No unseen mentions'}
+            </p>
             <p className="text-fg-3 text-[13px] mt-1 leading-relaxed">
               {tab === 'mentions'
                 ? 'When someone @mentions you, it lands here so you can jump straight to it.'
@@ -206,12 +217,16 @@ export default function InboxPanel({ anchorRef, onClose }: Props) {
                       {n.authorId?.avatar ? (
                         <img src={n.authorId.avatar} alt="" className="w-full h-full object-cover" />
                       ) : (
-                        <span className="text-sm font-semibold">{n.authorId?.displayName?.charAt(0)?.toUpperCase() ?? '?'}</span>
+                        <span className="text-sm font-semibold">
+                          {n.authorId?.displayName?.charAt(0)?.toUpperCase() ?? '?'}
+                        </span>
                       )}
                     </span>
                     <span className="flex-1 min-w-0">
                       <span className="block text-[13px] leading-snug text-fg-2">
-                        <span style={nameStyle(n.authorId?._id)} className="font-semibold">{n.authorId?.displayName ?? 'Someone'}</span>{' '}
+                        <span style={nameStyle(n.authorId?._id)} className="font-semibold">
+                          {n.authorId?.displayName ?? 'Someone'}
+                        </span>{' '}
                         {verb(n)}
                         {channel && (
                           <>
@@ -221,9 +236,15 @@ export default function InboxPanel({ anchorRef, onClose }: Props) {
                         )}
                       </span>
                       <span className="mt-0.5 flex items-center gap-1.5 text-xs text-fg-4">
-                        {server && <span className="truncate max-w-[180px]" title={server}>{server}</span>}
+                        {server && (
+                          <span className="truncate max-w-[180px]" title={server}>
+                            {server}
+                          </span>
+                        )}
                         {server && <span aria-hidden="true">·</span>}
-                        <span className="shrink-0">{formatDistanceToNow(new Date(n.createdAt), { addSuffix: true })}</span>
+                        <span className="shrink-0">
+                          {formatDistanceToNow(new Date(n.createdAt), { addSuffix: true })}
+                        </span>
                         {canJump && (
                           <span className="ml-auto inline-flex items-center gap-0.5 text-fg-3 opacity-0 group-hover/n:opacity-100 group-focus-visible/n:opacity-100 transition-opacity">
                             Jump <ArrowRight className="w-3 h-3" />

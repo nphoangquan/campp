@@ -92,7 +92,10 @@ export async function createMentionNotifications(
   const resolved = await resolveMentions(content, serverId, authorId);
   const authorObjId = new mongoose.Types.ObjectId(authorId);
 
-  const [mServer, mChannel] = await Promise.all([ServerModel.findById(serverId), Channel.findById(channelId).select('permissionOverrides')]);
+  const [mServer, mChannel] = await Promise.all([
+    ServerModel.findById(serverId),
+    Channel.findById(channelId).select('permissionOverrides'),
+  ]);
   const all = [...resolved.mentionIds, ...resolved.everyoneIds, ...resolved.hereIds].map(String);
   const viewers = mServer && mChannel ? await usersWhoCanView(mServer, mChannel, [...new Set(all)]) : new Set<string>();
   const canSee = (id: mongoose.Types.ObjectId) => viewers.has(String(id));
@@ -100,10 +103,9 @@ export async function createMentionNotifications(
   const everyoneIds = resolved.everyoneIds.filter(canSee);
   const hereIds = resolved.hereIds.filter(canSee);
 
-  const mutedUserIds = await User.find(
-    { mutedServers: serverId },
-    { _id: 1 }
-  ).then((users) => new Set(users.map((u) => u._id.toString())));
+  const mutedUserIds = await User.find({ mutedServers: serverId }, { _id: 1 }).then(
+    (users) => new Set(users.map((u) => u._id.toString()))
+  );
 
   const notifications: Array<{ userId: mongoose.Types.ObjectId; type: 'mention' | 'everyone' | 'here' }> = [];
   for (const uid of mentionIds) {

@@ -181,7 +181,10 @@ export const Flag = make(FlagBanner);
 export const Upload = make(UploadSimple);
 
 /** Headphones with a slash, for "deafened" (Phosphor has no slashed headphones). */
-export const HeadphoneOff = forwardRef<SVGSVGElement, CampIconProps>(function HeadphoneOff({ className, ...rest }, ref) {
+export const HeadphoneOff = forwardRef<SVGSVGElement, CampIconProps>(function HeadphoneOff(
+  { className, ...rest },
+  ref
+) {
   return (
     <svg ref={ref} viewBox="0 0 256 256" className={className} fill="none" {...(rest as object)}>
       <PhHeadphones weight="bold" size={256} />

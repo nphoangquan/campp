@@ -15,7 +15,10 @@ export function installAutoHideScrollbars(): void {
       if (!(el instanceof Element)) return;
       if (!el.hasAttribute('data-scrolling')) el.setAttribute('data-scrolling', '');
       window.clearTimeout(timers.get(el));
-      timers.set(el, window.setTimeout(() => el.removeAttribute('data-scrolling'), HIDE_AFTER_MS));
+      timers.set(
+        el,
+        window.setTimeout(() => el.removeAttribute('data-scrolling'), HIDE_AFTER_MS)
+      );
     },
     { capture: true, passive: true }
   );

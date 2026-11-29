@@ -57,7 +57,12 @@ function makeServer(): IServer {
   return {
     _id: 'server-1',
     ownerId: { toString: () => OWNER },
-    members: [m(OWNER, 'admin'), m(ADMIN, 'admin'), m(MOD, 'moderator', [ROLE_TEAM]), m(MEMBER, 'member', [ROLE_MUTED])],
+    members: [
+      m(OWNER, 'admin'),
+      m(ADMIN, 'admin'),
+      m(MOD, 'moderator', [ROLE_TEAM]),
+      m(MEMBER, 'member', [ROLE_MUTED]),
+    ],
   } as unknown as IServer;
 }
 
@@ -90,7 +95,9 @@ function access(perms: number, roleIds: string[], extra: Partial<MemberAccess> =
   };
 }
 
-const channel = (overrides: { roleId: string; allow: number; deny: number }[]) => ({ permissionOverrides: overrides as never });
+const channel = (overrides: { roleId: string; allow: number; deny: number }[]) => ({
+  permissionOverrides: overrides as never,
+});
 
 afterEach(() => jest.restoreAllMocks());
 
@@ -175,7 +182,9 @@ describe('channelPermsFor', () => {
 
   it('can grant something the roles lack', () => {
     const ch = channel([{ roleId: ROLE_EVERYONE, allow: Permissions.MANAGE_MESSAGES, deny: 0 }]);
-    expect(channelPermsFor(access(base, [ROLE_EVERYONE]), ch) & Permissions.MANAGE_MESSAGES).toBe(Permissions.MANAGE_MESSAGES);
+    expect(channelPermsFor(access(base, [ROLE_EVERYONE]), ch) & Permissions.MANAGE_MESSAGES).toBe(
+      Permissions.MANAGE_MESSAGES
+    );
   });
 
   it('removes everything once View Channel is gone', () => {

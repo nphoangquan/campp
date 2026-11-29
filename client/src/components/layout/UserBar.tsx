@@ -43,7 +43,8 @@ export default function UserBar({ onLogout }: { onLogout: () => void }) {
     };
   }, [menu]);
 
-  const iconBtn = 'w-9 h-9 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-raised transition-colors cursor-pointer shrink-0';
+  const iconBtn =
+    'w-9 h-9 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-raised transition-colors cursor-pointer shrink-0';
   const popover = 'pop absolute bottom-full mb-2 rounded-xl z-50';
 
   return (
@@ -56,7 +57,10 @@ export default function UserBar({ onLogout }: { onLogout: () => void }) {
         className="flex items-center gap-2.5 flex-1 min-w-0 h-11 px-1.5 rounded-lg cursor-pointer hover:bg-raised transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-link"
       >
         <span className="relative shrink-0">
-          <span style={avatarStyle(user?._id)} className="w-8 h-8 rounded-full flex items-center justify-center overflow-hidden">
+          <span
+            style={avatarStyle(user?._id)}
+            className="w-8 h-8 rounded-full flex items-center justify-center overflow-hidden"
+          >
             {user?.avatar ? (
               <img src={user.avatar} alt="" className="w-full h-full object-cover" />
             ) : (
@@ -95,7 +99,9 @@ export default function UserBar({ onLogout }: { onLogout: () => void }) {
           >
             <Keyboard className="w-4 h-4" aria-hidden="true" />
             <span className="flex-1">Keyboard shortcuts</span>
-            <kbd aria-hidden="true" className="text-[11px] text-fg-4 font-sans">?</kbd>
+            <kbd aria-hidden="true" className="text-[11px] text-fg-4 font-sans">
+              ?
+            </kbd>
           </button>
           <div className="mx-2 my-1 border-t border-line" />
           {STATUSES.map((s) => (
@@ -131,7 +137,10 @@ export default function UserBar({ onLogout }: { onLogout: () => void }) {
         </button>
         {menu === 'volume' && (
           <div className={`${popover} left-0 w-56 p-3`}>
-            <label htmlFor="input-volume" className="block text-fg-2 text-xs font-semibold uppercase tracking-[0.08em] mb-1">
+            <label
+              htmlFor="input-volume"
+              className="block text-fg-2 text-xs font-semibold uppercase tracking-[0.08em] mb-1"
+            >
               Input volume
             </label>
             <p className="text-fg-3 text-xs mb-2">How loud you sound to others</p>
@@ -159,7 +168,13 @@ export default function UserBar({ onLogout }: { onLogout: () => void }) {
       >
         {resolved === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
       </button>
-      <button type="button" onClick={onLogout} className={`${iconBtn} hover:text-mention`} title="Log out" aria-label="Log out">
+      <button
+        type="button"
+        onClick={onLogout}
+        className={`${iconBtn} hover:text-mention`}
+        title="Log out"
+        aria-label="Log out"
+      >
         <LogOut className="w-4 h-4" />
       </button>
     </div>

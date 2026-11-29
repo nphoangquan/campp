@@ -11,7 +11,17 @@
 import { Channel } from '../../../src/models/Channel';
 import { Message } from '../../../src/models/Message';
 import { Notification } from '../../../src/models/Notification';
-import { ATTACH, SEND, VIEW, as, buildWorld, connectTestDb, disconnectTestDb, type Who, type World } from '../../helpers/world';
+import {
+  ATTACH,
+  SEND,
+  VIEW,
+  as,
+  buildWorld,
+  connectTestDb,
+  disconnectTestDb,
+  type Who,
+  type World,
+} from '../../helpers/world';
 
 let w: World;
 const perms = () => `/api/servers/channels/${w.secret}/permissions`;
@@ -69,7 +79,12 @@ describe('a private channel (Everyone denied, Moderator allowed)', () => {
       { roleId: w.roles.moderator, allow: VIEW, deny: 0 },
     ]);
     expect(res.status).toBe(200);
-    await Message.create({ channelId: w.secret, serverId: w.serverId, authorId: w.ids.mod, content: 'needle in the secret room' });
+    await Message.create({
+      channelId: w.secret,
+      serverId: w.serverId,
+      authorId: w.ids.mod,
+      content: 'needle in the secret room',
+    });
   });
 
   it.each([
@@ -109,7 +124,9 @@ describe('a private channel (Everyone denied, Moderator allowed)', () => {
   });
 
   it("doesn't notify someone mentioned in a channel they can't see", async () => {
-    const res = await as(w, 'mod').post(`/api/channels/${w.secret}/messages`, { content: `hey @t_member and @t_admin` });
+    const res = await as(w, 'mod').post(`/api/channels/${w.secret}/messages`, {
+      content: `hey @t_member and @t_admin`,
+    });
     expect(res.status).toBe(201);
     // notifications are written in the background
     let found: string[] = [];
@@ -122,9 +139,14 @@ describe('a private channel (Everyone denied, Moderator allowed)', () => {
   });
 
   it('takes effect as soon as a role changes', async () => {
-    expect((await as(w, 'owner').patch(`/api/servers/${w.serverId}/members/${w.ids.member}/role`, { role: 'moderator' })).status).toBe(200);
+    expect(
+      (await as(w, 'owner').patch(`/api/servers/${w.serverId}/members/${w.ids.member}/role`, { role: 'moderator' }))
+        .status
+    ).toBe(200);
     expect(await channelNames('member')).toContain('secret');
-    expect((await as(w, 'owner').patch(`/api/servers/${w.serverId}/members/${w.ids.member}/role`, { role: 'member' })).status).toBe(200);
+    expect(
+      (await as(w, 'owner').patch(`/api/servers/${w.serverId}/members/${w.ids.member}/role`, { role: 'member' })).status
+    ).toBe(200);
     expect(await channelNames('member')).not.toContain('secret');
   });
 });

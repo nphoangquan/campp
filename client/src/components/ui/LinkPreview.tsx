@@ -25,9 +25,7 @@ interface Props {
 }
 
 export default function LinkPreview({ url, className = '' }: Props) {
-  const [preview, setPreview] = useState<PreviewData | null>(
-    () => previewCache.get(url) ?? null
-  );
+  const [preview, setPreview] = useState<PreviewData | null>(() => previewCache.get(url) ?? null);
   const [loading, setLoading] = useState(!previewCache.has(url));
   const [error, setError] = useState(false);
 
@@ -79,14 +77,8 @@ export default function LinkPreview({ url, className = '' }: Props) {
       <div className="flex bg-surface">
         <div className="flex-1 min-w-0 p-3">
           <p className="text-fg-3 text-xs truncate mb-0.5">{siteName}</p>
-          {preview.title && (
-            <p className="text-link font-semibold text-sm truncate hover:underline">
-              {preview.title}
-            </p>
-          )}
-          {preview.description && (
-            <p className="text-fg-3 text-xs line-clamp-2 mt-1">{preview.description}</p>
-          )}
+          {preview.title && <p className="text-link font-semibold text-sm truncate hover:underline">{preview.title}</p>}
+          {preview.description && <p className="text-fg-3 text-xs line-clamp-2 mt-1">{preview.description}</p>}
         </div>
         {preview.image && (
           <div className="shrink-0 w-20 h-20 sm:w-24 sm:h-24">

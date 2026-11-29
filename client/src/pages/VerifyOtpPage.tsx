@@ -60,7 +60,10 @@ export default function VerifyOtpPage() {
   if (!email) {
     return (
       <RailShell steps={resetSteps(1)} aside={backToSignIn}>
-        <PlateHeading title="Start again" lede="This page needs the email you're resetting. Enter it first and we'll send a code." />
+        <PlateHeading
+          title="Start again"
+          lede="This page needs the email you're resetting. Enter it first and we'll send a code."
+        />
         <Link to="/forgot-password" className="fr-btn no-underline">
           <span>Enter my email</span>
           <ArrowRight aria-hidden="true" className="w-5 h-5 shrink-0" />
@@ -75,7 +78,8 @@ export default function VerifyOtpPage() {
         title="Check your email"
         lede={
           <>
-            If <span className="font-semibold text-fg break-all">{email}</span> has an account, a 6-digit code is on its way.
+            If <span className="font-semibold text-fg break-all">{email}</span> has an account, a 6-digit code is on its
+            way.
           </>
         }
       />
@@ -98,7 +102,12 @@ export default function VerifyOtpPage() {
           </p>
         )}
         <div className="mt-8">
-          <PrimaryButton type="submit" disabled={isLoading || code.length !== OTP_LENGTH} busy={isLoading} busyLabel="Checking code">
+          <PrimaryButton
+            type="submit"
+            disabled={isLoading || code.length !== OTP_LENGTH}
+            busy={isLoading}
+            busyLabel="Checking code"
+          >
             Verify code
           </PrimaryButton>
         </div>

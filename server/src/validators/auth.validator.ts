@@ -7,14 +7,8 @@ export const registerSchema = z.object({
     .max(32, 'Username must not exceed 32 characters')
     .regex(/^[a-zA-Z0-9_.]+$/, 'Username can only contain letters, numbers, dots, and underscores'),
   email: z.string().email('Invalid email address'),
-  password: z
-    .string()
-    .min(8, 'Password must be at least 8 characters')
-    .max(128, 'Password is too long'),
-  displayName: z
-    .string()
-    .min(1, 'Display name is required')
-    .max(32, 'Display name must not exceed 32 characters'),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(128, 'Password is too long'),
+  displayName: z.string().min(1, 'Display name is required').max(32, 'Display name must not exceed 32 characters'),
 });
 
 export const loginSchema = z.object({
@@ -34,10 +28,7 @@ export const verifyOtpSchema = z.object({
 export const resetPasswordSchema = z.object({
   email: z.string().email('Invalid email address'),
   code: z.string().length(6, 'Code must be 6 digits').regex(/^\d+$/, 'Code must be digits only'),
-  newPassword: z
-    .string()
-    .min(8, 'Password must be at least 8 characters')
-    .max(128, 'Password is too long'),
+  newPassword: z.string().min(8, 'Password must be at least 8 characters').max(128, 'Password is too long'),
 });
 
 export type RegisterInput = z.infer<typeof registerSchema>;

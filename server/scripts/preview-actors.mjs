@@ -34,8 +34,12 @@ const ch = await call(`/servers/${hoi._id}/channels`, { token: sessions['khoa.ng
 const all = [...ch.categories.flatMap((c) => c.channels), ...(ch.uncategorized || [])];
 const voice = all.filter((c) => c.type === 'voice');
 const otherServer = servers.find((s) => s.name === 'CS Study Group');
-const otherCh = otherServer ? await call(`/servers/${otherServer._id}/channels`, { token: sessions['linh_tran'].token }) : null;
-const otherGeneral = otherCh ? [...otherCh.categories.flatMap((c) => c.channels), ...(otherCh.uncategorized || [])].find((c) => c.type === 'text') : null;
+const otherCh = otherServer
+  ? await call(`/servers/${otherServer._id}/channels`, { token: sessions['linh_tran'].token })
+  : null;
+const otherGeneral = otherCh
+  ? [...otherCh.categories.flatMap((c) => c.channels), ...(otherCh.uncategorized || [])].find((c) => c.type === 'text')
+  : null;
 const general = all.find((c) => c.type === 'text' && c.name === 'general');
 const otherText = all.find((c) => c.type === 'text' && c.name !== 'general');
 
@@ -65,22 +69,46 @@ const script = [
   () => sockets['tuan.le'].emit('updateStatus', 'idle'),
   () => sockets['bao.vu'].emit('joinVoice', voice[1]?._id ?? voice[0]._id, () => {}),
   () => sockets['quynh'].emit('updateStatus', 'dnd'),
-  () => call(`/channels/${general._id}/messages`, { method: 'POST', token: sessions['linh_tran'].token, body: { content: LINES[(lineIndex++) % LINES.length] } }),
+  () =>
+    call(`/channels/${general._id}/messages`, {
+      method: 'POST',
+      token: sessions['linh_tran'].token,
+      body: { content: LINES[lineIndex++ % LINES.length] },
+    }),
   () => sockets['tuan.le'].emit('updateStatus', 'online'),
-  () => call(`/channels/${otherText._id}/messages`, { method: 'POST', token: sessions['bao.vu'].token, body: { content: 'Clip mới đây, xem thử nha' } }),
+  () =>
+    call(`/channels/${otherText._id}/messages`, {
+      method: 'POST',
+      token: sessions['bao.vu'].token,
+      body: { content: 'Clip mới đây, xem thử nha' },
+    }),
   () => sockets['quynh'].emit('joinVoice', voice[0]._id, () => {}),
-  () => otherGeneral && call(`/channels/${otherGeneral._id}/messages`, { method: 'POST', token: sessions['linh_tran'].token, body: { content: 'Mai ôn chương 3 nha mọi người' } }),
+  () =>
+    otherGeneral &&
+    call(`/channels/${otherGeneral._id}/messages`, {
+      method: 'POST',
+      token: sessions['linh_tran'].token,
+      body: { content: 'Mai ôn chương 3 nha mọi người' },
+    }),
 ];
 const started = Date.now();
 let i = 0;
 while (Date.now() - started < RUN_FOR) {
   if (i < script.length) {
-    try { await script[i](); } catch (e) { console.log('step failed', e.message); }
+    try {
+      await script[i]();
+    } catch (e) {
+      console.log('step failed', e.message);
+    }
     i++;
     await wait(2500);
   } else {
     // keep a little real activity flowing: a voice hop now and then
-    sockets['quynh'].emit(i % 2 ? 'leaveVoice' : 'joinVoice', ...(i % 2 ? [] : [voice[1]?._id ?? voice[0]._id]), () => {});
+    sockets['quynh'].emit(
+      i % 2 ? 'leaveVoice' : 'joinVoice',
+      ...(i % 2 ? [] : [voice[1]?._id ?? voice[0]._id]),
+      () => {}
+    );
     i++;
     await wait(8000);
   }

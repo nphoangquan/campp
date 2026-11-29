@@ -23,7 +23,10 @@ function parseMarkdown(text: string, jumbo: boolean): React.ReactNode[] {
     {
       regex: /```([\s\S]*?)```/,
       render: ([, code]) => (
-        <code key={key++} className="block bg-surface rounded-lg px-3 py-2 text-[13px] font-mono text-fg-2 my-1 overflow-x-auto shadow-[inset_0_0_0_1px_var(--line)]">
+        <code
+          key={key++}
+          className="block bg-surface rounded-lg px-3 py-2 text-[13px] font-mono text-fg-2 my-1 overflow-x-auto shadow-[inset_0_0_0_1px_var(--line)]"
+        >
           {(code || '').trim()}
         </code>
       ),
@@ -75,7 +78,11 @@ function parseMarkdown(text: string, jumbo: boolean): React.ReactNode[] {
     {
       regex: /\|\|(.+?)\|\|/,
       render: ([, s]) => (
-        <span key={key++} className="spoiler bg-fg-4 text-transparent hover:bg-surface-2 hover:text-fg rounded-md px-0.5 cursor-default" title="Spoiler - click to reveal">
+        <span
+          key={key++}
+          className="spoiler bg-fg-4 text-transparent hover:bg-surface-2 hover:text-fg rounded-md px-0.5 cursor-default"
+          title="Spoiler - click to reveal"
+        >
           {s}
         </span>
       ),

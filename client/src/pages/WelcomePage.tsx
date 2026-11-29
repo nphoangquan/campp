@@ -107,7 +107,8 @@ export default function WelcomePage() {
 
   const onRadioKey = (e: React.KeyboardEvent, index: number) => {
     if (!templates) return;
-    const delta = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
+    const delta =
+      e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
     if (!delta) return;
     e.preventDefault();
     const next = (index + delta + templates.length) % templates.length;
@@ -140,7 +141,11 @@ export default function WelcomePage() {
         <div role="radiogroup" aria-labelledby="tpl-label" className="grid gap-2" aria-busy={!templates}>
           {!templates
             ? Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="h-[66px] border-[1.5px] border-dashed border-line rounded-lg" aria-hidden="true" />
+                <div
+                  key={i}
+                  className="h-[66px] border-[1.5px] border-dashed border-line rounded-lg"
+                  aria-hidden="true"
+                />
               ))
             : templates.map((t, i) => {
                 const checked = selected === t.id;
@@ -215,7 +220,11 @@ export default function WelcomePage() {
           spellCheck={false}
           error={joinError}
         />
-        <button type="submit" disabled={joining || !invite.trim()} className="fr-btn-ghost sm:w-auto sm:mt-[24px] sm:h-12">
+        <button
+          type="submit"
+          disabled={joining || !invite.trim()}
+          className="fr-btn-ghost sm:w-auto sm:mt-[24px] sm:h-12"
+        >
           <span>{joining ? 'Joining' : 'Join'}</span>
         </button>
       </form>

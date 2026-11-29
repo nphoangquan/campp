@@ -55,7 +55,9 @@ export function initSocket(io: Server): void {
       try {
         const server = await ServerModel.findById(serverId).select('members.userId');
         if (server?.members.some((m) => m.userId.toString() === userId)) socket.join(`server:${serverId}`);
-      } catch { /* bad id: ignore */ }
+      } catch {
+        /* bad id: ignore */
+      }
     });
     socket.on('leaveServer', (serverId: string) => socket.leave(`server:${serverId}`));
     // Only people who can view a channel get its live messages.
@@ -64,8 +66,11 @@ export function initSocket(io: Server): void {
         const channel = await Channel.findById(channelId);
         if (!channel) return;
         const server = await ServerModel.findById(channel.serverId);
-        if (server && canViewChannel(await getMemberAccess(server, userId), channel)) socket.join(`channel:${channelId}`);
-      } catch { /* bad id: ignore */ }
+        if (server && canViewChannel(await getMemberAccess(server, userId), channel))
+          socket.join(`channel:${channelId}`);
+      } catch {
+        /* bad id: ignore */
+      }
     });
     socket.on('leaveChannel', (channelId: string) => socket.leave(`channel:${channelId}`));
 

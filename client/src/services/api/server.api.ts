@@ -29,7 +29,10 @@ export const serverApi = {
     return res.data;
   },
 
-  updateServer: async (serverId: string, data: { name?: string; description?: string; icon?: string; banner?: string }): Promise<{ server: ServerData }> => {
+  updateServer: async (
+    serverId: string,
+    data: { name?: string; description?: string; icon?: string; banner?: string }
+  ): Promise<{ server: ServerData }> => {
     const res = await apiClient.patch(`/servers/${serverId}`, data);
     return res.data;
   },
@@ -38,7 +41,9 @@ export const serverApi = {
     await apiClient.delete(`/servers/${serverId}`);
   },
 
-  getInvitePreview: async (inviteCode: string): Promise<{ name: string; icon: string; banner: string; memberCount: number; onlineCount: number }> => {
+  getInvitePreview: async (
+    inviteCode: string
+  ): Promise<{ name: string; icon: string; banner: string; memberCount: number; onlineCount: number }> => {
     const res = await apiClient.get(`/invite/${inviteCode}/preview`);
     return res.data;
   },
@@ -94,13 +99,19 @@ export const serverApi = {
     return res.data;
   },
 
-  createChannel: async (serverId: string, data: { name: string; type?: string; categoryId?: string }): Promise<{ channel: Channel }> => {
+  createChannel: async (
+    serverId: string,
+    data: { name: string; type?: string; categoryId?: string }
+  ): Promise<{ channel: Channel }> => {
     const res = await apiClient.post(`/servers/${serverId}/channels`, data);
     return res.data;
   },
 
   /** Replace a channel's role overrides (needs Manage Roles). */
-  updateChannelPermissions: async (channelId: string, permissionOverrides: PermissionOverride[]): Promise<{ channel: Channel }> => {
+  updateChannelPermissions: async (
+    channelId: string,
+    permissionOverrides: PermissionOverride[]
+  ): Promise<{ channel: Channel }> => {
     const res = await apiClient.patch(`/servers/channels/${channelId}/permissions`, { permissionOverrides });
     return res.data;
   },

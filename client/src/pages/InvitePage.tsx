@@ -58,7 +58,9 @@ export default function InvitePage() {
       }
       navigate(`/channels/${server._id}`, { replace: true });
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || "We couldn't join this server. Try again.";
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+        "We couldn't join this server. Try again.";
       setJoinError(msg);
     } finally {
       setJoining(false);
@@ -123,9 +125,7 @@ export default function InvitePage() {
         </div>
         <h1 className="fr-display min-w-0 break-words">{preview.name}</h1>
       </div>
-      <p className="text-fg-3 mb-6 max-w-[48ch]">
-        {preview.description || 'You were invited to join this server.'}
-      </p>
+      <p className="text-fg-3 mb-6 max-w-[48ch]">{preview.description || 'You were invited to join this server.'}</p>
       <dl className="flex gap-8 border-y-[1.5px] border-fg py-4 mb-8">
         <div>
           <dt className="fr-label text-fg-3">Online now</dt>
@@ -139,7 +139,11 @@ export default function InvitePage() {
           <dd className="mt-1 font-bold text-[28px] leading-none">{preview.memberCount.toLocaleString()}</dd>
         </div>
       </dl>
-      {joinError && <div className="mb-4"><ErrorLine>{joinError}</ErrorLine></div>}
+      {joinError && (
+        <div className="mb-4">
+          <ErrorLine>{joinError}</ErrorLine>
+        </div>
+      )}
       <PrimaryButton onClick={handleJoin} disabled={joining} busy={joining} busyLabel="Joining">
         Accept invite
       </PrimaryButton>

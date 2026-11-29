@@ -16,7 +16,11 @@ export default function VoicePanel({ callVisible = false, onOpen }: { callVisibl
     }`;
 
   return (
-    <div className="mx-2 mb-2 rounded-xl bg-surface-2 p-1.5 flex items-center gap-1" role="region" aria-label="Voice connection">
+    <div
+      className="mx-2 mb-2 rounded-xl bg-surface-2 p-1.5 flex items-center gap-1"
+      role="region"
+      aria-label="Voice connection"
+    >
       <button
         type="button"
         onClick={onOpen}
@@ -27,10 +31,22 @@ export default function VoicePanel({ callVisible = false, onOpen }: { callVisibl
         <span className="block text-online text-[13px] font-semibold whitespace-nowrap truncate">In voice</span>
         <span className="block text-fg-3 text-xs truncate">{channelName}</span>
       </button>
-      <button onClick={toggleMute} className={btn(muted)} aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'}>
+      <button
+        onClick={toggleMute}
+        className={btn(muted)}
+        aria-pressed={muted}
+        aria-label={muted ? 'Unmute' : 'Mute'}
+        title={muted ? 'Unmute' : 'Mute'}
+      >
         {muted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
       </button>
-      <button onClick={toggleDeafen} className={btn(deafened)} aria-pressed={deafened} aria-label={deafened ? 'Undeafen' : 'Deafen'} title={deafened ? 'Undeafen' : 'Deafen'}>
+      <button
+        onClick={toggleDeafen}
+        className={btn(deafened)}
+        aria-pressed={deafened}
+        aria-label={deafened ? 'Undeafen' : 'Deafen'}
+        title={deafened ? 'Undeafen' : 'Deafen'}
+      >
         {deafened ? <HeadphoneOff className="w-4 h-4" /> : <Headphones className="w-4 h-4" />}
       </button>
       {!callVisible && (

@@ -6,11 +6,17 @@ export const roleApi = {
     const res = await apiClient.get(`/servers/${serverId}/roles`);
     return res.data;
   },
-  createRole: async (serverId: string, data: { name: string; color?: string; permissions?: number }): Promise<{ role: Role }> => {
+  createRole: async (
+    serverId: string,
+    data: { name: string; color?: string; permissions?: number }
+  ): Promise<{ role: Role }> => {
     const res = await apiClient.post(`/servers/${serverId}/roles`, data);
     return res.data;
   },
-  updateRole: async (roleId: string, data: { name?: string; color?: string; permissions?: number }): Promise<{ role: Role }> => {
+  updateRole: async (
+    roleId: string,
+    data: { name?: string; color?: string; permissions?: number }
+  ): Promise<{ role: Role }> => {
     const res = await apiClient.patch(`/servers/roles/${roleId}`, data);
     return res.data;
   },
@@ -20,11 +26,19 @@ export const roleApi = {
   assignRole: async (serverId: string, memberId: string, roleType: string): Promise<void> => {
     await apiClient.patch(`/servers/${serverId}/members/${memberId}/role`, { role: roleType });
   },
-  addCustomRoleToMember: async (serverId: string, memberId: string, roleId: string): Promise<{ member: { userId: string; role: string; customRoleIds: string[] } }> => {
+  addCustomRoleToMember: async (
+    serverId: string,
+    memberId: string,
+    roleId: string
+  ): Promise<{ member: { userId: string; role: string; customRoleIds: string[] } }> => {
     const res = await apiClient.post(`/servers/${serverId}/members/${memberId}/roles/${roleId}`);
     return res.data;
   },
-  removeCustomRoleFromMember: async (serverId: string, memberId: string, roleId: string): Promise<{ member: { userId: string; role: string; customRoleIds: string[] } }> => {
+  removeCustomRoleFromMember: async (
+    serverId: string,
+    memberId: string,
+    roleId: string
+  ): Promise<{ member: { userId: string; role: string; customRoleIds: string[] } }> => {
     const res = await apiClient.delete(`/servers/${serverId}/members/${memberId}/roles/${roleId}`);
     return res.data;
   },

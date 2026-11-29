@@ -41,7 +41,10 @@ export function Wordmark() {
 }
 
 export default function RailShell({ steps, aside, plateKey, children }: Props) {
-  const currentIndex = Math.max(0, steps.findIndex((s) => s.state === 'current'));
+  const currentIndex = Math.max(
+    0,
+    steps.findIndex((s) => s.state === 'current')
+  );
   const current = steps[currentIndex];
 
   return (
@@ -85,9 +88,7 @@ export default function RailShell({ steps, aside, plateKey, children }: Props) {
                 aria-current={s.state === 'current' ? 'step' : undefined}
               >
                 <span className="text-right">
-                  <span className={`fr-label block ${s.state === 'pending' ? 'text-fg-4' : 'text-fg'}`}>
-                    {s.label}
-                  </span>
+                  <span className={`fr-label block ${s.state === 'pending' ? 'text-fg-4' : 'text-fg'}`}>{s.label}</span>
                   <span
                     className={`block mt-1 font-bold text-[12px] tracking-[0.1em] uppercase ${
                       s.state === 'current' ? 'text-fg' : 'text-fg-4'
@@ -96,7 +97,11 @@ export default function RailShell({ steps, aside, plateKey, children }: Props) {
                     {STATE_WORD[s.state]}
                   </span>
                 </span>
-                <span className="fr-tick w-10 mt-[5px]" data-state={s.state} data-land={currentIndex > 0 || undefined} />
+                <span
+                  className="fr-tick w-10 mt-[5px]"
+                  data-state={s.state}
+                  data-land={currentIndex > 0 || undefined}
+                />
               </li>
             ))}
           </ol>

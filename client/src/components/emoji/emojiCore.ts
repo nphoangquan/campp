@@ -108,11 +108,19 @@ export function searchEmoji(list: EmojiItem[], query: string, limit = 400): Emoj
   for (const e of list) {
     if (e.s.some((s) => s === q)) exact.push(e);
     else if (e.s.some((s) => s.startsWith(q)) || e.n.toLowerCase().startsWith(q)) prefix.push(e);
-    else if (e.n.toLowerCase().includes(q) || e.s.some((s) => s.includes(q)) || e.t?.split(' ').some((t) => t.startsWith(q))) rest.push(e);
+    else if (
+      e.n.toLowerCase().includes(q) ||
+      e.s.some((s) => s.includes(q)) ||
+      e.t?.split(' ').some((t) => t.startsWith(q))
+    )
+      rest.push(e);
   }
   // shorter names first, so ":fir" offers fire before firefighter
   const best = (e: EmojiItem) =>
-    Math.min(...e.s.filter((s) => s.startsWith(q)).map((s) => s.length), e.n.toLowerCase().startsWith(q) ? e.n.length : 99);
+    Math.min(
+      ...e.s.filter((s) => s.startsWith(q)).map((s) => s.length),
+      e.n.toLowerCase().startsWith(q) ? e.n.length : 99
+    );
   prefix.sort((a, b) => best(a) - best(b));
   return [...exact, ...prefix, ...rest].slice(0, limit);
 }
@@ -127,7 +135,8 @@ export const CUSTOM_EMOJI_RE = /<(a?):([a-zA-Z0-9_]{2,32}):([a-f0-9]{24})>/;
  */
 const PIC = String.raw`\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?`;
 const TAGS = String.raw`[\u{E0020}-\u{E007F}]*`; // subdivision flags (England, Scotland, Wales)
-export const UNICODE_EMOJI_SOURCE = String.raw`\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|` + `${PIC}${TAGS}(?:${String.raw`\u200D`}${PIC})*`;
+export const UNICODE_EMOJI_SOURCE =
+  String.raw`\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|` + `${PIC}${TAGS}(?:${String.raw`\u200D`}${PIC})*`;
 
 /** ©, ® and ™ stay text unless written with VS16, as in most chat apps. */
 const TEXT_DEFAULT = new Set(['©', '®', '™']);

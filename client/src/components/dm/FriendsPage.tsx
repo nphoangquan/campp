@@ -38,7 +38,9 @@ export default function FriendsPage({ onOpenDM }: Props) {
     }
   }, [setFriends]);
 
-  useEffect(() => { loadFriends(); }, [loadFriends]);
+  useEffect(() => {
+    loadFriends();
+  }, [loadFriends]);
 
   // Debounced search when typing in Add Friend tab
   useEffect(() => {
@@ -78,7 +80,8 @@ export default function FriendsPage({ onOpenDM }: Props) {
       setAddUsername('');
       setSearchResults([]);
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || "Couldn't send the request.";
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error || "Couldn't send the request.";
       toast.error(msg);
     } finally {
       setSendingUsername(false);
@@ -156,25 +159,35 @@ export default function FriendsPage({ onOpenDM }: Props) {
     { key: 'pending', label: 'Pending', count: incoming.length },
   ];
 
-  const roundBtn = 'w-9 h-9 rounded-full bg-surface-2 flex items-center justify-center cursor-pointer transition-colors text-fg-2 hover:text-fg hover:bg-raised';
+  const roundBtn =
+    'w-9 h-9 rounded-full bg-surface-2 flex items-center justify-center cursor-pointer transition-colors text-fg-2 hover:text-fg hover:bg-raised';
 
   const Person = ({ u, sub, children }: { u: User; sub: React.ReactNode; children?: React.ReactNode }) => {
     const status = u.status === 'invisible' ? 'offline' : u.status;
     return (
       <li className="group/row flex items-center gap-3 px-3 h-[60px] rounded-xl hover:bg-surface transition-colors">
         <span className="relative shrink-0">
-          <span style={avatarStyle(u._id)} className="w-10 h-10 rounded-full flex items-center justify-center overflow-hidden">
+          <span
+            style={avatarStyle(u._id)}
+            className="w-10 h-10 rounded-full flex items-center justify-center overflow-hidden"
+          >
             {u.avatar ? (
               <img src={u.avatar} alt="" className="w-full h-full object-cover" />
             ) : (
               <span className="text-sm font-semibold">{u.displayName.charAt(0).toUpperCase()}</span>
             )}
           </span>
-          <StatusDot status={status} ringClass="ring-bg group-hover/row:ring-surface" className="absolute -bottom-0.5 -right-0.5" />
+          <StatusDot
+            status={status}
+            ringClass="ring-bg group-hover/row:ring-surface"
+            className="absolute -bottom-0.5 -right-0.5"
+          />
         </span>
         <span className="flex-1 min-w-0">
           <span className="flex items-baseline gap-1.5 min-w-0">
-            <span style={nameStyle(u._id)} className="text-[15px] font-semibold truncate">{u.displayName}</span>
+            <span style={nameStyle(u._id)} className="text-[15px] font-semibold truncate">
+              {u.displayName}
+            </span>
             <span className="text-fg-4 text-[13px] truncate hidden sm:inline">@{u.username}</span>
           </span>
           <span className="block text-fg-3 text-[13px] truncate">{sub}</span>
@@ -201,7 +214,13 @@ export default function FriendsPage({ onOpenDM }: Props) {
     </div>
   );
 
-  const STATUS_LABEL: Record<string, string> = { online: 'Online', idle: 'Idle', dnd: 'Do not disturb', offline: 'Offline', invisible: 'Offline' };
+  const STATUS_LABEL: Record<string, string> = {
+    online: 'Online',
+    idle: 'Idle',
+    dnd: 'Do not disturb',
+    offline: 'Offline',
+    invisible: 'Offline',
+  };
 
   return (
     <div className="flex-1 flex flex-col bg-bg min-w-0 overflow-hidden">
@@ -211,7 +230,11 @@ export default function FriendsPage({ onOpenDM }: Props) {
           <Users className="w-[18px] h-[18px] text-fg-3" />
           Friends
         </span>
-        <div role="tablist" aria-label="Friends filter" className="flex items-center gap-0.5 p-0.5 rounded-lg bg-surface-2 overflow-x-auto min-w-0 [scrollbar-width:none]">
+        <div
+          role="tablist"
+          aria-label="Friends filter"
+          className="flex items-center gap-0.5 p-0.5 rounded-lg bg-surface-2 overflow-x-auto min-w-0 [scrollbar-width:none]"
+        >
           {tabs.map((t) => (
             <button
               key={t.key}
@@ -256,7 +279,9 @@ export default function FriendsPage({ onOpenDM }: Props) {
           {tab === 'add' && (
             <>
               <h2 className="text-fg font-bold text-[20px] tracking-[-0.01em]">Add a friend</h2>
-              <p className="text-fg-3 text-[15px] mt-1 mb-4">Type their username. Matches appear as you type, or press Enter to send the request straight away.</p>
+              <p className="text-fg-3 text-[15px] mt-1 mb-4">
+                Type their username. Matches appear as you type, or press Enter to send the request straight away.
+              </p>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -287,11 +312,16 @@ export default function FriendsPage({ onOpenDM }: Props) {
                 {searching && addUsername.trim() ? (
                   <div className="space-y-1" aria-label="Searching">
                     {[0, 1].map((k) => (
-                      <div key={k} className="h-[60px] rounded-xl bg-surface/60 animate-pulse motion-reduce:animate-none" />
+                      <div
+                        key={k}
+                        className="h-[60px] rounded-xl bg-surface/60 animate-pulse motion-reduce:animate-none"
+                      />
                     ))}
                   </div>
                 ) : addUsername.trim() && searchResults.length === 0 ? (
-                  <p className="text-fg-3 text-sm px-3">Nobody goes by “{addUsername.trim()}”. Check the spelling, usernames are exact.</p>
+                  <p className="text-fg-3 text-sm px-3">
+                    Nobody goes by “{addUsername.trim()}”. Check the spelling, usernames are exact.
+                  </p>
                 ) : searchResults.length > 0 ? (
                   <>
                     <Section label="Matches" count={searchResults.length} />
@@ -306,7 +336,9 @@ export default function FriendsPage({ onOpenDM }: Props) {
                                 <Check className="w-3.5 h-3.5" /> Friends
                               </span>
                             ) : isPending ? (
-                              <span className="h-8 px-3 rounded-lg bg-surface-2 text-fg-3 text-[13px] font-medium inline-flex items-center">Request sent</span>
+                              <span className="h-8 px-3 rounded-lg bg-surface-2 text-fg-3 text-[13px] font-medium inline-flex items-center">
+                                Request sent
+                              </span>
                             ) : (
                               <button
                                 onClick={() => handleSendRequest(u._id)}
@@ -332,7 +364,11 @@ export default function FriendsPage({ onOpenDM }: Props) {
                 title="No pending requests"
                 body="Requests people send you, and the ones you send, wait here until someone answers."
                 action={
-                  <button type="button" onClick={() => setTab('add')} className="btn-primary mt-6 inline-flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTab('add')}
+                    className="btn-primary mt-6 inline-flex items-center gap-2"
+                  >
                     <UserPlus className="w-4 h-4" aria-hidden="true" /> Add friend
                   </button>
                 }
@@ -351,7 +387,12 @@ export default function FriendsPage({ onOpenDM }: Props) {
                           >
                             <Check className="w-3.5 h-3.5" /> Accept
                           </button>
-                          <button onClick={() => handleDecline(u._id)} className={`${roundBtn} w-8 h-8 hover:text-mention`} aria-label={`Decline ${u.displayName}`} title="Decline">
+                          <button
+                            onClick={() => handleDecline(u._id)}
+                            className={`${roundBtn} w-8 h-8 hover:text-mention`}
+                            aria-label={`Decline ${u.displayName}`}
+                            title="Decline"
+                          >
                             <X className="w-4 h-4" />
                           </button>
                         </Person>
@@ -413,13 +454,21 @@ export default function FriendsPage({ onOpenDM }: Props) {
                             >
                               Remove friend
                             </button>
-                            <button onClick={() => setConfirmRemove(null)} className="h-8 px-3 rounded-lg bg-surface-2 text-fg-2 text-[13px] font-medium hover:bg-raised cursor-pointer">
+                            <button
+                              onClick={() => setConfirmRemove(null)}
+                              className="h-8 px-3 rounded-lg bg-surface-2 text-fg-2 text-[13px] font-medium hover:bg-raised cursor-pointer"
+                            >
                               Keep
                             </button>
                           </>
                         ) : (
                           <>
-                            <button onClick={() => handleOpenDM(friend._id)} className={roundBtn} aria-label={`Message ${friend.displayName}`} title="Message">
+                            <button
+                              onClick={() => handleOpenDM(friend._id)}
+                              className={roundBtn}
+                              aria-label={`Message ${friend.displayName}`}
+                              title="Message"
+                            >
                               <MessageSquare className="w-4 h-4" />
                             </button>
                             <button
@@ -447,7 +496,11 @@ export default function FriendsPage({ onOpenDM }: Props) {
                       : 'Add people by username to message them directly and see when they are around.'
                   }
                   action={
-                    <button type="button" onClick={() => setTab('add')} className="btn-primary mt-6 inline-flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTab('add')}
+                      className="btn-primary mt-6 inline-flex items-center gap-2"
+                    >
                       <UserPlus className="w-4 h-4" aria-hidden="true" /> Add friend
                     </button>
                   }

@@ -27,7 +27,9 @@ export interface MemberAccess {
 }
 
 const loadRoles = (serverId: unknown) =>
-  Role.find({ serverId: String(serverId) }).select('type isSystemRole permissions').lean() as unknown as Promise<LeanRole[]>;
+  Role.find({ serverId: String(serverId) })
+    .select('type isSystemRole permissions')
+    .lean() as unknown as Promise<LeanRole[]>;
 
 function accessFrom(server: IServer, roles: LeanRole[], userId: string): MemberAccess {
   const everyone = roles.find((r) => r.isSystemRole && r.type === 'member');
@@ -35,13 +37,23 @@ function accessFrom(server: IServer, roles: LeanRole[], userId: string): MemberA
   const isOwner = server.ownerId.toString() === userId;
   const member = server.members.find((m) => m.userId.toString() === userId);
   if (isOwner) {
-    return { isOwner, isMember: true, perms: ALL_PERMISSIONS, rank: Infinity, roleIds: roles.map((r) => String(r._id)), everyoneRoleId, can: () => true };
+    return {
+      isOwner,
+      isMember: true,
+      perms: ALL_PERMISSIONS,
+      rank: Infinity,
+      roleIds: roles.map((r) => String(r._id)),
+      everyoneRoleId,
+      can: () => true,
+    };
   }
   if (!member) {
     return { isOwner, isMember: false, perms: 0, rank: 0, roleIds: [], everyoneRoleId, can: () => false };
   }
   const custom = (member.customRoleIds ?? []).map(String);
-  const held = roles.filter((r) => (r.isSystemRole ? r.type === member.role || r.type === 'member' : custom.includes(String(r._id))));
+  const held = roles.filter((r) =>
+    r.isSystemRole ? r.type === member.role || r.type === 'member' : custom.includes(String(r._id))
+  );
   const perms = held.reduce((acc, r) => acc | (r.permissions ?? 0), 0);
   return {
     isOwner,
@@ -70,7 +82,7 @@ export async function getMemberAccess(server: IServer, userId: string): Promise<
  */
 export function channelPermsFor(access: MemberAccess, channel: Pick<IChannel, 'permissionOverrides'>): number {
   if (!access.isMember) return 0;
-  if (access.isOwner || (access.perms & Permissions.ADMINISTRATOR)) return ALL_PERMISSIONS;
+  if (access.isOwner || access.perms & Permissions.ADMINISTRATOR) return ALL_PERMISSIONS;
   let perms = access.perms;
   const overrides = (channel.permissionOverrides ?? []) as Override[];
   const everyone = overrides.find((o) => String(o.roleId) === access.everyoneRoleId);
@@ -91,7 +103,11 @@ export const canViewChannel = (access: MemberAccess, channel: Pick<IChannel, 'pe
   (channelPermsFor(access, channel) & VIEW_CHANNEL) !== 0;
 
 /** Of these user ids, the ones who can see the channel (for mention notifications). */
-export async function usersWhoCanView(server: IServer, channel: Pick<IChannel, 'permissionOverrides'>, userIds: string[]): Promise<Set<string>> {
+export async function usersWhoCanView(
+  server: IServer,
+  channel: Pick<IChannel, 'permissionOverrides'>,
+  userIds: string[]
+): Promise<Set<string>> {
   const roles = await loadRoles(server._id);
   return new Set(userIds.filter((id) => canViewChannel(accessFrom(server, roles, id), channel)));
 }
@@ -100,7 +116,7 @@ export async function usersWhoCanView(server: IServer, channel: Pick<IChannel, '
 export function rankOf(server: IServer, userId: string): number {
   if (server.ownerId.toString() === userId) return Infinity;
   const m = server.members.find((x) => x.userId.toString() === userId);
-  return m ? ROLE_RANK[m.role] ?? 1 : 0;
+  return m ? (ROLE_RANK[m.role] ?? 1) : 0;
 }
 
 /** Moderators act only on people ranked below them; the owner can act on anyone but themselves. */
@@ -124,7 +140,9 @@ export function notifyPermissionsChanged(serverId: unknown, channelId?: string):
     const { Channel } = await import('../models/Channel');
     const server = await Server.findById(String(serverId));
     if (!server) return;
-    const channels = await Channel.find(channelId ? { _id: channelId } : { serverId: server._id }).select('permissionOverrides');
+    const channels = await Channel.find(channelId ? { _id: channelId } : { serverId: server._id }).select(
+      'permissionOverrides'
+    );
     const roles = await loadRoles(server._id);
     for (const ch of channels) {
       const room = `channel:${String(ch._id)}`;

@@ -8,13 +8,23 @@
     <script>
       try {
         var p = localStorage.getItem('camp-theme');
-        var dark = p === 'dark' || ((p === null || p === 'system') && matchMedia('(prefers-color-scheme: dark)').matches);
+        var dark =
+          p === 'dark' || ((p === null || p === 'system') && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
       } catch (e) {}
     </script>
     <style>
-      html.app-loading, html.app-loading body { margin:0;padding:0;overflow:hidden;height:100%; }
-      html.app-loading #root { height:100%; overflow:hidden; }
+      html.app-loading,
+      html.app-loading body {
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        height: 100%;
+      }
+      html.app-loading #root {
+        height: 100%;
+        overflow: hidden;
+      }
     </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -34,15 +44,63 @@
       </div>
     </div>
     <style>
-      #app-loading{height:100%;min-height:100dvh;display:flex;align-items:center;justify-content:center;background:#e9edf1;color:#121314;overflow:hidden}
-      html[data-theme=dark] #app-loading{background:#121314;color:#e9edf1}
-      .al-mark{display:flex;align-items:center;gap:14px}
-      .al-rail{display:block;width:1px;height:48px;background:currentColor}
-      .al-tick{display:block;width:28px;height:7px;box-sizing:border-box;border-top:2px solid #c98200;border-bottom:2px solid #c98200;animation:al-pulse 1s ease-in-out infinite alternate}
-      html[data-theme=dark] .al-tick{border-color:#e4ae39}
-      .al-word{font:700 20px/1 'Be Vietnam Pro',system-ui,sans-serif;letter-spacing:-.01em}
-      @keyframes al-pulse{from{opacity:.35}to{opacity:1}}
-      @media (prefers-reduced-motion:reduce){#app-loading *{animation:none!important}}
+      #app-loading {
+        height: 100%;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #e9edf1;
+        color: #121314;
+        overflow: hidden;
+      }
+      html[data-theme='dark'] #app-loading {
+        background: #121314;
+        color: #e9edf1;
+      }
+      .al-mark {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      .al-rail {
+        display: block;
+        width: 1px;
+        height: 48px;
+        background: currentColor;
+      }
+      .al-tick {
+        display: block;
+        width: 28px;
+        height: 7px;
+        box-sizing: border-box;
+        border-top: 2px solid #c98200;
+        border-bottom: 2px solid #c98200;
+        animation: al-pulse 1s ease-in-out infinite alternate;
+      }
+      html[data-theme='dark'] .al-tick {
+        border-color: #e4ae39;
+      }
+      .al-word {
+        font:
+          700 20px/1 'Be Vietnam Pro',
+          system-ui,
+          sans-serif;
+        letter-spacing: -0.01em;
+      }
+      @keyframes al-pulse {
+        from {
+          opacity: 0.35;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #app-loading * {
+          animation: none !important;
+        }
+      }
     </style>
     <script type="module" src="/src/main.tsx"></script>
   </body>

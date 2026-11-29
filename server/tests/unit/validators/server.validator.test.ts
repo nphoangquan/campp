@@ -25,10 +25,7 @@ import {
   editMessageSchema,
 } from '../../../src/validators/server.validator';
 
-import {
-  updateProfileSchema,
-  updatePasswordSchema,
-} from '../../../src/validators/user.validator';
+import { updateProfileSchema, updatePasswordSchema } from '../../../src/validators/user.validator';
 
 /* ========================================================================== */
 /*  SERVER                                                                     */

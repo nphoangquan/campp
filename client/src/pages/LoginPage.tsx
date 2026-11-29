@@ -84,7 +84,11 @@ export default function LoginPage() {
           }
         />
         <div className="pt-2">
-          {error && <div className="mb-4"><ErrorLine>{error}</ErrorLine></div>}
+          {error && (
+            <div className="mb-4">
+              <ErrorLine>{error}</ErrorLine>
+            </div>
+          )}
           <PrimaryButton type="submit" disabled={isLoading} busy={isLoading} busyLabel="Signing in">
             Sign in
           </PrimaryButton>

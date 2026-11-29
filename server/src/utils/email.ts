@@ -18,7 +18,11 @@ function getTransporter(): Transporter | null {
   return transporter;
 }
 
-export async function sendOtpEmail(to: string, code: string, purpose: 'password-reset' | 'email-verify' | 'delete-account' = 'password-reset'): Promise<void> {
+export async function sendOtpEmail(
+  to: string,
+  code: string,
+  purpose: 'password-reset' | 'email-verify' | 'delete-account' = 'password-reset'
+): Promise<void> {
   const trans = getTransporter();
   if (!trans) {
     throw new Error('SMTP is not configured. Set SMTP_HOST, SMTP_USER, SMTP_PASS in .env');

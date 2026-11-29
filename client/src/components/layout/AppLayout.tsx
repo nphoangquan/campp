@@ -38,7 +38,11 @@ import AmbientField from '../firstrun/AmbientField';
 import { useActivityStore } from '../../stores/useActivityStore';
 
 export default function AppLayout() {
-  const { serverId: urlServerId, channelId: urlChannelId, conversationId: urlConversationId } = useParams<{ serverId?: string; channelId?: string; conversationId?: string }>();
+  const {
+    serverId: urlServerId,
+    channelId: urlChannelId,
+    conversationId: urlConversationId,
+  } = useParams<{ serverId?: string; channelId?: string; conversationId?: string }>();
   const navigate = useNavigate();
   const { pathname } = useLocation();
 
@@ -47,8 +51,29 @@ export default function AppLayout() {
   const effectiveChannelId = isDMView ? urlConversationId : urlChannelId;
 
   const { accessToken, logout: authLogout } = useAuthStore();
-  const { servers, currentServer, currentChannel, categories, uncategorizedChannels, setServers, setChannelData, setMembers, setCurrentServer, setCurrentChannel, addServer, setUnreadCounts, clearUnread } = useServerStore();
-  const { setMessages, setCurrentChannelId, setHasMore, setLoading, clear: clearMessages, hasCachedMessages } = useMessageStore();
+  const {
+    servers,
+    currentServer,
+    currentChannel,
+    categories,
+    uncategorizedChannels,
+    setServers,
+    setChannelData,
+    setMembers,
+    setCurrentServer,
+    setCurrentChannel,
+    addServer,
+    setUnreadCounts,
+    clearUnread,
+  } = useServerStore();
+  const {
+    setMessages,
+    setCurrentChannelId,
+    setHasMore,
+    setLoading,
+    clear: clearMessages,
+    hasCachedMessages,
+  } = useMessageStore();
   const { setCurrentConversation, conversations } = useDMStore();
 
   const isDesktop = useMediaQuery('(min-width: 1024px)');
@@ -100,33 +125,39 @@ export default function AppLayout() {
 
   useEffect(() => {
     const load = () =>
-      serverApi.getMyServers()
+      serverApi
+        .getMyServers()
         .then(({ servers }) => setServers(servers))
-        .catch(() => toast.error("Couldn't load your servers.", { id: 'load-servers', action: { label: 'Retry', onClick: load } }));
+        .catch(() =>
+          toast.error("Couldn't load your servers.", { id: 'load-servers', action: { label: 'Retry', onClick: load } })
+        );
     load();
   }, [setServers]);
 
   // Ask for desktop notifications only when they would have helped: the first time someone
   // mentions you or sends you a DM. Once per session, never on load.
   const askedForNotifications = useRef(false);
-  const offerNotifications = useCallback((reason: string) => {
-    if (askedForNotifications.current) return;
-    if (!('Notification' in window) || Notification.permission !== 'default') return;
-    if (sessionStorage.getItem('camp-notify-offered')) return;
-    askedForNotifications.current = true;
-    sessionStorage.setItem('camp-notify-offered', '1');
-    toast(`${reason} Get a desktop alert next time you're away?`, {
-      action: {
-        label: 'Turn on',
-        onClick: async () => {
-          const ok = await requestPermission();
-          if (ok) toast.success('Desktop notifications are on');
-          else toast.error('Your browser blocked notifications. You can allow them in site settings.');
+  const offerNotifications = useCallback(
+    (reason: string) => {
+      if (askedForNotifications.current) return;
+      if (!('Notification' in window) || Notification.permission !== 'default') return;
+      if (sessionStorage.getItem('camp-notify-offered')) return;
+      askedForNotifications.current = true;
+      sessionStorage.setItem('camp-notify-offered', '1');
+      toast(`${reason} Get a desktop alert next time you're away?`, {
+        action: {
+          label: 'Turn on',
+          onClick: async () => {
+            const ok = await requestPermission();
+            if (ok) toast.success('Desktop notifications are on');
+            else toast.error('Your browser blocked notifications. You can allow them in site settings.');
+          },
         },
-      },
-      duration: 10000,
-    });
-  }, [requestPermission]);
+        duration: 10000,
+      });
+    },
+    [requestPermission]
+  );
   const offerNotificationsRef = useRef(offerNotifications);
   offerNotificationsRef.current = offerNotifications;
 
@@ -151,7 +182,10 @@ export default function AppLayout() {
         }
       } else if (message.channelId && serverStore.currentServer) {
         serverStore.incrementUnread(message.channelId);
-        const allCh = [...serverStore.uncategorizedChannels, ...serverStore.categories.flatMap((c) => c.channels || [])];
+        const allCh = [
+          ...serverStore.uncategorizedChannels,
+          ...serverStore.categories.flatMap((c) => c.channels || []),
+        ];
         const where = allCh.find((c) => c._id === message.channelId);
         if (where && message.authorId._id !== authStore.user?._id) {
           useActivityStore.getState().push({
@@ -162,7 +196,9 @@ export default function AppLayout() {
           });
         }
         const meId = authStore.user?._id;
-        const isMentioned = (message.mentions ?? []).some((id) => id === meId || (typeof id === 'object' && (id as { _id?: string })?._id === meId));
+        const isMentioned = (message.mentions ?? []).some(
+          (id) => id === meId || (typeof id === 'object' && (id as { _id?: string })?._id === meId)
+        );
         if (message.authorId._id !== meId && isMentioned) {
           // The server writes the notification right after the message; give it a beat, then recount.
           setTimeout(() => window.dispatchEvent(new Event(INBOX_REFRESH_EVENT)), 600);
@@ -171,10 +207,17 @@ export default function AppLayout() {
         }
         if (message.authorId._id !== meId && isMentioned && document.visibilityState === 'hidden') {
           const author = (message.authorId as { displayName?: string }).displayName || 'Someone';
-          const allChannels = [...serverStore.uncategorizedChannels, ...serverStore.categories.flatMap((c) => c.channels || [])];
+          const allChannels = [
+            ...serverStore.uncategorizedChannels,
+            ...serverStore.categories.flatMap((c) => c.channels || []),
+          ];
           const ch = allChannels.find((c) => c._id === message.channelId);
           const channelName = ch?.name ?? 'channel';
-          const body = message.content ? (message.content.length > 80 ? `${message.content.slice(0, 77)}...` : message.content) : 'Sent an attachment';
+          const body = message.content
+            ? message.content.length > 80
+              ? `${message.content.slice(0, 77)}...`
+              : message.content
+            : 'Sent an attachment';
           showNotification(`${author} mentioned you in #${channelName}`, { body });
         }
       }
@@ -194,7 +237,9 @@ export default function AppLayout() {
         // Only arriving and leaving are news; idle and DND changes stay in the member list.
         const isOff = (st?: string) => !st || st === 'offline' || st === 'invisible';
         if (isOff(before.status) !== isOff(status)) {
-          useActivityStore.getState().push({ kind: isOff(status) ? 'offline' : 'online', userId, name: before.displayName || before.username });
+          useActivityStore
+            .getState()
+            .push({ kind: isOff(status) ? 'offline' : 'online', userId, name: before.displayName || before.username });
         }
       }
       useServerStore.getState().updateMemberStatus(userId, status);
@@ -208,10 +253,14 @@ export default function AppLayout() {
       useAuthStore.getState().setUserStatus(status as import('../../types').UserStatus);
     });
 
-    socket.on('dmReactionUpdated', (data: { messageId: string; conversationId: string; reactions: { emoji: string; users: string[] }[] }) => {
-      const dmStore = useDMStore.getState();
-      if (data.conversationId === dmStore.currentConversation?._id) dmStore.updateReactions(data.messageId, data.reactions);
-    });
+    socket.on(
+      'dmReactionUpdated',
+      (data: { messageId: string; conversationId: string; reactions: { emoji: string; users: string[] }[] }) => {
+        const dmStore = useDMStore.getState();
+        if (data.conversationId === dmStore.currentConversation?._id)
+          dmStore.updateReactions(data.messageId, data.reactions);
+      }
+    );
 
     socket.on('dmReceived', (message: DirectMessage) => {
       const dmStore = useDMStore.getState();
@@ -228,7 +277,9 @@ export default function AppLayout() {
     socket.on('voiceStateUpdate', (data: { channelId: string; users: VoiceUser[] }) => {
       const prevUsers = useVoiceStore.getState().voiceStates[data.channelId] ?? [];
       const ss = useServerStore.getState();
-      const room = [...ss.uncategorizedChannels, ...ss.categories.flatMap((c) => c.channels || [])].find((c) => c._id === data.channelId);
+      const room = [...ss.uncategorizedChannels, ...ss.categories.flatMap((c) => c.channels || [])].find(
+        (c) => c._id === data.channelId
+      );
       if (room) {
         const nameOf = (uid: string) => {
           const m = ss.members.find((x) => x._id === uid);
@@ -236,8 +287,16 @@ export default function AppLayout() {
         };
         const prevIds = new Set(prevUsers.map((u) => u.userId));
         const nextIds = new Set(data.users.map((u) => u.userId));
-        for (const u of data.users) if (!prevIds.has(u.userId)) useActivityStore.getState().push({ kind: 'voice-join', userId: u.userId, name: nameOf(u.userId), place: room.name });
-        for (const u of prevUsers) if (!nextIds.has(u.userId)) useActivityStore.getState().push({ kind: 'voice-leave', userId: u.userId, name: nameOf(u.userId), place: room.name });
+        for (const u of data.users)
+          if (!prevIds.has(u.userId))
+            useActivityStore
+              .getState()
+              .push({ kind: 'voice-join', userId: u.userId, name: nameOf(u.userId), place: room.name });
+        for (const u of prevUsers)
+          if (!nextIds.has(u.userId))
+            useActivityStore
+              .getState()
+              .push({ kind: 'voice-leave', userId: u.userId, name: nameOf(u.userId), place: room.name });
       }
       useVoiceStore.getState().updateVoiceState(data.channelId, data.users);
     });
@@ -252,20 +311,28 @@ export default function AppLayout() {
       invalidateRoles(serverId);
       const store = useServerStore.getState();
       if (store.currentServer?._id !== serverId) return;
-      serverApi.getServer(serverId).then(({ server }) => useServerStore.getState().updateServer(server)).catch(() => {});
-      serverApi.getChannels(serverId).then(({ categories: cats, uncategorized }) => {
-        const st = useServerStore.getState();
-        st.setChannelData(cats, uncategorized);
-        const all = [...uncategorized, ...cats.flatMap((c) => c.channels || [])];
-        const cur = st.currentChannel;
-        if (!cur) return;
-        const fresh = all.find((c) => c._id === cur._id);
-        if (fresh) st.setCurrentChannel(fresh);
-        else {
-          st.setCurrentChannel(null);
-          toast(`You no longer have access to #${cur.name}`);
-        }
-      }).catch(() => { /* next load picks it up */ });
+      serverApi
+        .getServer(serverId)
+        .then(({ server }) => useServerStore.getState().updateServer(server))
+        .catch(() => {});
+      serverApi
+        .getChannels(serverId)
+        .then(({ categories: cats, uncategorized }) => {
+          const st = useServerStore.getState();
+          st.setChannelData(cats, uncategorized);
+          const all = [...uncategorized, ...cats.flatMap((c) => c.channels || [])];
+          const cur = st.currentChannel;
+          if (!cur) return;
+          const fresh = all.find((c) => c._id === cur._id);
+          if (fresh) st.setCurrentChannel(fresh);
+          else {
+            st.setCurrentChannel(null);
+            toast(`You no longer have access to #${cur.name}`);
+          }
+        })
+        .catch(() => {
+          /* next load picks it up */
+        });
     });
 
     socket.on('serverEmojisUpdated', ({ serverId }: { serverId: string }) => {
@@ -273,12 +340,14 @@ export default function AppLayout() {
     });
 
     socket.on('friendListUpdate', (payload?: { type?: string; acceptedBy?: string }) => {
-      friendApi.getFriends()
+      friendApi
+        .getFriends()
         .then((data) => useDMStore.getState().setFriends(data.friends, data.incoming, data.outgoing))
-        .catch(() => { });
-      dmApi.getConversations()
+        .catch(() => {});
+      dmApi
+        .getConversations()
         .then(({ conversations: c }) => useDMStore.getState().setConversations(c))
-        .catch(() => { });
+        .catch(() => {});
       if (payload?.type === 'accepted' && payload?.acceptedBy) {
         toast.success(`${payload.acceptedBy} accepted your friend request`);
       }
@@ -309,13 +378,18 @@ export default function AppLayout() {
           id: 'load-server-data',
           action: { label: 'Retry', onClick: loadServerData },
         });
-      serverApi.getChannels(serverId)
+      serverApi
+        .getChannels(serverId)
         .then(({ categories, uncategorized }) => setChannelData(categories, uncategorized))
         .catch(failed);
-      serverApi.getUnreadCounts(serverId)
+      serverApi
+        .getUnreadCounts(serverId)
         .then(({ unreadCounts }) => setUnreadCounts(unreadCounts))
-        .catch(() => { /* counts are a nicety; channels still work without them */ });
-      serverApi.getMembers(serverId, { limit: 200 })
+        .catch(() => {
+          /* counts are a nicety; channels still work without them */
+        });
+      serverApi
+        .getMembers(serverId, { limit: 200 })
         .then(({ members }) => setMembers(members))
         .catch(failed);
     };
@@ -345,17 +419,21 @@ export default function AppLayout() {
         const conv = convs.find((c) => c._id === effectiveChannelId);
         if (conv) useDMStore.getState().setCurrentConversation(conv);
         else {
-          dmApi.getConversations().then(({ conversations: c }) => {
-            useDMStore.getState().setConversations(c);
-            const found = c.find((x) => x._id === effectiveChannelId);
-            if (found) useDMStore.getState().setCurrentConversation(found);
-          }).catch(() => navigate('/channels'));
+          dmApi
+            .getConversations()
+            .then(({ conversations: c }) => {
+              useDMStore.getState().setConversations(c);
+              const found = c.find((x) => x._id === effectiveChannelId);
+              if (found) useDMStore.getState().setCurrentConversation(found);
+            })
+            .catch(() => navigate('/channels'));
         }
       }
       setUrlRestored(true);
       return;
     }
-    serverApi.getServer(effectiveServerId)
+    serverApi
+      .getServer(effectiveServerId)
       .then(({ server }) => {
         addServer(server);
         setCurrentServer(server);
@@ -366,17 +444,20 @@ export default function AppLayout() {
           setUrlRestored(true);
           return;
         }
-        serverApi.getChannels(server._id).then(({ categories: cats, uncategorized }) => {
-          setChannelData(cats, uncategorized);
-          const allChannels = [...uncategorized, ...cats.flatMap((c) => c.channels || [])];
-          const ch = allChannels.find((c) => c._id === effectiveChannelId);
-          if (ch && ch.type === 'text') {
-            setCurrentChannel(ch);
-          } else if (!ch) {
-            navigate(`/channels/${effectiveServerId}`);
-          }
-          setUrlRestored(true);
-        }).catch(() => navigate('/channels'));
+        serverApi
+          .getChannels(server._id)
+          .then(({ categories: cats, uncategorized }) => {
+            setChannelData(cats, uncategorized);
+            const allChannels = [...uncategorized, ...cats.flatMap((c) => c.channels || [])];
+            const ch = allChannels.find((c) => c._id === effectiveChannelId);
+            if (ch && ch.type === 'text') {
+              setCurrentChannel(ch);
+            } else if (!ch) {
+              navigate(`/channels/${effectiveServerId}`);
+            }
+            setUrlRestored(true);
+          })
+          .catch(() => navigate('/channels'));
       })
       .catch(() => navigate('/channels'));
   }, [effectiveServerId, effectiveChannelId, setCurrentServer, setCurrentChannel, setChannelData, addServer, navigate]);
@@ -416,24 +497,27 @@ export default function AppLayout() {
     setCurrentChannel(text.find((c) => c._id === lastId) ?? text[0]);
   }, [urlRestored, appView, currentServer, currentChannel, categories, uncategorizedChannels, setCurrentChannel]);
 
-  const loadMessages = useCallback(async (channelId: string) => {
-    setCurrentChannelId(channelId);
+  const loadMessages = useCallback(
+    async (channelId: string) => {
+      setCurrentChannelId(channelId);
 
-    if (hasCachedMessages(channelId)) {
-      setLoading(false);
-      return;
-    }
+      if (hasCachedMessages(channelId)) {
+        setLoading(false);
+        return;
+      }
 
-    setLoading(true);
-    try {
-      const { messages } = await messageApi.getMessages(channelId);
-      setMessages(channelId, messages, messages.length >= 50);
-    } catch (error) {
-      console.error('Failed to load messages:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [setMessages, setHasMore, setLoading, setCurrentChannelId, hasCachedMessages]);
+      setLoading(true);
+      try {
+        const { messages } = await messageApi.getMessages(channelId);
+        setMessages(channelId, messages, messages.length >= 50);
+      } catch (error) {
+        console.error('Failed to load messages:', error);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [setMessages, setHasMore, setLoading, setCurrentChannelId, hasCachedMessages]
+  );
 
   useEffect(() => {
     if (!currentChannel) {
@@ -450,9 +534,12 @@ export default function AppLayout() {
     loadMessages(channelId);
 
     if (currentChannel.type === 'text') {
-      serverApi.markChannelRead(channelId)
+      serverApi
+        .markChannelRead(channelId)
         .then(() => window.dispatchEvent(new Event(INBOX_REFRESH_EVENT)))
-        .catch(() => { /* the unread mark is best-effort */ });
+        .catch(() => {
+          /* the unread mark is best-effort */
+        });
       clearUnread(channelId);
     }
 
@@ -514,7 +601,9 @@ export default function AppLayout() {
         useDMStore.getState().setConversations(convs);
         const found = convs.find((c) => c._id === conversationId);
         if (found) setCurrentConversation(found);
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     }
   };
 
@@ -550,7 +639,9 @@ export default function AppLayout() {
     try {
       const { authApi } = await import('../../services/api/auth.api');
       await authApi.logout();
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
     authLogout();
   };
 
@@ -583,7 +674,10 @@ export default function AppLayout() {
               {/* Center (wide) voice view like original (figure 1) */}
               {voiceConnected && voicePanelMode === 'center' ? (
                 <div className="flex-1 flex min-w-0">
-                  <VoiceCallView onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)} onMinimize={() => setVoicePanelMode('dock')} />
+                  <VoiceCallView
+                    onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)}
+                    onMinimize={() => setVoicePanelMode('dock')}
+                  />
                 </div>
               ) : (
                 <>
@@ -592,7 +686,9 @@ export default function AppLayout() {
                     membersOpen={membersVisible}
                     onToggleMembers={toggleMembers}
                   />
-                  {currentServer && membersVisible && <MemberList onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)} />}
+                  {currentServer && membersVisible && (
+                    <MemberList onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)} />
+                  )}
                 </>
               )}
 
@@ -600,7 +696,10 @@ export default function AppLayout() {
               {voiceConnected && voicePanelMode !== 'center' && (
                 <div
                   className="fixed z-30"
-                  style={{ right: currentServer && membersVisible ? 256 : 16, bottom: voicePanelMode === 'dock' ? 92 : 16 }}
+                  style={{
+                    right: currentServer && membersVisible ? 256 : 16,
+                    bottom: voicePanelMode === 'dock' ? 92 : 16,
+                  }}
                 >
                   {/* Bubble (small) */}
                   {voicePanelMode === 'bubble' && (
@@ -611,7 +710,9 @@ export default function AppLayout() {
                       title="Open the call"
                     >
                       <span className="w-2 h-2 rounded-full bg-online" aria-hidden="true" />
-                      <span className="text-sm font-semibold truncate max-w-[220px]">{voiceChannelName || 'Voice channel'}</span>
+                      <span className="text-sm font-semibold truncate max-w-[220px]">
+                        {voiceChannelName || 'Voice channel'}
+                      </span>
                       <Maximize2 className="w-3.5 h-3.5 text-fg-3" />
                     </button>
                   )}
@@ -625,10 +726,22 @@ export default function AppLayout() {
                           <span className="text-fg font-semibold truncate">{voiceChannelName || 'Voice channel'}</span>
                         </div>
                         <div className="flex items-center gap-0.5">
-                          <button type="button" onClick={() => setVoicePanelMode('center')} aria-label="Expand call" title="Expand" className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer">
+                          <button
+                            type="button"
+                            onClick={() => setVoicePanelMode('center')}
+                            aria-label="Expand call"
+                            title="Expand"
+                            className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer"
+                          >
                             <Maximize2 className="w-4 h-4" />
                           </button>
-                          <button type="button" onClick={() => setVoicePanelMode('bubble')} aria-label="Shrink to a pill" title="Shrink" className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer">
+                          <button
+                            type="button"
+                            onClick={() => setVoicePanelMode('bubble')}
+                            aria-label="Shrink to a pill"
+                            title="Shrink"
+                            className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer"
+                          >
                             <Minimize2 className="w-4 h-4" />
                           </button>
                         </div>
@@ -646,8 +759,9 @@ export default function AppLayout() {
           <>
             {/* Mobile/Tablet: overlay sidebars */}
             <div
-              className={`fixed inset-0 z-40 transition-opacity duration-200 ${channelSidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-                }`}
+              className={`fixed inset-0 z-40 transition-opacity duration-200 ${
+                channelSidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+              }`}
             >
               <div
                 className="absolute inset-0 bg-black/60"
@@ -656,8 +770,9 @@ export default function AppLayout() {
               />
               <div
                 {...({ inert: channelSidebarOpen ? undefined : '' } as Record<string, string | undefined>)}
-                className={`absolute ${isTabletOrLarger ? 'left-[72px]' : 'left-0'} top-0 bottom-0 bg-surface flex z-50 shadow-[var(--shadow-pop)] transition-transform duration-200 ${channelSidebarOpen ? 'translate-x-0' : '-translate-x-full'
-                  }`}
+                className={`absolute ${isTabletOrLarger ? 'left-[72px]' : 'left-0'} top-0 bottom-0 bg-surface flex z-50 shadow-[var(--shadow-pop)] transition-transform duration-200 ${
+                  channelSidebarOpen ? 'translate-x-0' : '-translate-x-full'
+                }`}
                 role="navigation"
                 aria-label="Channel list"
               >
@@ -694,8 +809,9 @@ export default function AppLayout() {
 
             {currentServer && (
               <div
-                className={`fixed inset-0 z-40 transition-opacity duration-200 ${memberListOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-                  }`}
+                className={`fixed inset-0 z-40 transition-opacity duration-200 ${
+                  memberListOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+                }`}
               >
                 <div
                   className="absolute inset-0 bg-black/60"
@@ -704,8 +820,9 @@ export default function AppLayout() {
                 />
                 <div
                   {...({ inert: memberListOpen ? undefined : '' } as Record<string, string | undefined>)}
-                  className={`absolute right-0 top-0 bottom-0 w-60 bg-surface z-50 shadow-[var(--shadow-pop)] transition-transform duration-200 ${memberListOpen ? 'translate-x-0' : 'translate-x-full'
-                    }`}
+                  className={`absolute right-0 top-0 bottom-0 w-60 bg-surface z-50 shadow-[var(--shadow-pop)] transition-transform duration-200 ${
+                    memberListOpen ? 'translate-x-0' : 'translate-x-full'
+                  }`}
                   role="complementary"
                   aria-label="Member list"
                 >
@@ -744,9 +861,15 @@ export default function AppLayout() {
               <div className="flex-1 relative overflow-hidden flex items-center justify-center bg-bg">
                 <AmbientField contained />
                 <div className="relative text-center px-6">
-                  <h2 className="text-[26px] leading-tight font-bold tracking-[-0.02em] text-fg">Pick a conversation</h2>
-                  <p className="mt-3 text-fg-3 text-[15px] max-w-[36ch] mx-auto">Your direct messages are listed on the left. Start a new one from Friends.</p>
-                  <button type="button" onClick={handleSelectFriends} className="btn-primary mt-6">Go to Friends</button>
+                  <h2 className="text-[26px] leading-tight font-bold tracking-[-0.02em] text-fg">
+                    Pick a conversation
+                  </h2>
+                  <p className="mt-3 text-fg-3 text-[15px] max-w-[36ch] mx-auto">
+                    Your direct messages are listed on the left. Start a new one from Friends.
+                  </p>
+                  <button type="button" onClick={handleSelectFriends} className="btn-primary mt-6">
+                    Go to Friends
+                  </button>
                 </div>
               </div>
             </div>
@@ -756,18 +879,16 @@ export default function AppLayout() {
         <>
           {/* Mobile: DM sidebar overlay + menu button in chat */}
           <div
-            className={`fixed inset-0 z-40 transition-opacity duration-200 ${dmSidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-              }`}
+            className={`fixed inset-0 z-40 transition-opacity duration-200 ${
+              dmSidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+            }`}
           >
-            <div
-              className="absolute inset-0 bg-black/60"
-              onClick={() => setDmSidebarOpen(false)}
-              aria-hidden="true"
-            />
+            <div className="absolute inset-0 bg-black/60" onClick={() => setDmSidebarOpen(false)} aria-hidden="true" />
             <div
               {...({ inert: dmSidebarOpen ? undefined : '' } as Record<string, string | undefined>)}
-              className={`absolute ${isTabletOrLarger ? 'left-[72px]' : 'left-0'} top-0 bottom-0 bg-surface flex z-50 shadow-[var(--shadow-pop)] transition-transform duration-200 ${dmSidebarOpen ? 'translate-x-0' : '-translate-x-full'
-                }`}
+              className={`absolute ${isTabletOrLarger ? 'left-[72px]' : 'left-0'} top-0 bottom-0 bg-surface flex z-50 shadow-[var(--shadow-pop)] transition-transform duration-200 ${
+                dmSidebarOpen ? 'translate-x-0' : '-translate-x-full'
+              }`}
               role="navigation"
               aria-label="Direct messages"
             >
@@ -802,9 +923,15 @@ export default function AppLayout() {
               <div className="flex-1 relative overflow-hidden flex items-center justify-center bg-bg">
                 <AmbientField contained />
                 <div className="relative text-center px-6">
-                  <h2 className="text-[26px] leading-tight font-bold tracking-[-0.02em] text-fg">Pick a conversation</h2>
-                  <p className="mt-3 text-fg-3 text-[15px] max-w-[36ch] mx-auto">Your direct messages are listed on the left. Start a new one from Friends.</p>
-                  <button type="button" onClick={handleSelectFriends} className="btn-primary mt-6">Go to Friends</button>
+                  <h2 className="text-[26px] leading-tight font-bold tracking-[-0.02em] text-fg">
+                    Pick a conversation
+                  </h2>
+                  <p className="mt-3 text-fg-3 text-[15px] max-w-[36ch] mx-auto">
+                    Your direct messages are listed on the left. Start a new one from Friends.
+                  </p>
+                  <button type="button" onClick={handleSelectFriends} className="btn-primary mt-6">
+                    Go to Friends
+                  </button>
                 </div>
               </div>
             </div>
@@ -825,10 +952,10 @@ export default function AppLayout() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="p-6">
-              <h3 id="logout-title" className="text-fg font-bold text-lg mb-2">Log Out</h3>
-              <p className="text-fg-2 text-sm">
-                Are you sure you want to log out from Camp on this device?
-              </p>
+              <h3 id="logout-title" className="text-fg font-bold text-lg mb-2">
+                Log Out
+              </h3>
+              <p className="text-fg-2 text-sm">Are you sure you want to log out from Camp on this device?</p>
             </div>
             <div className="bg-surface-2 px-6 py-4 flex gap-3 justify-end">
               <button

@@ -36,7 +36,18 @@ export async function createServer(req: Request, res: Response): Promise<void> {
     const server = await Server.create({
       name: result.data.name,
       ownerId: userId,
-      members: [{ userId, role: 'admin', customRoleIds: [], isBooster: false, isVip: false, joinedAt: new Date(), nickname: '', mutedUntil: null }],
+      members: [
+        {
+          userId,
+          role: 'admin',
+          customRoleIds: [],
+          isBooster: false,
+          isVip: false,
+          joinedAt: new Date(),
+          nickname: '',
+          mutedUntil: null,
+        },
+      ],
     });
 
     const roleIds = await initDefaultRoles(String(server._id));
@@ -46,14 +57,19 @@ export async function createServer(req: Request, res: Response): Promise<void> {
     for (let catPos = 0; catPos < template.categories.length; catPos++) {
       const tCat = template.categories[catPos];
       const category = await Category.create({
-        name: tCat.name, serverId: server._id, position: catPos,
+        name: tCat.name,
+        serverId: server._id,
+        position: catPos,
       });
 
       for (let chPos = 0; chPos < tCat.channels.length; chPos++) {
         const tCh = tCat.channels[chPos];
         const channel = await Channel.create({
-          name: tCh.name, type: tCh.type, serverId: server._id,
-          categoryId: category._id, position: chPos,
+          name: tCh.name,
+          type: tCh.type,
+          serverId: server._id,
+          categoryId: category._id,
+          position: chPos,
         });
         category.channels.push(channel._id as any);
         server.channels.push(channel._id as any);
@@ -115,9 +131,13 @@ export async function updateServer(req: Request, res: Response): Promise<void> {
 
   try {
     const server = await Server.findById(serverId);
-    if (!server) { res.status(404).json({ error: 'Server not found' }); return; }
+    if (!server) {
+      res.status(404).json({ error: 'Server not found' });
+      return;
+    }
     if (server.ownerId.toString() !== userId) {
-      res.status(403).json({ error: 'Only the server owner can update settings' }); return;
+      res.status(403).json({ error: 'Only the server owner can update settings' });
+      return;
     }
 
     const updates: Record<string, unknown> = {};
@@ -140,9 +160,13 @@ export async function regenerateInviteCode(req: Request, res: Response): Promise
 
   try {
     const server = await Server.findById(serverId);
-    if (!server) { res.status(404).json({ error: 'Server not found' }); return; }
+    if (!server) {
+      res.status(404).json({ error: 'Server not found' });
+      return;
+    }
     if (server.ownerId.toString() !== userId) {
-      res.status(403).json({ error: 'Only the server owner can regenerate invite link' }); return;
+      res.status(403).json({ error: 'Only the server owner can regenerate invite link' });
+      return;
     }
 
     server.inviteCode = crypto.randomBytes(4).toString('hex');
@@ -160,9 +184,13 @@ export async function deleteServer(req: Request, res: Response): Promise<void> {
 
   try {
     const server = await Server.findById(serverId);
-    if (!server) { res.status(404).json({ error: 'Server not found' }); return; }
+    if (!server) {
+      res.status(404).json({ error: 'Server not found' });
+      return;
+    }
     if (server.ownerId.toString() !== userId) {
-      res.status(403).json({ error: 'Only the server owner can delete the server' }); return;
+      res.status(403).json({ error: 'Only the server owner can delete the server' });
+      return;
     }
 
     await Channel.deleteMany({ serverId });
@@ -184,17 +212,32 @@ export async function joinServerByInvite(req: Request, res: Response): Promise<v
 
   try {
     const server = await Server.findOne({ inviteCode });
-    if (!server) { res.status(404).json({ error: 'Invalid invite code' }); return; }
+    if (!server) {
+      res.status(404).json({ error: 'Invalid invite code' });
+      return;
+    }
 
     const banned = await Ban.findOne({ serverId: server._id, userId });
-    if (banned) { res.status(403).json({ error: 'You are banned from this server' }); return; }
+    if (banned) {
+      res.status(403).json({ error: 'You are banned from this server' });
+      return;
+    }
 
     const alreadyMember = server.members.some((m) => m.userId.toString() === userId);
-    if (alreadyMember) { res.json({ server, alreadyMember: true }); return; }
+    if (alreadyMember) {
+      res.json({ server, alreadyMember: true });
+      return;
+    }
 
     server.members.push({
-      userId: userId as any, role: 'member', customRoleIds: [], isBooster: false, isVip: false,
-      joinedAt: new Date(), nickname: '', mutedUntil: null,
+      userId: userId as any,
+      role: 'member',
+      customRoleIds: [],
+      isBooster: false,
+      isVip: false,
+      joinedAt: new Date(),
+      nickname: '',
+      mutedUntil: null,
     });
     await server.save();
     await User.findByIdAndUpdate(userId, { $push: { servers: server._id } });
@@ -212,7 +255,10 @@ export async function leaveServer(req: Request, res: Response): Promise<void> {
 
   try {
     const server = await Server.findById(serverId);
-    if (!server) { res.status(404).json({ error: 'Server not found' }); return; }
+    if (!server) {
+      res.status(404).json({ error: 'Server not found' });
+      return;
+    }
 
     if (server.ownerId.toString() === userId) {
       res.status(400).json({ error: 'Server owner cannot leave. Transfer ownership or delete the server.' });
@@ -237,10 +283,16 @@ export async function getServerMembers(req: Request, res: Response): Promise<voi
 
   try {
     const server = await Server.findById(serverId);
-    if (!server) { res.status(404).json({ error: 'Server not found' }); return; }
+    if (!server) {
+      res.status(404).json({ error: 'Server not found' });
+      return;
+    }
 
     const isMember = server.members.some((m) => m.userId.toString() === userId);
-    if (!isMember) { res.status(403).json({ error: 'You are not a member of this server' }); return; }
+    if (!isMember) {
+      res.status(403).json({ error: 'You are not a member of this server' });
+      return;
+    }
 
     const memberIds = server.members.map((m) => m.userId);
     const baseMatch = { _id: { $in: memberIds } };
@@ -252,7 +304,9 @@ export async function getServerMembers(req: Request, res: Response): Promise<voi
     const searchLimit = search ? 100 : limit;
     const users = await User.find(match)
       .select('username displayName avatar banner status activityStatus createdAt')
-      .skip(offset).limit(searchLimit).lean();
+      .skip(offset)
+      .limit(searchLimit)
+      .lean();
 
     // Build role/attribute map from server members
     const memberMap = new Map<string, { role: string; isBooster: boolean; isVip: boolean }>();
@@ -271,9 +325,9 @@ export async function getServerMembers(req: Request, res: Response): Promise<voi
 
     const total = search
       ? await User.countDocuments({
-        _id: { $in: memberIds },
-        $or: [{ displayName: { $regex: search, $options: 'i' } }, { username: { $regex: search, $options: 'i' } }],
-      })
+          _id: { $in: memberIds },
+          $or: [{ displayName: { $regex: search, $options: 'i' } }, { username: { $regex: search, $options: 'i' } }],
+        })
       : memberIds.length;
 
     res.json({ members, total, hasMore: offset + members.length < total });
@@ -288,7 +342,10 @@ export async function getUserServers(req: Request, res: Response): Promise<void>
 
   try {
     const user = await User.findById(userId).populate('servers').lean();
-    if (!user) { res.status(404).json({ error: 'User not found' }); return; }
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
     res.json({ servers: user.servers });
   } catch (error) {
     console.error('Get user servers error:', error);
@@ -308,14 +365,19 @@ export async function transferOwnership(req: Request, res: Response): Promise<vo
 
   try {
     const server = await Server.findById(serverId);
-    if (!server) { res.status(404).json({ error: 'Server not found' }); return; }
+    if (!server) {
+      res.status(404).json({ error: 'Server not found' });
+      return;
+    }
     if (server.ownerId.toString() !== userId) {
-      res.status(403).json({ error: 'Only the server owner can transfer ownership' }); return;
+      res.status(403).json({ error: 'Only the server owner can transfer ownership' });
+      return;
     }
 
     const newOwnerMember = server.members.find((m) => m.userId.toString() === newOwnerId);
     if (!newOwnerMember) {
-      res.status(400).json({ error: 'New owner must be a member of the server' }); return;
+      res.status(400).json({ error: 'New owner must be a member of the server' });
+      return;
     }
 
     // Update roles: new owner becomes admin, old owner becomes member

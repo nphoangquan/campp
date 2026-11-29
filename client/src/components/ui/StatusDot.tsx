@@ -25,12 +25,27 @@ export default function StatusDot({ status = 'offline', ringClass = 'ring-surfac
   const style = size ? { width: size, height: size } : undefined;
   const label = LABEL[s] ?? 'Offline';
   if (s === 'online') return <span role="img" aria-label={label} style={style} className={`${base} bg-online`} />;
-  if (s === 'idle') return <span role="img" aria-label={label} style={style} className={`${base} bg-surface ${size ? 'border-[4px]' : 'border-[3px]'} border-idle`} />;
+  if (s === 'idle')
+    return (
+      <span
+        role="img"
+        aria-label={label}
+        style={style}
+        className={`${base} bg-surface ${size ? 'border-[4px]' : 'border-[3px]'} border-idle`}
+      />
+    );
   if (s === 'dnd')
     return (
       <span role="img" aria-label={label} style={style} className={`${base} bg-dnd flex items-center justify-center`}>
         <span className={size ? 'block w-[9px] h-[3px] bg-white' : 'block w-[6px] h-[2px] bg-white'} />
       </span>
     );
-  return <span role="img" aria-label={label} style={style} className={`${base} bg-surface ${size ? 'border-[3px]' : 'border-2'} border-fg-4`} />;
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      style={style}
+      className={`${base} bg-surface ${size ? 'border-[3px]' : 'border-2'} border-fg-4`}
+    />
+  );
 }

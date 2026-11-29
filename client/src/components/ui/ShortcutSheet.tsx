@@ -74,7 +74,11 @@ export default function ShortcutSheet() {
 
   if (!open) return null;
   return createPortal(
-    <div data-settings-modal className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center px-4" onClick={() => setOpen(false)}>
+    <div
+      data-settings-modal
+      className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center px-4"
+      onClick={() => setOpen(false)}
+    >
       <div
         role="dialog"
         aria-modal="true"
@@ -83,8 +87,15 @@ export default function ShortcutSheet() {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between pl-6 pr-4 pt-5 pb-2">
-          <h2 id="shortcuts-title" className="text-fg font-bold text-[18px] tracking-[-0.01em]">Keyboard shortcuts</h2>
-          <button onClick={() => setOpen(false)} aria-label="Close" autoFocus className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer">
+          <h2 id="shortcuts-title" className="text-fg font-bold text-[18px] tracking-[-0.01em]">
+            Keyboard shortcuts
+          </h2>
+          <button
+            onClick={() => setOpen(false)}
+            aria-label="Close"
+            autoFocus
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>

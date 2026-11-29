@@ -107,7 +107,12 @@ export default function UserProfilePopup({ user, position, onClose, onOpenDM, on
       const h = el?.offsetHeight ?? 320;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const r = position?.rect ?? { left: position?.x ?? vw - 260, right: position?.x ?? vw - 260, top: position?.y ?? 80, bottom: position?.y ?? 80 };
+      const r = position?.rect ?? {
+        left: position?.x ?? vw - 260,
+        right: position?.x ?? vw - 260,
+        top: position?.y ?? 80,
+        bottom: position?.y ?? 80,
+      };
       let left = r.left > vw / 2 ? r.left - POPUP_WIDTH - GAP : r.right + GAP;
       left = Math.max(8, Math.min(left, vw - POPUP_WIDTH - 8));
       const top = Math.max(8, Math.min(r.top, vh - h - 8));
@@ -172,7 +177,8 @@ export default function UserProfilePopup({ user, position, onClose, onOpenDM, on
       setFriends(data.friends, data.incoming, data.outgoing);
       onAddFriend?.();
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || "Couldn't send the request.";
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error || "Couldn't send the request.";
       toast.error(msg);
     } finally {
       setBusy(false);
@@ -230,7 +236,10 @@ export default function UserProfilePopup({ user, position, onClose, onOpenDM, on
             {user.displayName}
           </h3>
           {isServerOwner && (
-            <span title="Server owner" className="shrink-0 inline-flex items-center gap-1 h-6 px-2 rounded-md bg-[color-mix(in_oklab,var(--color-unread)_22%,transparent)] text-fg text-[11px] font-semibold">
+            <span
+              title="Server owner"
+              className="shrink-0 inline-flex items-center gap-1 h-6 px-2 rounded-md bg-[color-mix(in_oklab,var(--color-unread)_22%,transparent)] text-fg text-[11px] font-semibold"
+            >
               <Crown className="w-3 h-3" />
               Owner
             </span>
@@ -239,9 +248,7 @@ export default function UserProfilePopup({ user, position, onClose, onOpenDM, on
         <p className="text-fg-2 text-sm mt-1 truncate">@{user.username}</p>
 
         {user.activityStatus && (
-          <p className="mt-3 text-fg-2 text-sm leading-snug break-words">
-            {user.activityStatus}
-          </p>
+          <p className="mt-3 text-fg-2 text-sm leading-snug break-words">{user.activityStatus}</p>
         )}
 
         {roles.length > 0 && (
@@ -249,8 +256,15 @@ export default function UserProfilePopup({ user, position, onClose, onOpenDM, on
             <p className="text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">Roles</p>
             <ul className="flex flex-wrap gap-1.5" aria-label="Roles">
               {roles.map((r) => (
-                <li key={r._id} className="inline-flex items-center gap-1.5 h-6 px-2 rounded-md bg-surface-2 text-[13px] font-medium text-fg">
-                  <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: r.color }} />
+                <li
+                  key={r._id}
+                  className="inline-flex items-center gap-1.5 h-6 px-2 rounded-md bg-surface-2 text-[13px] font-medium text-fg"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: r.color }}
+                  />
                   {r.name}
                 </li>
               ))}
@@ -295,7 +309,10 @@ export default function UserProfilePopup({ user, position, onClose, onOpenDM, on
                 Message
               </button>
               {isFriend ? (
-                <span title="You're friends" className="h-10 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-surface-2 text-fg-3 text-sm font-medium">
+                <span
+                  title="You're friends"
+                  className="h-10 px-3.5 inline-flex items-center gap-1.5 rounded-lg bg-surface-2 text-fg-3 text-sm font-medium"
+                >
                   <Check className="w-4 h-4" />
                   Friends
                 </span>

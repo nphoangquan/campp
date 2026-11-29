@@ -47,7 +47,8 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const formatTime = (d: string) => new Date(d).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-const formatDate = (d: string) => new Date(d).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
+const formatDate = (d: string) =>
+  new Date(d).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
 const sameDay = (a: string, b: string) => new Date(a).toDateString() === new Date(b).toDateString();
 
 function Avatar({ user, size }: { user: Pick<User, '_id' | 'avatar' | 'displayName'>; size: number }) {
@@ -68,7 +69,17 @@ function Avatar({ user, size }: { user: Pick<User, '_id' | 'avatar' | 'displayNa
 }
 
 export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton }: Props) {
-  const { messages, loading, setMessages, addMessage, setHasMore, setLoading, clearMessages, currentConversation, updateConversationLastMessage } = useDMStore();
+  const {
+    messages,
+    loading,
+    setMessages,
+    addMessage,
+    setHasMore,
+    setLoading,
+    clearMessages,
+    currentConversation,
+    updateConversationLastMessage,
+  } = useDMStore();
   const user = useAuthStore((s) => s.user);
   const [input, setInput] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<Attachment[]>([]);
@@ -89,7 +100,10 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
     if (hit) {
       hit.users = hit.users.includes(me) ? hit.users.filter((u) => u !== me) : [...hit.users, me];
     } else next.push({ emoji, users: [me] });
-    updateReactions(messageId, next.filter((r) => r.users.length > 0));
+    updateReactions(
+      messageId,
+      next.filter((r) => r.users.length > 0)
+    );
     getSocket()?.emit('toggleDMReaction', { messageId, emoji }, (res: { success: boolean; error?: string }) => {
       if (!res?.success) {
         updateReactions(messageId, msg.reactions ?? []);
@@ -182,13 +196,21 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
     const draftAttachments = pendingAttachments;
     socket.emit(
       'sendDM',
-      { conversationId, content: content || '', attachments: pendingAttachments.length > 0 ? pendingAttachments : undefined },
+      {
+        conversationId,
+        content: content || '',
+        attachments: pendingAttachments.length > 0 ? pendingAttachments : undefined,
+      },
       (res: { success?: boolean; error?: string }) => {
         if (!res?.success) {
           // Put the words back so nothing typed is lost.
           setInput((now) => (now ? now : draft));
           setPendingAttachments((now) => (now.length ? now : draftAttachments));
-          toast.error(res?.error ? `${res.error}. Your message is back in the box.` : "Couldn't send. Your message is back in the box.");
+          toast.error(
+            res?.error
+              ? `${res.error}. Your message is back in the box.`
+              : "Couldn't send. Your message is back in the box."
+          );
         }
       }
     );
@@ -218,7 +240,9 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
 
   const visible = messages.filter((m) => !m.deleted);
   const lastMineId = [...visible].reverse().find((m) => m.authorId._id === user?._id)?._id;
-  const firstUnreadId = visible.find((m) => m.authorId._id !== user?._id && !(m.readBy || []).includes(user?._id || ''))?._id;
+  const firstUnreadId = visible.find(
+    (m) => m.authorId._id !== user?._id && !(m.readBy || []).includes(user?._id || '')
+  )?._id;
 
   const showHeaderFor = (msg: DirectMessage, i: number) => {
     if (i === 0) return true;
@@ -228,7 +252,8 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
     return new Date(msg.createdAt).getTime() - new Date(prev.createdAt).getTime() > 5 * 60 * 1000;
   };
 
-  const headerBtn = 'w-10 h-10 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer';
+  const headerBtn =
+    'w-10 h-10 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer';
 
   return (
     <div className="flex-1 flex flex-col bg-bg min-w-0 overflow-hidden">
@@ -250,7 +275,9 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
               <Avatar user={otherUser} size={28} />
               <StatusDot status={otherStatus} className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5" />
             </span>
-            <span style={nameStyle(otherUser._id)} className="font-semibold text-[15px] truncate">{otherUser.displayName}</span>
+            <span style={nameStyle(otherUser._id)} className="font-semibold text-[15px] truncate">
+              {otherUser.displayName}
+            </span>
             <span className="hidden sm:inline text-fg-3 text-[13px] shrink-0">{STATUS_LABEL[otherStatus]}</span>
           </button>
         ) : (
@@ -282,10 +309,13 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
             {otherUser && (
               <div className="pt-10 pb-4 px-3">
                 <Avatar user={otherUser} size={72} />
-                <h2 className="mt-4 text-[28px] leading-tight font-bold tracking-[-0.02em] text-fg">{otherUser.displayName}</h2>
+                <h2 className="mt-4 text-[28px] leading-tight font-bold tracking-[-0.02em] text-fg">
+                  {otherUser.displayName}
+                </h2>
                 <p className="text-fg-3 text-[15px] mt-0.5">@{otherUser.username}</p>
                 <p className="text-fg-2 text-[15px] mt-3 max-w-[60ch]">
-                  This is the start of your conversation with <span className="font-semibold text-fg">{otherUser.displayName}</span>.
+                  This is the start of your conversation with{' '}
+                  <span className="font-semibold text-fg">{otherUser.displayName}</span>.
                   {visible.length === 0 && ' Say hi.'}
                 </p>
                 <button
@@ -309,16 +339,24 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
               return (
                 <div key={msg._id}>
                   {showDate && (
-                    <div className="flex items-center gap-3 mt-6 mb-2 px-3" role="separator" aria-label={formatDate(msg.createdAt)}>
+                    <div
+                      className="flex items-center gap-3 mt-6 mb-2 px-3"
+                      role="separator"
+                      aria-label={formatDate(msg.createdAt)}
+                    >
                       <div className="flex-1 h-px bg-line-strong" />
-                      <span className="text-fg-4 text-[11px] font-semibold uppercase tracking-[0.08em]">{formatDate(msg.createdAt)}</span>
+                      <span className="text-fg-4 text-[11px] font-semibold uppercase tracking-[0.08em]">
+                        {formatDate(msg.createdAt)}
+                      </span>
                       <div className="flex-1 h-px bg-line-strong" />
                     </div>
                   )}
                   {msg._id === firstUnreadId && (
                     <div className="flex items-center gap-2 my-2 px-3" role="separator" aria-label="New messages">
                       <div className="flex-1 h-px bg-mention" />
-                      <span className="text-mention text-[11px] font-bold uppercase tracking-[0.08em] shrink-0">New messages</span>
+                      <span className="text-mention text-[11px] font-bold uppercase tracking-[0.08em] shrink-0">
+                        New messages
+                      </span>
                     </div>
                   )}
                   <div
@@ -337,12 +375,20 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
                           aria-label={`React with ${emojiLabel(emoji)}`}
                           className="group/q w-8 h-8 flex items-center justify-center rounded-lg hover:bg-surface-2 transition-colors cursor-pointer"
                         >
-                          <AnyEmoji value={emoji} className="w-5 h-5 object-contain transition-transform duration-100 group-hover/q:scale-110 motion-reduce:transform-none" />
+                          <AnyEmoji
+                            value={emoji}
+                            className="w-5 h-5 object-contain transition-transform duration-100 group-hover/q:scale-110 motion-reduce:transform-none"
+                          />
                         </button>
                       ))}
                       <span aria-hidden="true" className="w-px h-5 mx-0.5 bg-line-strong" />
                       <button
-                        onClick={(e) => setReactPicker({ id: msg._id, rect: (e.currentTarget as HTMLElement).getBoundingClientRect() })}
+                        onClick={(e) =>
+                          setReactPicker({
+                            id: msg._id,
+                            rect: (e.currentTarget as HTMLElement).getBoundingClientRect(),
+                          })
+                        }
                         title="Add reaction"
                         aria-label="Add reaction"
                         className="w-8 h-8 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer"
@@ -362,7 +408,10 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
                         </button>
                       ) : (
                         <div className="relative w-10 flex-shrink-0" aria-hidden="true">
-                          <span title={formatTime(msg.createdAt)} className="absolute inset-x-0 top-0 h-[23px] flex items-center justify-center whitespace-nowrap text-fg-4 text-[10px] leading-none tabular-nums opacity-0 group-hover/msg:opacity-100 transition-opacity">
+                          <span
+                            title={formatTime(msg.createdAt)}
+                            className="absolute inset-x-0 top-0 h-[23px] flex items-center justify-center whitespace-nowrap text-fg-4 text-[10px] leading-none tabular-nums opacity-0 group-hover/msg:opacity-100 transition-opacity"
+                          >
                             {gutterTime(msg.createdAt)}
                           </span>
                         </div>
@@ -386,12 +435,16 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
                             <div className="text-fg text-[15px] leading-[1.55] break-words [overflow-wrap:anywhere]">
                               <MarkdownContent content={msg.content} />
                             </div>
-                            {extractUrls(msg.content).slice(0, 3).map((url) => (
-                              <LinkPreview key={url} url={url} />
-                            ))}
+                            {extractUrls(msg.content)
+                              .slice(0, 3)
+                              .map((url) => (
+                                <LinkPreview key={url} url={url} />
+                              ))}
                           </>
                         )}
-                        {msg.attachments?.length > 0 && <AttachmentList attachments={msg.attachments} onClickImage={setLightboxUrl} />}
+                        {msg.attachments?.length > 0 && (
+                          <AttachmentList attachments={msg.attachments} onClickImage={setLightboxUrl} />
+                        )}
                         <ReactionChips
                           reactions={msg.reactions ?? []}
                           meId={user?._id}
@@ -400,7 +453,11 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
                         />
                         {msg._id === lastMineId && (
                           <p className="mt-0.5 flex items-center gap-1 text-[11px] text-fg-4" aria-live="polite">
-                            {isRead ? <CheckCheck className="w-3.5 h-3.5 text-fg-3" /> : <Check className="w-3.5 h-3.5" />}
+                            {isRead ? (
+                              <CheckCheck className="w-3.5 h-3.5 text-fg-3" />
+                            ) : (
+                              <Check className="w-3.5 h-3.5" />
+                            )}
                             {isRead ? 'Seen' : 'Sent'}
                           </p>
                         )}
@@ -421,7 +478,12 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
           {pendingAttachments.map((att, i) => (
             <div key={i} className="relative group bg-surface rounded-xl overflow-hidden shadow-[var(--shadow-soft)]">
               {att.type === 'image' ? (
-                <img src={att.url} alt={att.name} onClick={() => setLightboxUrl(att.url)} className="max-w-[200px] max-h-[150px] object-cover cursor-pointer hover:brightness-105 transition-all" />
+                <img
+                  src={att.url}
+                  alt={att.name}
+                  onClick={() => setLightboxUrl(att.url)}
+                  className="max-w-[200px] max-h-[150px] object-cover cursor-pointer hover:brightness-105 transition-all"
+                />
               ) : (
                 <div className="w-[180px] h-[60px] flex items-center gap-2 px-3">
                   <FileText className="w-6 h-6 text-fg-3 shrink-0" />
@@ -456,7 +518,14 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
               <Paperclip className="w-5 h-5" />
             )}
           </button>
-          <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileUpload} accept="image/*,video/*,.pdf,.txt,.zip,.rar" />
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={handleFileUpload}
+            accept="image/*,video/*,.pdf,.txt,.zip,.rar"
+          />
           <input
             ref={inputRef}
             type="text"
@@ -524,36 +593,64 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
         />
       )}
 
-      {profile && (
-        <UserProfilePopup user={profile.user} position={profile.position} onClose={() => setProfile(null)} />
-      )}
+      {profile && <UserProfilePopup user={profile.user} position={profile.position} onClose={() => setProfile(null)} />}
 
       {lightboxUrl && (
-        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 cursor-pointer" onClick={() => setLightboxUrl(null)}>
-          <button aria-label="Close preview" className="absolute top-4 right-4 w-10 h-10 rounded-lg flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 cursor-pointer" onClick={() => setLightboxUrl(null)}>
+        <div
+          className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 cursor-pointer"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <button
+            aria-label="Close preview"
+            className="absolute top-4 right-4 w-10 h-10 rounded-lg flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 cursor-pointer"
+            onClick={() => setLightboxUrl(null)}
+          >
             <X className="w-6 h-6" />
           </button>
-          <img src={lightboxUrl} alt="Preview" className="max-w-[90vw] max-h-[90vh] object-contain rounded-lg" onClick={(e) => e.stopPropagation()} />
+          <img
+            src={lightboxUrl}
+            alt="Preview"
+            className="max-w-[90vw] max-h-[90vh] object-contain rounded-lg"
+            onClick={(e) => e.stopPropagation()}
+          />
         </div>
       )}
     </div>
   );
 }
 
-function AttachmentList({ attachments, onClickImage }: { attachments: Attachment[]; onClickImage: (url: string) => void }) {
+function AttachmentList({
+  attachments,
+  onClickImage,
+}: {
+  attachments: Attachment[];
+  onClickImage: (url: string) => void;
+}) {
   return (
     <div className="flex flex-wrap gap-2 mt-1">
       {attachments.map((att, i) => {
         if (att.type === 'image') {
           return (
-            <img key={i} src={att.url} alt={att.name} onClick={() => onClickImage(att.url)} className="max-w-[400px] max-h-[300px] object-cover rounded-xl cursor-pointer hover:brightness-105 transition-all" />
+            <img
+              key={i}
+              src={att.url}
+              alt={att.name}
+              onClick={() => onClickImage(att.url)}
+              className="max-w-[400px] max-h-[300px] object-cover rounded-xl cursor-pointer hover:brightness-105 transition-all"
+            />
           );
         }
         if (att.type === 'video') {
           return <video key={i} src={att.url} controls className="max-w-[400px] max-h-[300px] rounded-xl" />;
         }
         return (
-          <a key={i} href={att.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2.5 bg-surface rounded-xl px-3 py-2.5 shadow-[var(--shadow-soft)] hover:bg-surface-2 transition-colors">
+          <a
+            key={i}
+            href={att.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-2.5 bg-surface rounded-xl px-3 py-2.5 shadow-[var(--shadow-soft)] hover:bg-surface-2 transition-colors"
+          >
             <FileText className="w-5 h-5 text-fg-3" />
             <span className="text-link text-sm hover:underline">{att.name}</span>
           </a>

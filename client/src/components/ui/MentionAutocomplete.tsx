@@ -6,10 +6,7 @@ import type { User } from '../../types';
 import type { Role } from '../../types';
 
 type MentionOption =
-  | { type: 'member'; user: User }
-  | { type: 'everyone' }
-  | { type: 'here' }
-  | { type: 'role'; role: Role };
+  { type: 'member'; user: User } | { type: 'everyone' } | { type: 'here' } | { type: 'role'; role: Role };
 
 const MAX_VISIBLE_MEMBERS = 50;
 const MAX_VISIBLE_ROLES = 15;
@@ -24,7 +21,6 @@ function getMentionQuery(value: string, cursorPos: number): { query: string; sta
   const query = textBefore.slice(atIndex + 1);
   return { query: query.toLowerCase(), start: atIndex };
 }
-
 
 interface Props {
   inputRef: React.RefObject<HTMLInputElement | null>;
@@ -71,16 +67,13 @@ export default function MentionAutocomplete({
     const filteredMembers = members
       .filter(
         (m) =>
-          m._id !== currentUserId &&
-          (m.displayName?.toLowerCase().includes(q) || m.username?.toLowerCase().includes(q))
+          m._id !== currentUserId && (m.displayName?.toLowerCase().includes(q) || m.username?.toLowerCase().includes(q))
       )
       .slice(0, MAX_VISIBLE_MEMBERS);
     filteredMembers.forEach((user) => result.push({ type: 'member', user }));
 
     const filteredRoles = roles
-      .filter(
-        (r) => !r.isSystemRole && (r.name?.toLowerCase().includes(q) || r.name?.toLowerCase().startsWith(q))
-      )
+      .filter((r) => !r.isSystemRole && (r.name?.toLowerCase().includes(q) || r.name?.toLowerCase().startsWith(q)))
       .slice(0, MAX_VISIBLE_ROLES);
     filteredRoles.forEach((role) => result.push({ type: 'role', role }));
 
@@ -116,35 +109,38 @@ export default function MentionAutocomplete({
     itemRefs.current[selectedIndex]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [selectedIndex, position, options.length]);
 
-  const handleSelect = useCallback((opt: MentionOption) => {
-    const el = inputRef.current;
-    if (!el) return;
-    const parsed = getMentionQuery(value, el.selectionStart ?? value.length);
-    if (!parsed) return;
+  const handleSelect = useCallback(
+    (opt: MentionOption) => {
+      const el = inputRef.current;
+      if (!el) return;
+      const parsed = getMentionQuery(value, el.selectionStart ?? value.length);
+      if (!parsed) return;
 
-    let insert = '';
-    if (opt.type === 'member') {
-      insert = `@${opt.user.username}`;
-    } else if (opt.type === 'everyone') {
-      insert = '@everyone';
-    } else if (opt.type === 'here') {
-      insert = '@here';
-    } else if (opt.type === 'role') {
-      insert = `@${opt.role.name}`;
-    }
+      let insert = '';
+      if (opt.type === 'member') {
+        insert = `@${opt.user.username}`;
+      } else if (opt.type === 'everyone') {
+        insert = '@everyone';
+      } else if (opt.type === 'here') {
+        insert = '@here';
+      } else if (opt.type === 'role') {
+        insert = `@${opt.role.name}`;
+      }
 
-    const before = value.slice(0, parsed.start);
-    const after = value.slice(el.selectionStart ?? value.length);
-    const newValue = before + insert + ' ' + after;
-    onChange(newValue);
-    setPosition(null);
-    onClose?.();
-    requestAnimationFrame(() => {
-      el.focus();
-      const pos = parsed.start + insert.length + 1;
-      el.setSelectionRange(pos, pos);
-    });
-  }, [value, onChange, onClose, inputRef]);
+      const before = value.slice(0, parsed.start);
+      const after = value.slice(el.selectionStart ?? value.length);
+      const newValue = before + insert + ' ' + after;
+      onChange(newValue);
+      setPosition(null);
+      onClose?.();
+      requestAnimationFrame(() => {
+        el.focus();
+        const pos = parsed.start + insert.length + 1;
+        el.setSelectionRange(pos, pos);
+      });
+    },
+    [value, onChange, onClose, inputRef]
+  );
 
   useEffect(() => {
     if (!position || options.length === 0) return;
@@ -177,9 +173,7 @@ export default function MentionAutocomplete({
 
   const el = inputRef.current;
   const parsed = el ? getMentionQuery(value, el.selectionStart ?? value.length) : null;
-  const headerLabel = parsed?.query
-    ? `MEMBERS MATCHING @${parsed.query.toUpperCase()}`
-    : 'MEMBERS & ROLES';
+  const headerLabel = parsed?.query ? `MEMBERS MATCHING @${parsed.query.toUpperCase()}` : 'MEMBERS & ROLES';
 
   const content = (
     <div
@@ -194,29 +188,27 @@ export default function MentionAutocomplete({
       }}
     >
       <div className="px-3 pt-2.5 pb-1.5 shrink-0">
-        <p className="text-fg-3 text-[11px] font-semibold uppercase tracking-[0.08em] truncate">
-          {headerLabel}
-        </p>
+        <p className="text-fg-3 text-[11px] font-semibold uppercase tracking-[0.08em] truncate">{headerLabel}</p>
       </div>
       <div className="overflow-y-auto flex-1 min-h-0 px-1 pb-1" style={{ maxHeight: PANEL_MAX_HEIGHT - 44 }}>
         {options.map((opt, i) => (
           <button
-            key={
-              opt.type === 'member'
-                ? opt.user._id
-                : opt.type === 'role'
-                  ? opt.role._id
-                  : opt.type
-            }
-            ref={(el) => { itemRefs.current[i] = el; }}
+            key={opt.type === 'member' ? opt.user._id : opt.type === 'role' ? opt.role._id : opt.type}
+            ref={(el) => {
+              itemRefs.current[i] = el;
+            }}
             type="button"
             onClick={() => handleSelect(opt)}
-            className={`w-full flex items-center gap-3 px-2.5 h-11 rounded-lg text-left cursor-pointer transition-colors ${i === selectedIndex ? 'bg-surface-2' : 'hover:bg-surface-2'
-              }`}
+            className={`w-full flex items-center gap-3 px-2.5 h-11 rounded-lg text-left cursor-pointer transition-colors ${
+              i === selectedIndex ? 'bg-surface-2' : 'hover:bg-surface-2'
+            }`}
           >
             {opt.type === 'member' ? (
               <>
-                <div style={avatarStyle(opt.user._id)} className="relative w-8 h-8 rounded-full flex items-center justify-center shrink-0">
+                <div
+                  style={avatarStyle(opt.user._id)}
+                  className="relative w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+                >
                   {opt.user.avatar ? (
                     <img src={opt.user.avatar} alt="" className="w-full h-full object-cover rounded-full" />
                   ) : (
@@ -224,15 +216,17 @@ export default function MentionAutocomplete({
                       {opt.user.displayName?.charAt(0)?.toUpperCase() ?? '?'}
                     </span>
                   )}
-                  <StatusDot status={opt.user.status} ringClass={i === selectedIndex ? 'ring-surface-2' : 'ring-surface'} className="absolute -bottom-0.5 -right-0.5" />
+                  <StatusDot
+                    status={opt.user.status}
+                    ringClass={i === selectedIndex ? 'ring-surface-2' : 'ring-surface'}
+                    className="absolute -bottom-0.5 -right-0.5"
+                  />
                 </div>
                 <div className="flex-1 min-w-0 flex items-center justify-between gap-2">
                   <span style={nameStyle(opt.user._id)} className="text-sm font-semibold truncate">
                     {opt.user.displayName || opt.user.username}
                   </span>
-                  <span className="text-fg-3 text-xs truncate shrink-0">
-                    @{opt.user.username}
-                  </span>
+                  <span className="text-fg-3 text-xs truncate shrink-0">@{opt.user.username}</span>
                 </div>
               </>
             ) : opt.type === 'everyone' ? (

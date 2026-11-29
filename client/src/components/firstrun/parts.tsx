@@ -40,7 +40,13 @@ export function Field({ label, hint, error, labelAside, className, ...input }: F
         </label>
         {labelAside}
       </div>
-      <input id={id} className="fr-input" aria-invalid={error ? true : undefined} aria-describedby={describedBy} {...input} />
+      <input
+        id={id}
+        className="fr-input"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        {...input}
+      />
       {error ? (
         <ErrorLine id={errId}>{error}</ErrorLine>
       ) : (
@@ -163,7 +169,10 @@ export function CodeInput({
               'peer-focus:border-t-[5px] peer-focus:border-solid peer-focus:border-tick-now',
             ].join(' ')}
           />
-          <span aria-hidden="true" className="absolute inset-0 rounded-lg pointer-events-none peer-focus:ring-2 peer-focus:ring-fg" />
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 rounded-lg pointer-events-none peer-focus:ring-2 peer-focus:ring-fg"
+          />
         </div>
       ))}
     </div>

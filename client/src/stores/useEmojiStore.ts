@@ -78,13 +78,18 @@ export const useEmojiStore = create<EmojiState>((set, get) => ({
     set((s) => {
       const byId = { ...s.byId };
       delete byId[emojiId];
-      return { byServer: { ...s.byServer, [serverId]: (s.byServer[serverId] ?? []).filter((e) => e._id !== emojiId) }, byId };
+      return {
+        byServer: { ...s.byServer, [serverId]: (s.byServer[serverId] ?? []).filter((e) => e._id !== emojiId) },
+        byId,
+      };
     }),
 
   bump: (key) => {
     const frequent = { ...get().frequent, [key]: (get().frequent[key] ?? 0) + 1 };
     // keep the 60 most used so the store stays small
-    const top = Object.entries(frequent).sort((a, b) => b[1] - a[1]).slice(0, 60);
+    const top = Object.entries(frequent)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 60);
     const next = Object.fromEntries(top);
     set({ frequent: next });
     try {

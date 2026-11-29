@@ -1,12 +1,27 @@
 import { Router } from 'express';
 import { authenticate } from '../middleware/auth.middleware';
 import {
-  createServer, getServer, updateServer, deleteServer,
-  regenerateInviteCode, joinServerByInvite, leaveServer,
-  getServerMembers, getUserServers, getTemplates, transferOwnership,
+  createServer,
+  getServer,
+  updateServer,
+  deleteServer,
+  regenerateInviteCode,
+  joinServerByInvite,
+  leaveServer,
+  getServerMembers,
+  getUserServers,
+  getTemplates,
+  transferOwnership,
 } from '../controllers/server.controller';
 import { createCategory, updateCategory, deleteCategory, reorderCategories } from '../controllers/category.controller';
-import { createChannel, updateChannel, deleteChannel, getServerChannels, updateChannelPermissions, reorderChannels } from '../controllers/channel.controller';
+import {
+  createChannel,
+  updateChannel,
+  deleteChannel,
+  getServerChannels,
+  updateChannelPermissions,
+  reorderChannels,
+} from '../controllers/channel.controller';
 import { getUnreadCounts } from '../controllers/readState.controller';
 import { listEmojis, createEmoji, renameEmoji, deleteEmoji } from '../controllers/emoji.controller';
 

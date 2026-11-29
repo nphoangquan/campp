@@ -1,6 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useEmojiStore } from '../../stores/useEmojiStore';
-import { CUSTOM_EMOJI_RE, DEFAULT_QUICK_REACTIONS, emojiByUnicode, emojiDataReady, loadEmojiData, shortcodeOf, splitEmoji, twemojiUrl } from './emojiCore';
+import {
+  CUSTOM_EMOJI_RE,
+  DEFAULT_QUICK_REACTIONS,
+  emojiByUnicode,
+  emojiDataReady,
+  loadEmojiData,
+  shortcodeOf,
+  splitEmoji,
+  twemojiUrl,
+} from './emojiCore';
 
 /** Loads names once so tooltips read ":thumbsup:" instead of the raw character. */
 function useEmojiNames() {
@@ -8,7 +17,9 @@ function useEmojiNames() {
   useEffect(() => {
     if (emojiDataReady()) return;
     let alive = true;
-    loadEmojiData().then(() => alive && setReady(true)).catch(() => {});
+    loadEmojiData()
+      .then(() => alive && setReady(true))
+      .catch(() => {});
     return () => {
       alive = false;
     };
@@ -70,7 +81,15 @@ export function CustomEmojiGlyph({ id, name, className = 'emoji', tooltip = true
 }
 
 /** Either kind, from the stored string (unicode or `<:name:id>`); used for reactions and previews. */
-export function AnyEmoji({ value, className = 'emoji', tooltip = false }: { value: string; className?: string; tooltip?: boolean }) {
+export function AnyEmoji({
+  value,
+  className = 'emoji',
+  tooltip = false,
+}: {
+  value: string;
+  className?: string;
+  tooltip?: boolean;
+}) {
   useEmojiNames();
   const m = CUSTOM_EMOJI_RE.exec(value);
   if (m) return <CustomEmojiGlyph id={m[3]} name={m[2]} className={className} tooltip={tooltip} />;

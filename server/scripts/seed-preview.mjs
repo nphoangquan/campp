@@ -28,11 +28,27 @@ for (const c of await db.listCollections().toArray()) await db.collection(c.name
 const hash = await bcrypt.hash(PASSWORD, 10);
 for (const [username, displayName, status] of people) {
   await db.collection('users').insertOne({
-    username, displayName, email: `${username.replace(/[._]/g, '')}@preview.local`, passwordHash: hash,
-    avatar: '', banner: '', status, invisibleMode: false, activityStatus: '', friends: [],
-    friendRequests: { incoming: [], outgoing: [] }, servers: [], mutedServers: [], allowDMs: true,
-    allowFriendRequests: 'everyone', notificationSound: true, desktopNotifications: true,
-    emailVerified: true, tokenVersion: 0, createdAt: new Date(), updatedAt: new Date(),
+    username,
+    displayName,
+    email: `${username.replace(/[._]/g, '')}@preview.local`,
+    passwordHash: hash,
+    avatar: '',
+    banner: '',
+    status,
+    invisibleMode: false,
+    activityStatus: '',
+    friends: [],
+    friendRequests: { incoming: [], outgoing: [] },
+    servers: [],
+    mutedServers: [],
+    allowDMs: true,
+    allowFriendRequests: 'everyone',
+    notificationSound: true,
+    desktopNotifications: true,
+    emailVerified: true,
+    tokenVersion: 0,
+    createdAt: new Date(),
+    updatedAt: new Date(),
   });
 }
 await mongoose.disconnect();
@@ -51,24 +67,51 @@ async function call(path, { method = 'GET', token, body } = {}) {
 const tok = {};
 const ids = {};
 for (const [username] of people) {
-  const r = await call('/auth/login', { method: 'POST', body: { email: `${username.replace(/[._]/g, '')}@preview.local`, password: PASSWORD } });
+  const r = await call('/auth/login', {
+    method: 'POST',
+    body: { email: `${username.replace(/[._]/g, '')}@preview.local`, password: PASSWORD },
+  });
   tok[username] = r.accessToken;
   ids[username] = r.user._id;
 }
 
-const { server: hoi } = await call('/servers', { method: 'POST', token: tok['khoa.ng'], body: { name: 'Hội Bạn Thân Sài Gòn', templateId: 'gaming' } });
-const { server: study } = await call('/servers', { method: 'POST', token: tok['linh_tran'], body: { name: 'CS Study Group', templateId: 'study' } });
-const { server: work } = await call('/servers', { method: 'POST', token: tok['bao.vu'], body: { name: 'Camp Devs', templateId: 'work' } });
+const { server: hoi } = await call('/servers', {
+  method: 'POST',
+  token: tok['khoa.ng'],
+  body: { name: 'Hội Bạn Thân Sài Gòn', templateId: 'gaming' },
+});
+const { server: study } = await call('/servers', {
+  method: 'POST',
+  token: tok['linh_tran'],
+  body: { name: 'CS Study Group', templateId: 'study' },
+});
+const { server: work } = await call('/servers', {
+  method: 'POST',
+  token: tok['bao.vu'],
+  body: { name: 'Camp Devs', templateId: 'work' },
+});
 
 for (const [username] of people) {
   for (const s of [hoi, study, work]) {
-    try { await call(`/servers/join/${s.inviteCode}`, { method: 'POST', token: tok[username] }); } catch { /* owner */ }
+    try {
+      await call(`/servers/join/${s.inviteCode}`, { method: 'POST', token: tok[username] });
+    } catch {
+      /* owner */
+    }
   }
 }
 
 // Roles in the showcase server: an Admin and a Moderator next to the owner.
-await call(`/servers/${hoi._id}/members/${ids['bao.vu']}/role`, { method: 'PATCH', token: tok['khoa.ng'], body: { role: 'admin' } });
-await call(`/servers/${hoi._id}/members/${ids['linh_tran']}/role`, { method: 'PATCH', token: tok['khoa.ng'], body: { role: 'moderator' } });
+await call(`/servers/${hoi._id}/members/${ids['bao.vu']}/role`, {
+  method: 'PATCH',
+  token: tok['khoa.ng'],
+  body: { role: 'admin' },
+});
+await call(`/servers/${hoi._id}/members/${ids['linh_tran']}/role`, {
+  method: 'PATCH',
+  token: tok['khoa.ng'],
+  body: { role: 'moderator' },
+});
 
 const chRes = await call(`/servers/${hoi._id}/channels`, { token: tok['khoa.ng'] });
 const channels = [...chRes.categories.flatMap((c) => c.channels), ...(chRes.uncategorized || [])];
@@ -77,7 +120,8 @@ const general = text.find((c) => c.name === 'general') || text[0];
 const other = text.find((c) => c !== general);
 
 const say = async (who, content, channel = general, extra = {}) =>
-  (await call(`/channels/${channel._id}/messages`, { method: 'POST', token: tok[who], body: { content, ...extra } })).message;
+  (await call(`/channels/${channel._id}/messages`, { method: 'POST', token: tok[who], body: { content, ...extra } }))
+    .message;
 
 await say('huy.pham', 'Chào cả nhà, server mới set up xong rồi nhé 🎉');
 await say('khoa.ng', 'Tối nay ai vào voice Gaming chơi Valorant không, thiếu 2 đứa');
@@ -89,9 +133,17 @@ await say('quynh', 'Patch notes mới nè, buff Jett: https://playvalorant.com/e
 await say('huy.pham', '**Nhắc nhẹ:** cuối tuần này offline ở quận 3 nha, ai đi thì react ✅');
 await say('minhanh.ng', 'Để tối mình up, đang render lại cho nét hơn');
 if (other) {
-  for (let i = 0; i < 6; i++) await say(['khoa.ng', 'bao.vu', 'linh_tran'][i % 3], `Clip số ${i + 1} của tuần này`, other);
+  for (let i = 0; i < 6; i++)
+    await say(['khoa.ng', 'bao.vu', 'linh_tran'][i % 3], `Clip số ${i + 1} của tuần này`, other);
 }
 await mongoose.connect('mongodb://localhost:27017/campp_preview');
-await mongoose.connection.db.collection('channels').updateMany({ name: 'general', type: 'text' }, { $set: { topic: 'Chuyện trên trời dưới đất · tối nay 21h vào voice Gaming' } });
+await mongoose.connection.db
+  .collection('channels')
+  .updateMany(
+    { name: 'general', type: 'text' },
+    { $set: { topic: 'Chuyện trên trời dưới đất · tối nay 21h vào voice Gaming' } }
+  );
 await mongoose.disconnect();
-console.log(JSON.stringify({ login: 'minhanhng@preview.local', password: PASSWORD, server: hoi._id, invite: hoi.inviteCode }));
+console.log(
+  JSON.stringify({ login: 'minhanhng@preview.local', password: PASSWORD, server: hoi._id, invite: hoi.inviteCode })
+);

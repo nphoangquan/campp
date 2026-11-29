@@ -5,16 +5,42 @@ import { useServerStore } from '../../stores/useServerStore';
 import type { CustomEmoji } from '../../services/api/server.api';
 import { initials } from '../../utils/identity';
 import {
-  Activity, Clock, Flag, Food, HandWaving, Heart, Lightbulb, PawPrint, Plane, Search, Smile, X,
+  Activity,
+  Clock,
+  Flag,
+  Food,
+  HandWaving,
+  Heart,
+  Lightbulb,
+  PawPrint,
+  Plane,
+  Search,
+  Smile,
+  X,
 } from '../ui/icons';
 import {
-  CATEGORIES, SKIN_TONES, customToken, loadEmojiData, searchEmoji, shortcodeOf, withSkin, type EmojiItem,
+  CATEGORIES,
+  SKIN_TONES,
+  customToken,
+  loadEmojiData,
+  searchEmoji,
+  shortcodeOf,
+  withSkin,
+  type EmojiItem,
 } from './emojiCore';
 
 type IconC = ComponentType<{ className?: string }>;
 
 const CATEGORY_ICONS: Record<number, IconC> = {
-  0: Smile, 1: HandWaving, 3: PawPrint, 4: Food, 5: Plane, 6: Activity, 7: Lightbulb, 8: Heart, 9: Flag,
+  0: Smile,
+  1: HandWaving,
+  3: PawPrint,
+  4: Food,
+  5: Plane,
+  6: Activity,
+  7: Lightbulb,
+  8: Heart,
+  9: Flag,
 };
 
 /** Shown under Frequently Used until the person has picked a few of their own. */
@@ -77,7 +103,13 @@ export interface EmojiPickerProps {
  * Camp's emoji picker: search, a category rail, Frequently Used, the current server's own emoji
  * (if it has any), the shared unicode set, skin tones and a preview footer. Shift-click picks several without closing.
  */
-export default function EmojiPicker({ anchor, onSelect, onClose, label = 'Emoji picker', serverId = null }: EmojiPickerProps) {
+export default function EmojiPicker({
+  anchor,
+  onSelect,
+  onClose,
+  label = 'Emoji picker',
+  serverId = null,
+}: EmojiPickerProps) {
   const [data, setData] = useState<EmojiItem[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState('');
@@ -102,7 +134,9 @@ export default function EmojiPicker({ anchor, onSelect, onClose, label = 'Emoji 
 
   const load = useCallback(() => {
     setFailed(false);
-    loadEmojiData().then(setData).catch(() => setFailed(true));
+    loadEmojiData()
+      .then(setData)
+      .catch(() => setFailed(true));
   }, []);
   useEffect(load, [load]);
   useEffect(() => {
@@ -123,7 +157,9 @@ export default function EmojiPicker({ anchor, onSelect, onClose, label = 'Emoji 
     const out: Section[] = [];
 
     // Frequently used
-    const ranked = Object.entries(frequent).sort((a, b) => b[1] - a[1]).map(([k]) => k);
+    const ranked = Object.entries(frequent)
+      .sort((a, b) => b[1] - a[1])
+      .map(([k]) => k);
     const freqCells: Cell[] = [];
     for (const k of ranked.length >= 6 ? ranked : [...ranked, ...STARTER.filter((s) => !ranked.includes(s))]) {
       if (freqCells.length >= cols * 2) break;
@@ -141,7 +177,12 @@ export default function EmojiPicker({ anchor, onSelect, onClose, label = 'Emoji 
 
     // This server's own emoji, when it has some
     if (server && pack?.length) {
-      out.push({ id: `server-${server._id}`, title: server.name, serverIcon: { name: server.name, icon: server.icon }, cells: pack.map((e) => customCell(e, server.name)) });
+      out.push({
+        id: `server-${server._id}`,
+        title: server.name,
+        serverIcon: { name: server.name, icon: server.icon },
+        cells: pack.map((e) => customCell(e, server.name)),
+      });
     }
 
     // Unicode categories
@@ -160,8 +201,11 @@ export default function EmojiPicker({ anchor, onSelect, onClose, label = 'Emoji 
     const q = query.trim().toLowerCase().replace(/^:|:$/g, '');
     if (!q || !data) return null;
     const custom: Cell[] = [];
-    if (server) for (const e of pack ?? []) if (e.name.toLowerCase().includes(q)) custom.push(customCell(e, server.name, 'r-'));
-    const uni = searchEmoji(data, q).map((e) => unicodeCell(e, skin, CATEGORIES.find((c) => c.id === e.g)?.label ?? '', 'r-'));
+    if (server)
+      for (const e of pack ?? []) if (e.name.toLowerCase().includes(q)) custom.push(customCell(e, server.name, 'r-'));
+    const uni = searchEmoji(data, q).map((e) =>
+      unicodeCell(e, skin, CATEGORIES.find((c) => c.id === e.g)?.label ?? '', 'r-')
+    );
     return [{ id: 'results', title: 'Search results', icon: Search, cells: [...custom, ...uni] }];
   }, [query, data, server, pack, skin]);
 
@@ -250,7 +294,9 @@ export default function EmojiPicker({ anchor, onSelect, onClose, label = 'Emoji 
   };
 
   /* ---------- position ---------- */
-  const [pos, setPos] = useState<{ left: number; top: number; width: number; height: number; sheet: boolean } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; width: number; height: number; sheet: boolean } | null>(
+    null
+  );
   useLayoutEffect(() => {
     const place = () => {
       const vw = window.innerWidth;
@@ -299,7 +345,15 @@ export default function EmojiPicker({ anchor, onSelect, onClose, label = 'Emoji 
               className="flex-1 min-w-0 bg-transparent text-sm text-fg placeholder:text-fg-4 outline-none"
             />
             {query && (
-              <button type="button" onClick={() => { setQuery(''); searchRef.current?.focus(); }} aria-label="Clear search" className="w-5 h-5 rounded flex items-center justify-center text-fg-3 hover:text-fg cursor-pointer">
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  searchRef.current?.focus();
+                }}
+                aria-label="Clear search"
+                className="w-5 h-5 rounded flex items-center justify-center text-fg-3 hover:text-fg cursor-pointer"
+              >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
@@ -316,7 +370,11 @@ export default function EmojiPicker({ anchor, onSelect, onClose, label = 'Emoji 
               <img src={handFile(skin)} alt="" className="w-[22px] h-[22px]" draggable={false} />
             </button>
             {skinOpen && (
-              <div role="radiogroup" aria-label="Skin tone" className="pop absolute right-0 top-10 z-10 flex gap-0.5 p-1 rounded-lg">
+              <div
+                role="radiogroup"
+                aria-label="Skin tone"
+                className="pop absolute right-0 top-10 z-10 flex gap-0.5 p-1 rounded-lg"
+              >
                 {SKIN_TONES.map((name, t) => {
                   return (
                     <button
@@ -326,7 +384,11 @@ export default function EmojiPicker({ anchor, onSelect, onClose, label = 'Emoji 
                       aria-checked={skin === t}
                       aria-label={name}
                       title={name}
-                      onClick={() => { setSkin(t); setSkinOpen(false); searchRef.current?.focus(); }}
+                      onClick={() => {
+                        setSkin(t);
+                        setSkinOpen(false);
+                        searchRef.current?.focus();
+                      }}
                       className={`w-8 h-8 rounded-md flex items-center justify-center cursor-pointer ${skin === t ? 'bg-surface-2' : 'hover:bg-surface-2'}`}
                     >
                       <img src={handFile(t)} alt="" className="w-5 h-5" draggable={false} />
@@ -340,7 +402,10 @@ export default function EmojiPicker({ anchor, onSelect, onClose, label = 'Emoji 
 
         <div className="flex-1 flex min-h-0">
           {/* Category rail */}
-          <nav aria-label="Emoji categories" className="w-12 shrink-0 bg-surface-2 overflow-y-auto py-1.5 flex flex-col items-center gap-0.5 [scrollbar-width:none]">
+          <nav
+            aria-label="Emoji categories"
+            className="w-12 shrink-0 bg-surface-2 overflow-y-auto py-1.5 flex flex-col items-center gap-0.5 [scrollbar-width:none]"
+          >
             {sections.map((s, i) => {
               const active = !results && activeSection === s.id;
               // a hairline between groups: frequent | server emoji | categories
@@ -376,18 +441,32 @@ export default function EmojiPicker({ anchor, onSelect, onClose, label = 'Emoji 
           </nav>
 
           {/* Grid */}
-          <div ref={scrollRef} onScroll={onScroll} className="flex-1 overflow-y-auto overscroll-contain px-2 pb-2 relative">
+          <div
+            ref={scrollRef}
+            onScroll={onScroll}
+            className="flex-1 overflow-y-auto overscroll-contain px-2 pb-2 relative"
+          >
             {failed ? (
               <div className="h-full flex flex-col items-center justify-center gap-2 text-center px-6">
                 <p className="text-sm text-fg-2">Couldn't load emoji.</p>
-                <button type="button" onClick={load} className="h-8 px-3 rounded-lg bg-surface-2 text-sm font-semibold text-fg hover:bg-raised cursor-pointer">
+                <button
+                  type="button"
+                  onClick={load}
+                  className="h-8 px-3 rounded-lg bg-surface-2 text-sm font-semibold text-fg hover:bg-raised cursor-pointer"
+                >
                   Try again
                 </button>
               </div>
             ) : !data ? (
-              <div className="grid gap-0 pt-8" style={{ gridTemplateColumns: `repeat(${cols}, ${CELL}px)` }} aria-busy="true">
+              <div
+                className="grid gap-0 pt-8"
+                style={{ gridTemplateColumns: `repeat(${cols}, ${CELL}px)` }}
+                aria-busy="true"
+              >
                 {Array.from({ length: cols * 6 }, (_, i) => (
-                  <span key={i} className="w-10 h-10 p-2"><span className="block w-full h-full rounded-full bg-surface-2 animate-pulse motion-reduce:animate-none" /></span>
+                  <span key={i} className="w-10 h-10 p-2">
+                    <span className="block w-full h-full rounded-full bg-surface-2 animate-pulse motion-reduce:animate-none" />
+                  </span>
                 ))}
               </div>
             ) : results && results[0].cells.length === 0 ? (
@@ -409,7 +488,13 @@ export default function EmojiPicker({ anchor, onSelect, onClose, label = 'Emoji 
               <img src={preview.src} alt="" className="w-7 h-7 object-contain shrink-0" draggable={false} />
               <div className="min-w-0 leading-tight">
                 <p className="text-sm font-semibold text-fg truncate">:{preview.label}:</p>
-                <p className="text-xs text-fg-3 truncate">{preview.source.startsWith('Frequently') ? 'Frequently used' : preview.value.startsWith('<') ? `From ${preview.source}` : preview.source}</p>
+                <p className="text-xs text-fg-3 truncate">
+                  {preview.source.startsWith('Frequently')
+                    ? 'Frequently used'
+                    : preview.value.startsWith('<')
+                      ? `From ${preview.source}`
+                      : preview.source}
+                </p>
               </div>
             </>
           ) : (
@@ -438,7 +523,9 @@ const Grid = memo(function Grid({ sections, cols, onPick, onHover }: GridProps) 
         <section key={s.id} data-section={s.id} aria-label={s.title}>
           <h3 className="sticky top-0 z-[1] bg-[var(--pop-bg)] h-8 flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-fg-3">
             {s.serverIcon ? (
-              s.serverIcon.icon ? <img src={s.serverIcon.icon} alt="" className="w-4 h-4 rounded object-cover" /> : null
+              s.serverIcon.icon ? (
+                <img src={s.serverIcon.icon} alt="" className="w-4 h-4 rounded object-cover" />
+              ) : null
             ) : s.icon ? (
               <s.icon className="w-3.5 h-3.5" />
             ) : null}
@@ -458,7 +545,14 @@ const Grid = memo(function Grid({ sections, cols, onPick, onHover }: GridProps) 
                   aria-label={`:${c.label}:`}
                   className="emoji-cell w-10 h-10 p-1.5 rounded-lg flex items-center justify-center cursor-pointer hover:bg-surface-2 data-[kbd]:bg-surface-2 data-[kbd]:shadow-[inset_0_0_0_2px_var(--fg-4)]"
                 >
-                  <img src={c.src} alt="" loading="lazy" decoding="async" draggable={false} className="w-7 h-7 object-contain transition-transform duration-100" />
+                  <img
+                    src={c.src}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    draggable={false}
+                    className="w-7 h-7 object-contain transition-transform duration-100"
+                  />
                 </button>
               );
             })}

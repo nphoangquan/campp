@@ -10,8 +10,13 @@ export const upload = multer({
   },
   fileFilter: (_req, file, cb) => {
     const allowedMimes = [
-      'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml',
-      'video/mp4', 'video/webm',
+      'image/jpeg',
+      'image/png',
+      'image/gif',
+      'image/webp',
+      'image/svg+xml',
+      'video/mp4',
+      'video/webm',
       'application/pdf',
       'text/plain',
       'application/zip',

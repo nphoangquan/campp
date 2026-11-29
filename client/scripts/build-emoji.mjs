@@ -20,13 +20,21 @@ const iamcal = require('emojibase-data/en/shortcodes/iamcal.json');
 const github = require('emojibase-data/en/shortcodes/github.json');
 const emojibase = require('emojibase-data/en/shortcodes/emojibase.json');
 
-const svgs = new Set(fs.readdirSync(svgDir).filter((f) => f.endsWith('.svg')).map((f) => f.slice(0, -4)));
+const svgs = new Set(
+  fs
+    .readdirSync(svgDir)
+    .filter((f) => f.endsWith('.svg'))
+    .map((f) => f.slice(0, -4))
+);
 
 /** Twemoji drops FE0F from file names unless the sequence has a ZWJ; try both. */
 function fileFor(hexcode) {
   const hex = hexcode.toLowerCase();
   if (svgs.has(hex)) return hex;
-  const stripped = hex.split('-').filter((p) => p !== 'fe0f').join('-');
+  const stripped = hex
+    .split('-')
+    .filter((p) => p !== 'fe0f')
+    .join('-');
   if (svgs.has(stripped)) return stripped;
   return null;
 }
@@ -43,7 +51,10 @@ let missing = 0;
 for (const e of compact) {
   if (e.group === undefined || e.group === 2) continue; // 2 = skin-tone components
   const h = fileFor(e.hexcode);
-  if (!h) { missing++; continue; }
+  if (!h) {
+    missing++;
+    continue;
+  }
   const item = { u: e.unicode, h, n: e.label, g: e.group, o: e.order ?? 0, s: shortcodes(e.hexcode) };
   if (e.tags?.length) item.t = e.tags.join(' ');
   if (e.skins?.length === 5) {
@@ -60,7 +71,10 @@ fs.mkdirSync(outData, { recursive: true });
 let copied = 0;
 for (const name of svgs) {
   const dest = path.join(outSvg, `${name}.svg`);
-  if (!fs.existsSync(dest)) { fs.copyFileSync(path.join(svgDir, `${name}.svg`), dest); copied++; }
+  if (!fs.existsSync(dest)) {
+    fs.copyFileSync(path.join(svgDir, `${name}.svg`), dest);
+    copied++;
+  }
 }
 fs.writeFileSync(path.join(outData, 'data.json'), JSON.stringify(emojis));
 console.log(`[emoji] ${emojis.length} emoji (${missing} without art), ${copied} new svg files`);

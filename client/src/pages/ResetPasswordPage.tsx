@@ -37,7 +37,9 @@ export default function ResetPasswordPage() {
       toast.success('Password changed. Sign in with your new password.');
       navigate('/login', { replace: true });
     } catch (err) {
-      setErrors({ form: apiError(err, "We couldn't change your password. Your code may have expired; request a new one.") });
+      setErrors({
+        form: apiError(err, "We couldn't change your password. Your code may have expired; request a new one."),
+      });
     } finally {
       setIsLoading(false);
     }
@@ -60,7 +62,14 @@ export default function ResetPasswordPage() {
 
   return (
     <RailShell steps={resetSteps(2)} aside={backToSignIn}>
-      <PlateHeading title="Choose a new password" lede={<>For <span className="font-semibold text-fg break-all">{email}</span>.</>} />
+      <PlateHeading
+        title="Choose a new password"
+        lede={
+          <>
+            For <span className="font-semibold text-fg break-all">{email}</span>.
+          </>
+        }
+      />
       <form onSubmit={handleSubmit} className="space-y-5">
         <Field
           label="New password"
@@ -86,7 +95,11 @@ export default function ResetPasswordPage() {
           error={errors.confirmPassword}
         />
         <div className="pt-2">
-          {errors.form && <div className="mb-4"><ErrorLine>{errors.form}</ErrorLine></div>}
+          {errors.form && (
+            <div className="mb-4">
+              <ErrorLine>{errors.form}</ErrorLine>
+            </div>
+          )}
           <PrimaryButton type="submit" disabled={isLoading} busy={isLoading} busyLabel="Saving">
             Save new password
           </PrimaryButton>

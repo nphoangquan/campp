@@ -136,7 +136,11 @@ export default function RegisterPage() {
             title="Create your account"
             lede="One account for every server, channel and voice room you join on Camp."
           />
-          <form onSubmit={handleSubmit} noValidate className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4 sm:gap-y-5">
+          <form
+            onSubmit={handleSubmit}
+            noValidate
+            className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4 sm:gap-y-5"
+          >
             <Field
               className="sm:col-span-2"
               label="Email"
@@ -190,7 +194,11 @@ export default function RegisterPage() {
               error={fieldErrors.password}
             />
             <div className="sm:col-span-2 pt-2">
-              {formError && <div className="mb-4"><ErrorLine>{formError}</ErrorLine></div>}
+              {formError && (
+                <div className="mb-4">
+                  <ErrorLine>{formError}</ErrorLine>
+                </div>
+              )}
               <PrimaryButton type="submit" disabled={isLoading} busy={isLoading} busyLabel="Sending your code">
                 Email me a code
               </PrimaryButton>

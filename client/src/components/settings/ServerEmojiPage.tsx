@@ -15,7 +15,11 @@ const errorText = (err: unknown, fallback: string) =>
 
 /** "Party Parrot!.gif" → "party_parrot" */
 function nameFromFile(file: string): string {
-  const base = file.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32);
+  const base = file
+    .replace(/\.[^.]+$/, '')
+    .replace(/[^a-zA-Z0-9_]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32);
   return base.length >= 2 ? base.toLowerCase() : 'emoji';
 }
 
@@ -83,7 +87,10 @@ export default function ServerEmojiPage({ serverId }: { serverId: string }) {
     if (!files?.length) return;
     const room = limit - emojis.length;
     const picked = [...files].slice(0, Math.max(0, room));
-    if (files.length > picked.length) toast.error(`Only ${room} slot${room === 1 ? '' : 's'} left, so ${files.length - picked.length} file${files.length - picked.length === 1 ? ' was' : 's were'} skipped.`);
+    if (files.length > picked.length)
+      toast.error(
+        `Only ${room} slot${room === 1 ? '' : 's'} left, so ${files.length - picked.length} file${files.length - picked.length === 1 ? ' was' : 's were'} skipped.`
+      );
     const taken = new Set(emojis.map((e) => e.name.toLowerCase()));
     setUploading((n) => n + picked.length);
     for (const f of picked) {
@@ -95,7 +102,9 @@ export default function ServerEmojiPage({ serverId }: { serverId: string }) {
         const { emoji } = await serverApi.createEmoji(serverId, name, image);
         upsert(emoji);
       } catch (err) {
-        toast.error(`${f.name}: ${err instanceof Error && !(err as { response?: unknown }).response ? err.message : errorText(err, "couldn't upload it.")}`);
+        toast.error(
+          `${f.name}: ${err instanceof Error && !(err as { response?: unknown }).response ? err.message : errorText(err, "couldn't upload it.")}`
+        );
       } finally {
         setUploading((n) => n - 1);
       }
@@ -111,7 +120,12 @@ export default function ServerEmojiPage({ serverId }: { serverId: string }) {
   return (
     <Page
       title="Emoji"
-      description={<>Add up to {limit} emoji for everyone here to use in messages and reactions. Type <span className="text-fg font-semibold">:name:</span> to use one.</>}
+      description={
+        <>
+          Add up to {limit} emoji for everyone here to use in messages and reactions. Type{' '}
+          <span className="text-fg font-semibold">:name:</span> to use one.
+        </>
+      }
     >
       <Card
         title="Upload emoji"
@@ -149,7 +163,10 @@ export default function ServerEmojiPage({ serverId }: { serverId: string }) {
       >
         <div className="flex items-center gap-3">
           <div className="flex-1 h-1.5 rounded-full bg-surface-2 overflow-hidden" aria-hidden="true">
-            <div className="h-full rounded-full bg-fg-3 transition-[width] duration-300" style={{ width: `${Math.min(100, (emojis.length / limit) * 100)}%` }} />
+            <div
+              className="h-full rounded-full bg-fg-3 transition-[width] duration-300"
+              style={{ width: `${Math.min(100, (emojis.length / limit) * 100)}%` }}
+            />
           </div>
           <span className="text-xs text-fg-3 tabular-nums shrink-0">
             {full ? 'All slots used' : `${limit - emojis.length} of ${limit} slots left`}
@@ -158,20 +175,33 @@ export default function ServerEmojiPage({ serverId }: { serverId: string }) {
       </Card>
 
       {!loaded ? (
-        <div className="h-40 rounded-xl bg-surface animate-pulse motion-reduce:animate-none" aria-label="Loading emoji" />
+        <div
+          className="h-40 rounded-xl bg-surface animate-pulse motion-reduce:animate-none"
+          aria-label="Loading emoji"
+        />
       ) : emojis.length === 0 ? (
         <Card>
           <div className="flex flex-col items-center text-center py-6 gap-1.5">
             <img src="/twemoji/1f3a8.svg" alt="" className="w-11 h-11 mb-1" />
             <p className="text-fg font-semibold">No emoji yet</p>
-            <p className="text-fg-3 text-sm max-w-[44ch]">Inside jokes, the server mascot, a teammate's face: upload a few and they'll show up in everyone's picker.</p>
+            <p className="text-fg-3 text-sm max-w-[44ch]">
+              Inside jokes, the server mascot, a teammate's face: upload a few and they'll show up in everyone's picker.
+            </p>
           </div>
         </Card>
       ) : (
         <Card title={`${emojis.length} emoji`}>
           <ul className="-mx-2">
             {emojis.map((e) => (
-              <EmojiRow key={e._id} emoji={e} serverId={serverId} uploader={uploaderName(e.createdBy)} taken={emojis} onSaved={upsert} onRemoved={() => remove(serverId, e._id)} />
+              <EmojiRow
+                key={e._id}
+                emoji={e}
+                serverId={serverId}
+                uploader={uploaderName(e.createdBy)}
+                taken={emojis}
+                onSaved={upsert}
+                onRemoved={() => remove(serverId, e._id)}
+              />
             ))}
           </ul>
         </Card>
@@ -181,7 +211,12 @@ export default function ServerEmojiPage({ serverId }: { serverId: string }) {
 }
 
 function EmojiRow({
-  emoji, serverId, uploader, taken, onSaved, onRemoved,
+  emoji,
+  serverId,
+  uploader,
+  taken,
+  onSaved,
+  onRemoved,
 }: {
   emoji: CustomEmoji;
   serverId: string;
@@ -236,7 +271,9 @@ function EmojiRow({
       <img src={emoji.url} alt={`:${emoji.name}:`} className="w-8 h-8 object-contain shrink-0" />
       <label className="flex-1 min-w-0 max-w-[260px]">
         <span className="sr-only">Name for :{emoji.name}:</span>
-        <span className={`flex items-center h-9 px-2 rounded-lg bg-surface-2 cursor-text focus-within:shadow-[inset_0_0_0_2px_var(--fg-4)] ${invalid && name !== emoji.name ? 'shadow-[inset_0_0_0_2px_var(--color-danger-500)]' : ''}`}>
+        <span
+          className={`flex items-center h-9 px-2 rounded-lg bg-surface-2 cursor-text focus-within:shadow-[inset_0_0_0_2px_var(--fg-4)] ${invalid && name !== emoji.name ? 'shadow-[inset_0_0_0_2px_var(--color-danger-500)]' : ''}`}
+        >
           <span className="text-fg-4 text-sm">:</span>
           <input
             value={name}
@@ -260,8 +297,16 @@ function EmojiRow({
       <span className="hidden md:block flex-1 min-w-0 text-sm text-fg-3 truncate">Added by {uploader}</span>
       {confirming ? (
         <span className="flex items-center gap-1.5 shrink-0">
-          <button type="button" onClick={() => setConfirming(false)} className="btn-secondary text-sm h-8 py-0">Keep</button>
-          <button type="button" onClick={del} disabled={busy} autoFocus className="btn-danger text-sm h-8 py-0 px-3 disabled:opacity-60">
+          <button type="button" onClick={() => setConfirming(false)} className="btn-secondary text-sm h-8 py-0">
+            Keep
+          </button>
+          <button
+            type="button"
+            onClick={del}
+            disabled={busy}
+            autoFocus
+            className="btn-danger text-sm h-8 py-0 px-3 disabled:opacity-60"
+          >
             {busy ? 'Removing…' : 'Remove'}
           </button>
         </span>

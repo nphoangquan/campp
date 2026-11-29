@@ -11,10 +11,13 @@ export function rolesFor(serverId: string): Promise<Role[]> {
   if (!roleCache.has(serverId)) {
     roleCache.set(
       serverId,
-      roleApi.getRoles(serverId).then((r) => r.roles).catch(() => {
-        roleCache.delete(serverId);
-        return [];
-      })
+      roleApi
+        .getRoles(serverId)
+        .then((r) => r.roles)
+        .catch(() => {
+          roleCache.delete(serverId);
+          return [];
+        })
     );
   }
   return roleCache.get(serverId)!;
@@ -33,7 +36,10 @@ export function usePermissions() {
   const currentServer = useServerStore((s) => s.currentServer);
   const me = useAuthStore((s) => s.user);
   const [state, setState] = useState<{ bits: number; held: string[]; everyone: string | null; ready: boolean }>({
-    bits: 0, held: [], everyone: null, ready: false,
+    bits: 0,
+    held: [],
+    everyone: null,
+    ready: false,
   });
   const { bits } = state;
 
@@ -49,7 +55,9 @@ export function usePermissions() {
     rolesFor(currentServer._id).then((roles) => {
       if (!alive) return;
       const held = roles.filter((r) =>
-        r.isSystemRole ? r.type === membership.role || r.type === 'member' : (membership.customRoleIds ?? []).includes(r._id)
+        r.isSystemRole
+          ? r.type === membership.role || r.type === 'member'
+          : (membership.customRoleIds ?? []).includes(r._id)
       );
       setState({
         bits: held.reduce((acc, r) => acc | (r.permissions ?? 0), 0),
@@ -71,25 +79,27 @@ export function usePermissions() {
    * Owner and Administrator skip overrides; no View channel means nothing else applies.
    * Until roles have loaded this answers yes, so the composer doesn't flash a locked state.
    */
-  const inChannel = (channel?: Pick<Channel, 'permissionOverrides'> | null) => (perm: number): boolean => {
-    if (isOwner || (bits & Permissions.ADMINISTRATOR) !== 0) return true;
-    if (!state.ready) return true;
-    let p = bits;
-    const overrides = channel?.permissionOverrides ?? [];
-    const ev = overrides.find((o) => String(o.roleId) === state.everyone);
-    if (ev) p = (p & ~ev.deny) | ev.allow;
-    let allow = 0;
-    let deny = 0;
-    for (const o of overrides) {
-      const id = String(o.roleId);
-      if (id === state.everyone || !state.held.includes(id)) continue;
-      allow |= o.allow;
-      deny |= o.deny;
-    }
-    p = (p & ~deny) | allow;
-    if (!(p & Permissions.READ_MESSAGES)) return false;
-    return (p & perm) === perm;
-  };
+  const inChannel =
+    (channel?: Pick<Channel, 'permissionOverrides'> | null) =>
+    (perm: number): boolean => {
+      if (isOwner || (bits & Permissions.ADMINISTRATOR) !== 0) return true;
+      if (!state.ready) return true;
+      let p = bits;
+      const overrides = channel?.permissionOverrides ?? [];
+      const ev = overrides.find((o) => String(o.roleId) === state.everyone);
+      if (ev) p = (p & ~ev.deny) | ev.allow;
+      let allow = 0;
+      let deny = 0;
+      for (const o of overrides) {
+        const id = String(o.roleId);
+        if (id === state.everyone || !state.held.includes(id)) continue;
+        allow |= o.allow;
+        deny |= o.deny;
+      }
+      p = (p & ~deny) | allow;
+      if (!(p & Permissions.READ_MESSAGES)) return false;
+      return (p & perm) === perm;
+    };
 
   return {
     isOwner,
@@ -113,7 +123,7 @@ export function memberRank(
   if (!server || !userId) return 0;
   if (server.ownerId === userId) return Infinity;
   const m = server.members.find((x) => String(x.userId) === userId);
-  return m ? ROLE_RANK[m.role] ?? 1 : 0;
+  return m ? (ROLE_RANK[m.role] ?? 1) : 0;
 }
 
 /** Moderation (kick, ban, mute, role changes) only reaches people ranked below you, as the server enforces. */

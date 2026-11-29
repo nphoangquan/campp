@@ -46,7 +46,11 @@ export default function ForgotPasswordPage() {
           autoComplete="email"
         />
         <div className="pt-2">
-          {error && <div className="mb-4"><ErrorLine>{error}</ErrorLine></div>}
+          {error && (
+            <div className="mb-4">
+              <ErrorLine>{error}</ErrorLine>
+            </div>
+          )}
           <PrimaryButton type="submit" disabled={isLoading} busy={isLoading} busyLabel="Sending code">
             Email me a code
           </PrimaryButton>

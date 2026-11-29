@@ -119,57 +119,93 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   userVolumes: loadUserVolumes(),
   inputVolume: loadInputVolume(),
 
-  setConnected: (channelId, channelName, serverId) => set({
-    connected: true, channelId, channelName, serverId, muted: false, deafened: false, cameraEnabled: false, screenShareEnabled: false,
-    localScreenStream: null, remoteScreenStreams: {},
-  }),
-  setDisconnected: () => set({
-    connected: false, channelId: null, channelName: null, serverId: null,
-    muted: false, deafened: false, cameraEnabled: false, screenShareEnabled: false, localStream: null, remoteStreams: {},
-    localScreenStream: null, remoteScreenStreams: {},
-  }),
+  setConnected: (channelId, channelName, serverId) =>
+    set({
+      connected: true,
+      channelId,
+      channelName,
+      serverId,
+      muted: false,
+      deafened: false,
+      cameraEnabled: false,
+      screenShareEnabled: false,
+      localScreenStream: null,
+      remoteScreenStreams: {},
+    }),
+  setDisconnected: () =>
+    set({
+      connected: false,
+      channelId: null,
+      channelName: null,
+      serverId: null,
+      muted: false,
+      deafened: false,
+      cameraEnabled: false,
+      screenShareEnabled: false,
+      localStream: null,
+      remoteStreams: {},
+      localScreenStream: null,
+      remoteScreenStreams: {},
+    }),
   setMuted: (muted) => set({ muted }),
   setDeafened: (deafened) => set({ deafened }),
   setCameraEnabled: (cameraEnabled) => set({ cameraEnabled }),
   setScreenShareEnabled: (screenShareEnabled) => set({ screenShareEnabled }),
-  updateVoiceState: (channelId, users) => set((s) => ({
-    voiceStates: { ...s.voiceStates, [channelId]: users },
-  })),
+  updateVoiceState: (channelId, users) =>
+    set((s) => ({
+      voiceStates: { ...s.voiceStates, [channelId]: users },
+    })),
   setAllVoiceStates: (states) => set({ voiceStates: states }),
-  setSpeaking: (userId, speaking) => set((s) => {
-    const next = new Set(s.speakingUsers);
-    if (speaking) next.add(userId);
-    else next.delete(userId);
-    return { speakingUsers: next };
-  }),
+  setSpeaking: (userId, speaking) =>
+    set((s) => {
+      const next = new Set(s.speakingUsers);
+      if (speaking) next.add(userId);
+      else next.delete(userId);
+      return { speakingUsers: next };
+    }),
   setLocalStream: (localStream) => set({ localStream }),
-  setRemoteStream: (peerId, stream) => set((s) => {
-    const next = { ...s.remoteStreams };
-    if (stream) next[peerId] = stream;
-    else delete next[peerId];
-    return { remoteStreams: next };
-  }),
+  setRemoteStream: (peerId, stream) =>
+    set((s) => {
+      const next = { ...s.remoteStreams };
+      if (stream) next[peerId] = stream;
+      else delete next[peerId];
+      return { remoteStreams: next };
+    }),
   setLocalScreenStream: (stream) => set({ localScreenStream: stream }),
-  setRemoteScreenStream: (peerId, stream) => set((s) => {
-    const next = { ...s.remoteScreenStreams };
-    if (stream) next[peerId] = stream;
-    else delete next[peerId];
-    return { remoteScreenStreams: next };
-  }),
+  setRemoteScreenStream: (peerId, stream) =>
+    set((s) => {
+      const next = { ...s.remoteScreenStreams };
+      if (stream) next[peerId] = stream;
+      else delete next[peerId];
+      return { remoteScreenStreams: next };
+    }),
   setMasterVolume: (masterVolume) => {
     const v = Math.max(0, Math.min(1, masterVolume));
-    try { localStorage.setItem(VOICE_MASTER_KEY, String(v)); } catch { /* storage blocked or full: the setting just won't persist */ }
+    try {
+      localStorage.setItem(VOICE_MASTER_KEY, String(v));
+    } catch {
+      /* storage blocked or full: the setting just won't persist */
+    }
     set({ masterVolume: v });
   },
-  setUserVolume: (userId, volume) => set((s) => {
-    const v = Math.max(0, Math.min(1, volume));
-    const next = { ...s.userVolumes, [userId]: v };
-    try { localStorage.setItem(VOICE_USER_VOLUMES_KEY, JSON.stringify(next)); } catch { /* storage blocked or full: the setting just won't persist */ }
-    return { userVolumes: next };
-  }),
+  setUserVolume: (userId, volume) =>
+    set((s) => {
+      const v = Math.max(0, Math.min(1, volume));
+      const next = { ...s.userVolumes, [userId]: v };
+      try {
+        localStorage.setItem(VOICE_USER_VOLUMES_KEY, JSON.stringify(next));
+      } catch {
+        /* storage blocked or full: the setting just won't persist */
+      }
+      return { userVolumes: next };
+    }),
   setInputVolume: (volume) => {
     const v = Math.max(0, Math.min(1, volume));
-    try { localStorage.setItem(VOICE_INPUT_VOLUME_KEY, String(v)); } catch { /* storage blocked or full: the setting just won't persist */ }
+    try {
+      localStorage.setItem(VOICE_INPUT_VOLUME_KEY, String(v));
+    } catch {
+      /* storage blocked or full: the setting just won't persist */
+    }
     set({ inputVolume: v });
   },
 }));
