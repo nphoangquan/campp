@@ -1,0 +1,376 @@
+import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { toast } from 'sonner';
+import { Check, Hash, Lock, Volume2, X } from '../ui/icons';
+import { Switch } from '../settings/kit';
+import { rolesFor } from '../../hooks/usePermissions';
+import { serverApi } from '../../services/api/server.api';
+import { Permissions, PERMISSION_LABELS, type Channel, type PermissionOverride, type Role } from '../../types';
+
+const VIEW = Permissions.READ_MESSAGES;
+
+/** The permissions a channel can override, by channel type. */
+const CHANNEL_PERMS: Record<'text' | 'voice', { bit: number; hint: string }[]> = {
+  text: [
+    { bit: Permissions.READ_MESSAGES, hint: 'See the channel and read its messages.' },
+    { bit: Permissions.SEND_MESSAGES, hint: 'Post messages here.' },
+    { bit: Permissions.ATTACH_FILES, hint: 'Upload files and images here.' },
+    { bit: Permissions.ADD_REACTIONS, hint: 'React to messages here.' },
+    { bit: Permissions.MANAGE_MESSAGES, hint: "Delete and pin other people's messages here." },
+  ],
+  voice: [
+    { bit: Permissions.READ_MESSAGES, hint: 'See the channel in the list.' },
+    { bit: Permissions.CONNECT_VOICE, hint: 'Join the call.' },
+    { bit: Permissions.SPEAK_VOICE, hint: 'Talk once joined.' },
+    { bit: Permissions.VIDEO_VOICE, hint: 'Turn on camera or share screen.' },
+  ],
+};
+
+type State = 'deny' | 'inherit' | 'allow';
+type Draft = Record<string, { allow: number; deny: number }>;
+
+const isEveryone = (r: Role) => r.isSystemRole && r.type === 'member';
+const roleLabel = (r: Role) => (isEveryone(r) ? 'Everyone' : r.name);
+
+/** A private channel denies View channel to the Member role, which everyone holds. */
+export function isPrivateChannel(
+  channel: Pick<Channel, 'permissionOverrides'>,
+  everyoneRoleId: string | null | undefined
+): boolean {
+  if (!everyoneRoleId) return false;
+  return !!channel.permissionOverrides?.some((o) => String(o.roleId) === everyoneRoleId && (o.deny & VIEW) !== 0);
+}
+
+/** The server's Member role id (Discord's @everyone), for lock icons. */
+export function useEveryoneRoleId(serverId: string | undefined): string | null {
+  const [id, setId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!serverId) return;
+    let alive = true;
+    rolesFor(serverId)
+      .then((roles) => alive && setId(roles.find(isEveryone)?._id ?? null))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [serverId]);
+  return id;
+}
+
+function toDraft(channel: Channel): Draft {
+  const d: Draft = {};
+  for (const o of channel.permissionOverrides ?? []) d[String(o.roleId)] = { allow: o.allow, deny: o.deny };
+  return d;
+}
+
+function stateOf(d: Draft, roleId: string, bit: number): State {
+  const o = d[roleId];
+  if (o && o.deny & bit) return 'deny';
+  if (o && o.allow & bit) return 'allow';
+  return 'inherit';
+}
+
+function setState(d: Draft, roleId: string, bit: number, s: State): Draft {
+  const o = d[roleId] ?? { allow: 0, deny: 0 };
+  const next = { allow: o.allow & ~bit, deny: o.deny & ~bit };
+  if (s === 'allow') next.allow |= bit;
+  if (s === 'deny') next.deny |= bit;
+  return { ...d, [roleId]: next };
+}
+
+const same = (a: Draft, b: Draft) => {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys) {
+    const x = a[k] ?? { allow: 0, deny: 0 };
+    const y = b[k] ?? { allow: 0, deny: 0 };
+    if (x.allow !== y.allow || x.deny !== y.deny) return false;
+  }
+  return true;
+};
+
+/**
+ * Channel permissions, Discord-style: a "Private channel" switch with the roles that may still
+ * see it, and per-role deny / default / allow for what the channel can override.
+ * Administrators and the owner always see every channel.
+ */
+export default function ChannelPermissionsDialog({ channel, onClose }: { channel: Channel; onClose: () => void }) {
+  const [roles, setRoles] = useState<Role[] | null>(null);
+  const [draft, setDraft] = useState<Draft>(() => toDraft(channel));
+  const [selected, setSelected] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const initial = useMemo(() => toDraft(channel), [channel]);
+  const kind = channel.type === 'voice' ? 'voice' : 'text';
+
+  useEffect(() => {
+    rolesFor(channel.serverId)
+      .then((r) => {
+        // Everyone first, then highest role down
+        const sorted = [...r].sort((a, b) => (isEveryone(a) ? -1 : isEveryone(b) ? 1 : b.position - a.position));
+        setRoles(sorted);
+        setSelected((s) => s ?? sorted[0]?._id ?? null);
+      })
+      .catch(() => toast.error("Couldn't load roles. Close and try again."));
+  }, [channel.serverId]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const everyone = roles?.find(isEveryone) ?? null;
+  const isAdminRole = (r: Role) => (r.permissions & Permissions.ADMINISTRATOR) !== 0;
+  const isPrivate = !!everyone && stateOf(draft, everyone._id, VIEW) === 'deny';
+  const dirty = !same(draft, initial);
+
+  const setPrivate = (on: boolean) => {
+    if (!everyone) return;
+    setDraft((d) => setState(d, everyone._id, VIEW, on ? 'deny' : 'inherit'));
+  };
+  const toggleRoleAccess = (r: Role, on: boolean) =>
+    setDraft((d) => setState(d, r._id, VIEW, on ? 'allow' : 'inherit'));
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const overrides: PermissionOverride[] = Object.entries(draft)
+        .filter(([, o]) => o.allow || o.deny)
+        .map(([roleId, o]) => ({ roleId, allow: o.allow, deny: o.deny }));
+      await serverApi.updateChannelPermissions(channel._id, overrides);
+      toast.success(`Saved permissions for ${channel.type === 'voice' ? '' : '#'}${channel.name}`);
+      onClose();
+    } catch (err) {
+      toast.error(
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error || "Couldn't save. Try again."
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const ChannelIcon = channel.type === 'voice' ? Volume2 : Hash;
+  const sel = roles?.find((r) => r._id === selected) ?? null;
+
+  return createPortal(
+    <div
+      data-settings-modal
+      className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center px-4"
+      onMouseDown={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="chperm-title"
+        onMouseDown={(e) => e.stopPropagation()}
+        className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-[560px] max-h-[88vh] flex flex-col overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
+      >
+        <div className="flex items-start justify-between gap-3 pl-6 pr-4 pt-5 pb-3 shrink-0">
+          <div className="min-w-0">
+            <h2 id="chperm-title" className="text-fg font-bold text-[18px] tracking-[-0.01em]">
+              Channel permissions
+            </h2>
+            <p className="text-fg-3 text-sm flex items-center gap-1 min-w-0">
+              <ChannelIcon className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{channel.name}</span>
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-6 pb-6 space-y-5">
+          {!roles ? (
+            <div className="space-y-3" aria-label="Loading roles">
+              <div className="h-20 rounded-xl bg-surface-2 animate-pulse motion-reduce:animate-none" />
+              <div className="h-40 rounded-xl bg-surface-2 animate-pulse motion-reduce:animate-none" />
+            </div>
+          ) : (
+            <>
+              {/* Private channel */}
+              <section className="rounded-xl bg-surface-2 p-4">
+                <div className="flex items-start gap-3">
+                  <span className="w-9 h-9 rounded-lg bg-surface flex items-center justify-center text-fg-2 shrink-0">
+                    <Lock className="w-4 h-4" />
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-fg font-semibold text-sm">Private channel</p>
+                    <p className="text-fg-3 text-[13px]">
+                      Only the roles you pick can see it. Admins and the owner always can.
+                    </p>
+                  </div>
+                  <Switch checked={isPrivate} onChange={setPrivate} label="Private channel" disabled={!everyone} />
+                </div>
+                {isPrivate && (
+                  <div className="mt-3 pt-3 shadow-[0_-1px_0_var(--line)]">
+                    <p className="text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">
+                      Who can see it
+                    </p>
+                    <ul className="space-y-0.5">
+                      {roles
+                        .filter((r) => !isEveryone(r))
+                        .map((r) => {
+                          const admin = isAdminRole(r);
+                          const on = admin || stateOf(draft, r._id, VIEW) === 'allow';
+                          return (
+                            <li key={r._id}>
+                              <label
+                                className={`flex items-center gap-3 h-10 px-2 rounded-lg ${admin ? 'opacity-70' : 'cursor-pointer hover:bg-surface'}`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={on}
+                                  disabled={admin}
+                                  onChange={(e) => toggleRoleAccess(r, e.target.checked)}
+                                  className="peer sr-only"
+                                />
+                                <span
+                                  aria-hidden="true"
+                                  className={`w-[18px] h-[18px] rounded-md flex items-center justify-center shrink-0 peer-focus-visible:ring-2 peer-focus-visible:ring-link ${on ? 'bg-fg text-bg' : 'bg-surface shadow-[inset_0_0_0_1.5px_var(--line-strong)]'}`}
+                                >
+                                  {on && <Check className="w-3 h-3" />}
+                                </span>
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: r.color }}
+                                />
+                                <span className="flex-1 min-w-0 text-sm text-fg truncate">{r.name}</span>
+                                {admin && <span className="text-xs text-fg-3">Administrator</span>}
+                              </label>
+                            </li>
+                          );
+                        })}
+                    </ul>
+                  </div>
+                )}
+              </section>
+
+              {/* Advanced */}
+              <section>
+                <h3 className="text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-2">Advanced</h3>
+                <div
+                  role="tablist"
+                  aria-label="Role"
+                  className="flex gap-1.5 overflow-x-auto pb-2 -mx-1 px-1 [scrollbar-width:none]"
+                >
+                  {roles.map((r) => {
+                    const changed = !!draft[r._id] && (draft[r._id].allow || draft[r._id].deny);
+                    return (
+                      <button
+                        key={r._id}
+                        role="tab"
+                        aria-selected={selected === r._id}
+                        onClick={() => setSelected(r._id)}
+                        className={`h-8 px-3 rounded-full text-[13px] font-medium inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                          selected === r._id ? 'bg-fg text-bg' : 'bg-surface-2 text-fg-2 hover:text-fg hover:bg-raised'
+                        }`}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: isEveryone(r) ? 'var(--fg-4)' : r.color }}
+                        />
+                        {roleLabel(r)}
+                        {changed ? (
+                          <span
+                            aria-label="has overrides"
+                            className="w-1.5 h-1.5 rounded-full bg-[var(--color-unread)]"
+                          />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {sel &&
+                  (isAdminRole(sel) ? (
+                    <p className="text-sm text-fg-3 rounded-xl bg-surface-2 px-4 py-3">
+                      {roleLabel(sel)} has Administrator, so it can do everything in every channel. Overrides don't
+                      apply.
+                    </p>
+                  ) : (
+                    <ul className="rounded-xl bg-surface-2 divide-y divide-line">
+                      {CHANNEL_PERMS[kind].map(({ bit, hint }) => {
+                        const st = stateOf(draft, sel._id, bit);
+                        return (
+                          <li key={bit} className="flex items-center gap-3 px-4 py-2.5">
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm text-fg font-medium">{PERMISSION_LABELS[bit]}</p>
+                              <p className="text-xs text-fg-3">{hint}</p>
+                            </div>
+                            <TriState
+                              value={st}
+                              label={`${PERMISSION_LABELS[bit]} for ${roleLabel(sel)}`}
+                              onChange={(s) => setDraft((d) => setState(d, sel._id, bit, s))}
+                            />
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ))}
+                <p className="text-xs text-fg-3 mt-2">
+                  ✕ denies, – follows the role's server settings, ✓ allows. Between roles, allow wins; Everyone is
+                  applied first.
+                </p>
+              </section>
+            </>
+          )}
+        </div>
+
+        <div className="bg-surface-2 px-6 py-3.5 flex items-center gap-3 justify-end shrink-0">
+          {dirty && <span className="mr-auto text-[13px] text-fg-3">Unsaved changes</span>}
+          <button
+            onClick={onClose}
+            className="h-9 px-4 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-raised cursor-pointer transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={save}
+            disabled={!dirty || saving}
+            className="btn-primary text-sm h-9 py-0 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {saving ? 'Saving…' : 'Save changes'}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+/** Deny / default / allow, as one segmented control. */
+function TriState({ value, onChange, label }: { value: State; onChange: (s: State) => void; label: string }) {
+  const opts: { v: State; glyph: string; name: string; on: string }[] = [
+    { v: 'deny', glyph: '✕', name: 'Deny', on: 'bg-danger-500 text-white' },
+    { v: 'inherit', glyph: '–', name: 'Default', on: 'bg-surface text-fg shadow-[var(--shadow-soft)]' },
+    { v: 'allow', glyph: '✓', name: 'Allow', on: 'bg-online text-white' },
+  ];
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--raised)] shrink-0"
+    >
+      {opts.map((o) => (
+        <button
+          key={o.v}
+          type="button"
+          role="radio"
+          aria-checked={value === o.v}
+          aria-label={o.name}
+          title={o.name}
+          onClick={() => onChange(o.v)}
+          className={`w-8 h-7 rounded-md text-[13px] font-bold flex items-center justify-center cursor-pointer transition-colors ${
+            value === o.v ? o.on : 'text-fg-3 hover:text-fg'
+          }`}
+        >
+          {o.glyph}
+        </button>
+      ))}
+    </div>
+  );
+}

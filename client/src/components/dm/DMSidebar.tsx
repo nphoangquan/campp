@@ -1,12 +1,14 @@
-import { useEffect, useState, useRef } from 'react';
-import { Users, MessageSquare, X, UserCircle, LogOut } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Users, X, Search } from '../ui/icons';
 import { useDMStore } from '../../stores/useDMStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
 import { dmApi } from '../../services/api/dm.api';
-import { getSocket } from '../../services/socket/socketService';
 import { formatDistanceToNowStrict } from 'date-fns';
 import UserSettings from '../layout/UserSettings';
+import UserBar from '../layout/UserBar';
+import StatusDot from '../ui/StatusDot';
+import { avatarStyle } from '../../utils/identity';
 
 interface Props {
   view: 'friends' | 'dm' | 'conversation';
@@ -17,185 +19,172 @@ interface Props {
   onClose?: () => void;
 }
 
-export default function DMSidebar({ view, currentConversationId, onSelectFriends, onSelectConversation, onLogout: _onLogout, onClose }: Props) {
+export default function DMSidebar({
+  view,
+  currentConversationId,
+  onSelectFriends,
+  onSelectConversation,
+  onLogout,
+  onClose,
+}: Props) {
   const { conversations, setConversations, incoming } = useDMStore();
   const user = useAuthStore((s) => s.user);
-  const [showStatusMenu, setShowStatusMenu] = useState(false);
-  const statusMenuRef = useRef<HTMLDivElement>(null);
   const showUserSettings = useUIStore((s) => s.showUserSettings);
   const setShowUserSettings = useUIStore((s) => s.setShowUserSettings);
+  const [query, setQuery] = useState('');
+  const [loaded, setLoaded] = useState(false);
 
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (statusMenuRef.current && !statusMenuRef.current.contains(e.target as Node)) {
-        setShowStatusMenu(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
-
-  useEffect(() => {
-    dmApi.getConversations()
+  const [failed, setFailed] = useState(false);
+  const loadConversations = useCallback(() => {
+    setFailed(false);
+    dmApi
+      .getConversations()
       .then(({ conversations: c }) => setConversations(c))
-      .catch(console.error);
+      .catch(() => setFailed(true))
+      .finally(() => setLoaded(true));
   }, [setConversations]);
+  useEffect(() => loadConversations(), [loadConversations]);
 
-  const getOtherParticipant = (conv: typeof conversations[0]) =>
+  const otherOf = (conv: (typeof conversations)[0]) =>
     conv.participants.find((p) => p._id !== user?._id) || conv.participants[0];
 
-  const statusColor: Record<string, string> = {
-    online: 'bg-online', idle: 'bg-idle', dnd: 'bg-dnd', offline: 'bg-[#80848E]', invisible: 'bg-[#80848E]',
-  };
+  const q = query.trim().toLowerCase();
+  const shown = q
+    ? conversations.filter((c) => {
+        const o = otherOf(c);
+        return o.displayName.toLowerCase().includes(q) || o.username.toLowerCase().includes(q);
+      })
+    : conversations;
 
   return (
-    <div className="w-60 shrink-0 bg-layer-1 flex flex-col">
-      {/* Search placeholder + close button */}
-      <div className="h-12 px-3 flex items-center gap-2 border-b border-layer-3 shadow-sm">
+    <div className="w-60 shrink-0 h-full bg-surface flex flex-col">
+      <div className="h-12 px-2 flex items-center gap-1 shadow-[0_1px_0_var(--line)] shrink-0">
         {onClose && (
           <button
             onClick={onClose}
-            className="md:hidden shrink-0 p-1.5 rounded text-[#80848E] hover:text-white hover:bg-layer-4 transition-colors"
+            className="md:hidden shrink-0 w-10 h-10 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors"
             aria-label="Close direct messages"
           >
             <X className="w-5 h-5" />
           </button>
         )}
-        <button className="flex-1 min-w-0 bg-layer-0 rounded px-2 py-1.5 text-[#80848E] text-sm text-left cursor-pointer hover:bg-layer-3 transition-colors">
-          Find or start a conversation
-        </button>
+        <label className="flex-1 min-w-0 flex items-center gap-2 h-8 px-2.5 rounded-lg bg-surface-2 hover:bg-raised focus-within:bg-surface focus-within:ring-4 focus-within:ring-link/15 focus-within:shadow-[inset_0_0_0_1px_var(--line-strong)] transition-colors cursor-text">
+          <Search className="w-3.5 h-3.5 text-fg-4 shrink-0" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setQuery('');
+              if (e.key === 'Enter' && shown[0]) onSelectConversation(shown[0]._id);
+            }}
+            placeholder="Find a conversation"
+            aria-label="Find a conversation"
+            className="flex-1 min-w-0 bg-transparent text-[13px] text-fg placeholder-fg-4 focus:outline-none focus-visible:outline-none"
+          />
+        </label>
       </div>
 
-      <div className="flex-1 overflow-y-auto py-2 px-2">
-        {/* Friends button */}
+      <div className="flex-1 overflow-y-auto p-2">
         <button
           onClick={onSelectFriends}
-          className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg mb-1 cursor-pointer transition-colors ${
-            view === 'friends' ? 'bg-layer-4 text-white' : 'text-[#B5BAC1] hover:text-white hover:bg-layer-3'
+          aria-current={view === 'friends' ? 'page' : undefined}
+          className={`w-full flex items-center gap-3 px-2.5 h-10 rounded-lg cursor-pointer transition-colors ${
+            view === 'friends' ? 'bg-surface-2 text-fg font-semibold' : 'text-fg-2 hover:text-fg hover:bg-surface-2'
           }`}
         >
-          <Users className="w-5 h-5" />
-          <span className="text-sm font-medium">Friends</span>
+          <Users className="w-[18px] h-[18px]" />
+          <span className="text-sm">Friends</span>
           {incoming.length > 0 && (
-            <span className="ml-auto bg-danger-500 text-white text-2xs font-bold w-4 h-4 rounded-full flex items-center justify-center">
+            <span
+              aria-label={`${incoming.length} pending requests`}
+              className="ml-auto min-w-5 h-5 px-1.5 rounded-full bg-chip-red text-white text-[11px] font-bold flex items-center justify-center tabular-nums"
+            >
               {incoming.length}
             </span>
           )}
         </button>
 
-        {/* DM section header */}
-        <p className="text-[#80848E] text-2xs font-bold uppercase tracking-wider px-2 mt-4 mb-1">
-          Direct Messages
+        <p className="text-fg-3 text-[11px] font-semibold uppercase tracking-[0.08em] px-2.5 mt-5 mb-1.5">
+          Direct messages
         </p>
 
-        {/* Conversations */}
-        {conversations.map((conv) => {
-          const other = getOtherParticipant(conv);
-          const isActive = currentConversationId === conv._id;
-          return (
-            <button
-              key={conv._id}
-              onClick={() => onSelectConversation(conv._id)}
-              className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg cursor-pointer transition-colors mb-0.5 ${
-                isActive ? 'bg-layer-4' : 'hover:bg-layer-3'
-              }`}
-            >
-              <div className="relative shrink-0">
-                <div className="w-8 h-8 rounded-full bg-accent-600 flex items-center justify-center overflow-hidden">
-                  {other.avatar ? (
-                    <img src={other.avatar} alt="" className="w-full h-full object-cover" />
-                  ) : (
-                    <span className="text-white text-xs font-bold">{other.displayName.charAt(0).toUpperCase()}</span>
-                  )}
-                </div>
-                <div className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 ${statusColor[other.status] || statusColor.offline} border-2 border-layer-1 rounded-full`} />
-              </div>
-              <div className="flex-1 min-w-0 text-left">
-                <p className={`text-sm truncate ${isActive ? 'text-white font-medium' : 'text-[#B5BAC1]'}`}>
-                  {other.displayName}
-                </p>
-                {conv.lastMessage && !conv.lastMessage.deleted && (
-                  <p className="text-[#80848E] text-2xs truncate">
-                    {conv.lastMessage.content || 'Sent an attachment'}
-                  </p>
-                )}
-              </div>
-              {conv.lastMessage && (
-                <span className="text-[#5C5F66] text-2xs shrink-0">
-                  {formatDistanceToNowStrict(new Date(conv.lastMessage.createdAt), { addSuffix: false })}
-                </span>
-              )}
-            </button>
-          );
-        })}
+        <ul className="space-y-px">
+          {shown.map((conv) => {
+            const other = otherOf(conv);
+            const isActive = currentConversationId === conv._id && view !== 'friends';
+            const last = conv.lastMessage && !conv.lastMessage.deleted ? conv.lastMessage : null;
+            return (
+              <li key={conv._id}>
+                <button
+                  onClick={() => onSelectConversation(conv._id)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`w-full flex items-center gap-2.5 px-2 h-[46px] rounded-lg cursor-pointer transition-colors ${
+                    isActive ? 'bg-surface-2' : 'hover:bg-surface-2'
+                  }`}
+                >
+                  <span className="relative shrink-0">
+                    <span
+                      style={avatarStyle(other._id)}
+                      className="w-8 h-8 rounded-full flex items-center justify-center overflow-hidden"
+                    >
+                      {other.avatar ? (
+                        <img src={other.avatar} alt="" className="w-full h-full object-cover" />
+                      ) : (
+                        <span className="text-xs font-semibold">{other.displayName.charAt(0).toUpperCase()}</span>
+                      )}
+                    </span>
+                    <StatusDot
+                      status={other.status}
+                      ringClass={isActive ? 'ring-surface-2' : 'ring-surface'}
+                      className="absolute -bottom-0.5 -right-0.5"
+                    />
+                  </span>
+                  <span className="flex-1 min-w-0 text-left">
+                    <span className="flex items-baseline gap-2">
+                      <span
+                        className={`text-sm truncate ${isActive ? 'text-fg font-semibold' : 'text-fg-2 font-medium'}`}
+                      >
+                        {other.displayName}
+                      </span>
+                      {last && (
+                        <span className="ml-auto text-fg-4 text-[11px] shrink-0 tabular-nums">
+                          {formatDistanceToNowStrict(new Date(last.createdAt), { addSuffix: true })}
+                        </span>
+                      )}
+                    </span>
+                    <span className="block text-fg-3 text-xs truncate">
+                      {last ? last.content || 'Sent an attachment' : 'No messages yet'}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
 
-        {conversations.length === 0 && (
-          <div className="text-center py-8 px-2">
-            <MessageSquare className="w-8 h-8 text-[#5C5F66] mx-auto mb-2" />
-            <p className="text-[#5C5F66] text-xs">No conversations yet</p>
+        {failed && (
+          <div className="mx-1 mt-2 rounded-lg bg-surface-2 px-3 py-2.5">
+            <p className="text-fg-2 text-[13px]">Couldn't load your conversations.</p>
+            <button
+              onClick={loadConversations}
+              className="mt-1.5 h-7 px-2.5 rounded-md bg-fg text-bg text-xs font-semibold cursor-pointer"
+            >
+              Try again
+            </button>
+          </div>
+        )}
+        {loaded && !failed && shown.length === 0 && (
+          <div className="text-center pt-8 px-4">
+            <p className="text-fg-2 text-[13px] font-semibold">{q ? 'No one by that name' : 'No conversations yet'}</p>
+            <p className="text-fg-3 text-xs mt-1 leading-relaxed">
+              {q ? 'Only people you have a DM with show up here.' : 'Open Friends and message someone to start one.'}
+            </p>
           </div>
         )}
       </div>
 
-      {/* User bar */}
-      <div className="h-[52px] bg-layer-0 px-2 flex items-center gap-2 relative" ref={statusMenuRef}>
-        <button
-          onClick={() => setShowStatusMenu(!showStatusMenu)}
-          className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer hover:opacity-90 transition-opacity"
-        >
-          <div className="relative shrink-0">
-            <div className="w-8 h-8 rounded-full bg-accent-600 flex items-center justify-center overflow-hidden">
-              {user?.avatar ? (
-                <img src={user.avatar} alt="" className="w-full h-full object-cover" />
-              ) : (
-                <span className="text-white text-xs font-bold">{user?.displayName?.charAt(0).toUpperCase()}</span>
-              )}
-            </div>
-            <div className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 border-2 border-layer-0 rounded-full ${statusColor[user?.status || 'offline'] || statusColor.offline}`} />
-          </div>
-          <div className="flex-1 min-w-0 text-left">
-            <p className="text-white text-sm font-medium truncate">{user?.displayName}</p>
-            <p className="text-[#80848E] text-xs truncate">@{user?.username}</p>
-          </div>
-        </button>
-        {showStatusMenu && (
-          <div className="absolute bottom-full left-2 right-2 mb-1 bg-layer-1 rounded-lg shadow-xl py-1.5 z-50 border border-layer-5">
-            <button
-              onClick={() => { setShowUserSettings(true); setShowStatusMenu(false); }}
-              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-sm text-[#B5BAC1] hover:bg-layer-4 hover:text-white cursor-pointer transition-colors"
-            >
-              <UserCircle className="w-4 h-4" />
-              User Settings
-            </button>
-            <div className="mx-2 my-1 border-t border-layer-5" />
-            {(['online', 'idle', 'dnd', 'invisible'] as const).map((s) => (
-              <button
-                key={s}
-                onClick={() => {
-                  getSocket()?.emit('updateStatus', s);
-                  useAuthStore.getState().setUserStatus(s);
-                  setShowStatusMenu(false);
-                }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-sm text-[#B5BAC1] hover:bg-layer-4 hover:text-white cursor-pointer transition-colors"
-              >
-                <div className={`w-3 h-3 rounded-full shrink-0 ${statusColor[s]}`} />
-                <span className="capitalize">{s === 'dnd' ? 'Do Not Disturb' : s}</span>
-              </button>
-            ))}
-            <div className="mx-2 my-1 border-t border-layer-5" />
-            <button
-              onClick={() => {
-                setShowStatusMenu(false);
-                _onLogout();
-              }}
-              className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-sm text-danger-400 hover:bg-danger-500/10 hover:text-danger-400 cursor-pointer transition-colors"
-            >
-              <LogOut className="w-4 h-4" />
-              Log Out
-            </button>
-          </div>
-        )}
-      </div>
+      <UserBar onLogout={onLogout} />
       {showUserSettings && <UserSettings onClose={() => setShowUserSettings(false)} />}
     </div>
   );

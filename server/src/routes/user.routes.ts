@@ -1,7 +1,11 @@
 import { Router } from 'express';
 import {
-    updateProfile, updatePassword, toggleMuteServer, getMutedServers,
-    updatePrivacySettings, updateNotificationSettings,
+  updateProfile,
+  updatePassword,
+  toggleMuteServer,
+  getMutedServers,
+  updatePrivacySettings,
+  updateNotificationSettings,
 } from '../controllers/user.controller';
 import { authenticate } from '../middleware/auth.middleware';
 
@@ -16,4 +20,3 @@ router.patch('/me/privacy', updatePrivacySettings);
 router.patch('/me/notifications', updateNotificationSettings);
 
 export default router;
-

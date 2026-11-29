@@ -1,0 +1,194 @@
+/**
+ * Camp's icon set: Phosphor, drawn "bold" by default so 16–20px icons read solid and rounded
+ * (closer to Discord's filled feel than a hairline set). Pass weight="fill" for an "on" state.
+ * Names mirror what the app already used, so components import from here, not from a library.
+ */
+import { forwardRef, type ComponentType } from 'react';
+import type { IconProps, IconWeight } from '@phosphor-icons/react';
+import {
+  ArrowDown as PhArrowDown,
+  ArrowRight as PhArrowRight,
+  ArrowUp as PhArrowUp,
+  ArrowsInSimple,
+  ArrowsOutSimple,
+  ArrowBendUpLeft,
+  AirplaneTilt,
+  Basketball,
+  Clock as PhClock,
+  FlagBanner,
+  ForkKnife,
+  HandWaving as PhHandWaving,
+  Heart as PhHeart,
+  Lightbulb as PhLightbulb,
+  PawPrint as PhPawPrint,
+  UploadSimple,
+  At,
+  Bell as PhBell,
+  CaretDown,
+  CaretLeft,
+  CaretRight,
+  ChatCircle,
+  Check as PhCheck,
+  Checks,
+  ClipboardText,
+  Copy as PhCopy,
+  Crown as PhCrown,
+  DoorOpen as PhDoorOpen,
+  DotsThree,
+  DotsThreeVertical,
+  Eye as PhEye,
+  EyeSlash,
+  FileText as PhFileText,
+  Gavel as PhGavel,
+  GearSix,
+  Hash as PhHash,
+  Headphones as PhHeadphones,
+  Image as PhImage,
+  ImageSquare,
+  Keyboard as PhKeyboard,
+  LinkSimple,
+  List,
+  Lock as PhLock,
+  LockOpen,
+  MagnifyingGlass,
+  Microphone,
+  MicrophoneSlash,
+  Monitor as PhMonitor,
+  MonitorArrowUp,
+  Moon as PhMoon,
+  PaintBrush,
+  Paperclip as PhPaperclip,
+  Pause as PhPause,
+  PencilSimple,
+  PhoneDisconnect,
+  Play as PhPlay,
+  Plus as PhPlus,
+  Prohibit,
+  PushPin,
+  Scroll,
+  Shield as PhShield,
+  SignOut,
+  SlidersHorizontal as PhSlidersHorizontal,
+  Smiley,
+  SmileySticker,
+  Sparkle,
+  SpeakerHigh,
+  Sun as PhSun,
+  Tag as PhTag,
+  Trash,
+  User as PhUser,
+  UserCircle as PhUserCircle,
+  UserMinus as PhUserMinus,
+  UserPlus as PhUserPlus,
+  Users as PhUsers,
+  VideoCamera,
+  VideoCameraSlash,
+  X as PhX,
+} from '@phosphor-icons/react';
+
+/** Lucide-era props (e.g. strokeWidth) are accepted and ignored; weight defaults to bold. */
+type CampIconProps = Omit<IconProps, 'weight'> & { weight?: IconWeight; strokeWidth?: number | string };
+
+function make(Icon: ComponentType<IconProps>, defaultWeight: IconWeight = 'bold') {
+  const C = forwardRef<SVGSVGElement, CampIconProps>(function CampIcon({ weight, strokeWidth: _sw, ...rest }, ref) {
+    return <Icon ref={ref} weight={weight ?? defaultWeight} {...rest} />;
+  });
+  return C;
+}
+
+export const ArrowDown = make(PhArrowDown);
+export const ArrowRight = make(PhArrowRight);
+export const ArrowUp = make(PhArrowUp);
+export const AtSign = make(At);
+export const Ban = make(Prohibit);
+export const Bell = make(PhBell);
+export const Check = make(PhCheck);
+export const CheckCheck = make(Checks);
+export const ChevronDown = make(CaretDown);
+export const ChevronLeft = make(CaretLeft);
+export const ChevronRight = make(CaretRight);
+export const ClipboardList = make(ClipboardText);
+export const Copy = make(PhCopy);
+export const Crown = make(PhCrown, 'fill');
+export const DoorOpen = make(PhDoorOpen);
+export const Edit2 = make(PencilSimple);
+export const Eye = make(PhEye);
+export const EyeOff = make(EyeSlash);
+export const FileText = make(PhFileText);
+export const Gavel = make(PhGavel);
+export const Hash = make(PhHash);
+export const Headphones = make(PhHeadphones);
+export const Image = make(PhImage);
+export const ImagePlus = make(ImageSquare);
+export const Keyboard = make(PhKeyboard);
+export const Link2 = make(LinkSimple);
+export const Lock = make(PhLock);
+export const LogOut = make(SignOut);
+export const Maximize2 = make(ArrowsOutSimple);
+export const Menu = make(List);
+export const MessageSquare = make(ChatCircle);
+export const Mic = make(Microphone);
+export const MicOff = make(MicrophoneSlash);
+export const Minimize2 = make(ArrowsInSimple);
+export const Monitor = make(MonitorArrowUp);
+export const MonitorOff = make(PhMonitor, 'fill');
+export const Moon = make(PhMoon);
+export const MoreHorizontal = make(DotsThree);
+export const MoreVertical = make(DotsThreeVertical);
+export const Paintbrush = make(PaintBrush);
+export const Paperclip = make(PhPaperclip);
+export const Pause = make(PhPause, 'fill');
+export const Pencil = make(PencilSimple);
+export const PhoneOff = make(PhoneDisconnect, 'fill');
+export const Pin = make(PushPin);
+export const Play = make(PhPlay, 'fill');
+export const Plus = make(PhPlus);
+export const Reply = make(ArrowBendUpLeft);
+export const ScrollText = make(Scroll);
+export const Search = make(MagnifyingGlass);
+export const Settings = make(GearSix);
+export const Shield = make(PhShield);
+export const SlidersHorizontal = make(PhSlidersHorizontal);
+export const Smile = make(Smiley);
+export const SmilePlus = make(SmileySticker);
+export const Sparkles = make(Sparkle);
+export const Sun = make(PhSun);
+export const Tag = make(PhTag);
+export const Trash2 = make(Trash);
+export const Unlock = make(LockOpen);
+export const User = make(PhUser);
+export const UserCircle = make(PhUserCircle);
+export const UserMinus = make(PhUserMinus);
+export const UserPlus = make(PhUserPlus);
+export const UserRound = make(PhUser);
+export const UserX = make(Prohibit);
+export const Users = make(PhUsers);
+export const Video = make(VideoCamera);
+export const VideoOff = make(VideoCameraSlash);
+export const Volume2 = make(SpeakerHigh);
+export const X = make(PhX);
+
+// Emoji picker categories
+export const Clock = make(PhClock);
+export const HandWaving = make(PhHandWaving);
+export const PawPrint = make(PhPawPrint);
+export const Food = make(ForkKnife);
+export const Plane = make(AirplaneTilt);
+export const Activity = make(Basketball);
+export const Lightbulb = make(PhLightbulb);
+export const Heart = make(PhHeart);
+export const Flag = make(FlagBanner);
+export const Upload = make(UploadSimple);
+
+/** Headphones with a slash, for "deafened" (Phosphor has no slashed headphones). */
+export const HeadphoneOff = forwardRef<SVGSVGElement, CampIconProps>(function HeadphoneOff(
+  { className, ...rest },
+  ref
+) {
+  return (
+    <svg ref={ref} viewBox="0 0 256 256" className={className} fill="none" {...(rest as object)}>
+      <PhHeadphones weight="bold" size={256} />
+      <line x1="40" y1="32" x2="216" y2="224" stroke="currentColor" strokeWidth="18" strokeLinecap="round" />
+    </svg>
+  );
+});

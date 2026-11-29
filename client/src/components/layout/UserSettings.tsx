@@ -1,5 +1,20 @@
 import { useState, useEffect, useRef } from 'react';
-import { X, ChevronLeft, User as UserIcon, Smile, Lock, ImagePlus, Bell, Shield, Trash2 } from 'lucide-react';
+import { User as UserIcon, Smile, Lock, ImagePlus, Bell, Shield } from '../ui/icons';
+import {
+  SettingsShell,
+  NavSection,
+  NavItem,
+  Page,
+  Card,
+  Field,
+  Switch,
+  SettingRow,
+  Swatch,
+  SaveBar,
+  Tile,
+  labelCls,
+} from '../settings/kit';
+import { avatarStyle, identityColor, nameStyle } from '../../utils/identity';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useServerStore } from '../../stores/useServerStore';
 import { useNotifications, setDesktopNotificationsEnabled } from '../../hooks/useNotifications';
@@ -10,31 +25,6 @@ import { toast } from 'sonner';
 import type { User, FriendRequestLevel } from '../../types';
 
 type Page = 'my-account' | 'profile' | 'notifications' | 'privacy';
-
-function NavSection({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="mb-2">
-      {title && (
-        <p className="text-[#80848E] text-2xs font-bold uppercase tracking-wider px-3 mb-1">{title}</p>
-      )}
-      {children}
-    </div>
-  );
-}
-
-function NavItem({ icon, label, active, onClick }: { icon: React.ReactNode; label: string; active: boolean; onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded text-sm cursor-pointer transition-colors ${
-        active ? 'bg-layer-4 text-white' : 'text-[#80848E] hover:text-[#B5BAC1] hover:bg-layer-3'
-      }`}
-    >
-      {icon}
-      {label}
-    </button>
-  );
-}
 
 interface Props {
   onClose: () => void;
@@ -47,50 +37,41 @@ export default function UserSettings({ onClose }: Props) {
 
   if (!user) return null;
 
+  const item = (key: Page, label: string, icon: React.ReactNode) => (
+    <NavItem icon={icon} label={label} active={page === key} onClick={() => setPage(key)} />
+  );
+
   return (
-    <div className="fixed inset-0 bg-layer-0 z-50 flex">
-      <div className="w-56 bg-layer-1 flex flex-col shrink-0">
-        <div className="flex-1 overflow-y-auto pt-6 pb-4 px-2">
-          <div className="px-3 mb-6">
-            <h2 className="text-white font-bold text-base truncate">{user.displayName}</h2>
-            <p className="text-[#80848E] text-xs mt-0.5">User Settings</p>
-          </div>
-
-          <NavSection title="">
-            <NavItem icon={<UserIcon className="w-4 h-4" />} label="My Account" active={page === 'my-account'} onClick={() => setPage('my-account')} />
-            <NavItem icon={<Smile className="w-4 h-4" />} label="Profile" active={page === 'profile'} onClick={() => setPage('profile')} />
-            <NavItem icon={<Bell className="w-4 h-4" />} label="Notifications" active={page === 'notifications'} onClick={() => setPage('notifications')} />
-            <NavItem icon={<Shield className="w-4 h-4" />} label="Privacy" active={page === 'privacy'} onClick={() => setPage('privacy')} />
+    <SettingsShell
+      badge={
+        <Tile src={user.avatar} letter={user.displayName.charAt(0).toUpperCase()} style={avatarStyle(user._id)} round />
+      }
+      title={user.displayName}
+      caption="User settings"
+      onClose={onClose}
+      nav={
+        <>
+          <NavSection title="Account">
+            {item('my-account', 'My account', <UserIcon className="w-4 h-4" />)}
+            {item('profile', 'Profile', <Smile className="w-4 h-4" />)}
           </NavSection>
-        </div>
-
-        <div className="px-2 pb-4">
-          <div className="h-px bg-layer-4 mx-2 mb-3" />
-          <button onClick={onClose} className="w-full flex items-center gap-2 px-3 py-2 rounded text-[#80848E] hover:text-[#B5BAC1] hover:bg-layer-3 transition-colors cursor-pointer text-sm">
-            <ChevronLeft className="w-4 h-4" /> Back
-          </button>
-        </div>
-      </div>
-
-      <div className="flex-1 flex flex-col overflow-hidden bg-layer-2 relative">
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4 w-9 h-9 rounded-full border-2 border-[#80848E] flex items-center justify-center text-[#80848E] hover:border-white hover:text-white transition-colors cursor-pointer z-10"
-        >
-          <X className="w-4 h-4" />
-        </button>
-
-        {page === 'my-account' ? (
-          <MyAccountPage user={user} onUpdate={setUser} />
-        ) : page === 'profile' ? (
-          <ProfilePage user={user} onUpdate={setUser} />
-        ) : page === 'notifications' ? (
-          <NotificationsPage user={user} onUpdate={setUser} />
-        ) : (
-          <PrivacyPage user={user} onUpdate={setUser} />
-        )}
-      </div>
-    </div>
+          <NavSection title="App">
+            {item('notifications', 'Notifications', <Bell className="w-4 h-4" />)}
+            {item('privacy', 'Privacy', <Shield className="w-4 h-4" />)}
+          </NavSection>
+        </>
+      }
+    >
+      {page === 'my-account' ? (
+        <MyAccountPage user={user} onUpdate={setUser} />
+      ) : page === 'profile' ? (
+        <ProfilePage user={user} onUpdate={setUser} />
+      ) : page === 'notifications' ? (
+        <NotificationsPage user={user} onUpdate={setUser} />
+      ) : (
+        <PrivacyPage user={user} onUpdate={setUser} />
+      )}
+    </SettingsShell>
   );
 }
 
@@ -114,7 +95,8 @@ function MyAccountPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => 
     setAvatar(user.avatar || '');
   }, [user]);
 
-  const hasProfileChanges = username !== user.username || displayName !== user.displayName || avatar !== (user.avatar || '');
+  const hasProfileChanges =
+    username !== user.username || displayName !== user.displayName || avatar !== (user.avatar || '');
 
   const handleSaveProfile = async () => {
     if (!hasProfileChanges) return;
@@ -129,7 +111,11 @@ function MyAccountPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => 
       updateMemberProfile(updated._id, { avatar: updated.avatar, displayName: updated.displayName });
       toast.success('Profile updated');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to update';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+            "Couldn't save that. Try again.";
       toast.error(msg);
     } finally {
       setSaving(false);
@@ -148,10 +134,13 @@ function MyAccountPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => 
       if (img) {
         setAvatar(img.url);
       } else {
-        toast.error('Please upload an image');
+        toast.error("That file isn't an image. Pick a PNG, JPG or GIF.");
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
       toast.error(msg);
     } finally {
       setUploadingAvatar(false);
@@ -175,139 +164,152 @@ function MyAccountPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => 
       setConfirmPassword('');
       toast.success('Password updated');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to update password';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+            "Couldn't update your password. Check the current one.";
       toast.error(msg);
     } finally {
       setSavingPassword(false);
     }
   };
 
+  const resetProfile = () => {
+    setUsername(user.username);
+    setDisplayName(user.displayName);
+    setAvatar(user.avatar || '');
+  };
+
   return (
-    <div className="flex-1 overflow-y-auto">
-      <div className="max-w-2xl px-8 py-6">
-        <h2 className="text-white font-bold text-xl mb-1">My Account</h2>
-        <p className="text-[#B5BAC1] text-sm mb-6">
-          Manage your account settings.
-        </p>
-
-        <div className="space-y-6">
-          <div>
-            <label className="block text-xs font-semibold text-[#B5BAC1] uppercase tracking-wide mb-2">Name</label>
-            <input
-              type="text"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              className="input w-full max-w-md"
-              placeholder="Display name"
+    <>
+      <Page title="My account" description="Your name, handle and picture, plus how you sign in.">
+        <Card title="Identity" description="How you appear to everyone in servers and DMs.">
+          <div className="flex items-center gap-4 mb-5">
+            <Tile
+              src={avatar}
+              letter={(displayName || '?').charAt(0).toUpperCase()}
+              style={avatarStyle(user._id)}
+              size={72}
+              round
             />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[#B5BAC1] uppercase tracking-wide mb-2">Username</label>
-            <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              className="input w-full max-w-md"
-              placeholder="Username"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[#B5BAC1] uppercase tracking-wide mb-2">Avatar</label>
-            <p className="text-[#80848E] text-xs mb-2">We recommend an image of at least 128x128</p>
-            <div className="flex items-center gap-4">
-              <div className="w-20 h-20 rounded-full bg-layer-4 flex items-center justify-center overflow-hidden shrink-0 ring-2 ring-layer-5">
-                {avatar ? (
-                  <img src={avatar} alt="" className="w-full h-full object-cover" />
-                ) : (
-                  <span className="text-2xl font-bold text-accent-400">{displayName.charAt(0).toUpperCase()}</span>
-                )}
-              </div>
-              <div className="flex gap-2">
-                <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} />
-                <button
-                  onClick={() => avatarInputRef.current?.click()}
-                  disabled={uploadingAvatar}
-                  className="btn-primary py-2 px-4 text-sm"
-                >
-                  {uploadingAvatar ? 'Uploading...' : 'Change Avatar'}
+            <div className="flex flex-wrap gap-2">
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleAvatarUpload}
+              />
+              <button
+                onClick={() => avatarInputRef.current?.click()}
+                disabled={uploadingAvatar}
+                className="btn-primary text-sm h-9 py-0 inline-flex items-center gap-1.5"
+              >
+                <ImagePlus className="w-4 h-4" />
+                {uploadingAvatar ? 'Uploading…' : 'Change avatar'}
+              </button>
+              {avatar && (
+                <button onClick={() => setAvatar('')} className="btn-secondary text-sm h-9 py-0">
+                  Remove
                 </button>
-                {avatar && (
-                  <button
-                    onClick={() => setAvatar('')}
-                    className="btn-secondary py-2 px-4 text-sm"
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
+              )}
             </div>
           </div>
-
-          {hasProfileChanges && (
-            <button
-              onClick={handleSaveProfile}
-              disabled={saving}
-              className="btn-primary py-2 px-6 text-sm"
-            >
-              {saving ? 'Saving...' : 'Save Changes'}
-            </button>
-          )}
-        </div>
-
-        <div className="mt-10 pt-8 border-t border-layer-4">
-          <h3 className="text-white font-bold text-lg mb-1 flex items-center gap-2">
-            <Lock className="w-4 h-4" />
-            Change Password
-          </h3>
-          <p className="text-[#B5BAC1] text-sm mb-4">
-            Enter your current password and choose a new one.
-          </p>
-          <div className="space-y-4 max-w-md">
-            <div>
-              <label className="block text-xs font-semibold text-[#B5BAC1] uppercase tracking-wide mb-1">Current Password</label>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <Field label="Display name" htmlFor="us-display">
               <input
+                id="us-display"
+                type="text"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className="input"
+                placeholder="Minh Ánh"
+              />
+            </Field>
+            <Field label="Username" htmlFor="us-username" hint="Friends add you with this.">
+              <input
+                id="us-username"
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                className="input"
+                placeholder="minhanh.ng"
+              />
+            </Field>
+          </div>
+        </Card>
+
+        <Card
+          title={
+            <span className="inline-flex items-center gap-2">
+              <Lock className="w-4 h-4 text-fg-3" />
+              Password
+            </span>
+          }
+          description="Use at least 8 characters. You stay signed in on this device."
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleChangePassword();
+            }}
+            className="space-y-4"
+          >
+            <Field label="Current password" htmlFor="us-cur">
+              <input
+                id="us-cur"
                 type="password"
+                autoComplete="current-password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
-                className="input w-full"
-                placeholder="Current password"
+                className="input sm:max-w-[calc(50%-8px)]"
               />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-[#B5BAC1] uppercase tracking-wide mb-1">New Password</label>
-              <input
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                className="input w-full"
-                placeholder="New password"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-[#B5BAC1] uppercase tracking-wide mb-1">Confirm New Password</label>
-              <input
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className="input w-full"
-                placeholder="Confirm new password"
-              />
+            </Field>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <Field label="New password" htmlFor="us-new">
+                <input
+                  id="us-new"
+                  type="password"
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="input"
+                />
+              </Field>
+              <Field
+                label="Confirm new password"
+                htmlFor="us-confirm"
+                hint={
+                  confirmPassword && newPassword !== confirmPassword ? (
+                    <span className="text-mention">Doesn't match yet</span>
+                  ) : undefined
+                }
+              >
+                <input
+                  id="us-confirm"
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="input"
+                />
+              </Field>
             </div>
             <button
-              onClick={handleChangePassword}
+              type="submit"
               disabled={savingPassword || !currentPassword || !newPassword || !confirmPassword}
-              className="btn-primary py-2 px-6 text-sm"
+              className="btn-primary text-sm h-9 py-0 disabled:opacity-40"
             >
-              {savingPassword ? 'Updating...' : 'Update Password'}
+              {savingPassword ? 'Updating…' : 'Update password'}
             </button>
-          </div>
-        </div>
+          </form>
+        </Card>
 
         <DeleteAccountSection />
-      </div>
-    </div>
+      </Page>
+      <SaveBar visible={hasProfileChanges} saving={saving} onSave={handleSaveProfile} onReset={resetProfile} />
+    </>
   );
 }
 
@@ -332,14 +334,18 @@ function DeleteAccountSection() {
   };
 
   const handleConfirmDelete = async () => {
-    if (otpCode.length !== 6) { toast.error('Please enter 6-digit code'); return; }
+    if (otpCode.length !== 6) {
+      toast.error('Enter all 6 digits of the code.');
+      return;
+    }
     setLoading(true);
     try {
       await authApi.confirmDeleteAccount(otpCode);
       toast.success('Account deleted');
       logout();
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to delete account';
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to delete account';
       toast.error(msg);
     } finally {
       setLoading(false);
@@ -347,40 +353,30 @@ function DeleteAccountSection() {
   };
 
   return (
-    <div className="mt-10 pt-8 border-t border-danger-500/30">
-      <h3 className="text-danger-400 font-bold text-lg mb-1 flex items-center gap-2">
-        <Trash2 className="w-4 h-4" />
-        Delete Account
-      </h3>
-      <p className="text-[#B5BAC1] text-sm mb-4">
-        Permanently delete your account and all associated data. This action cannot be undone.
-      </p>
-
+    <Card
+      danger
+      title="Delete account"
+      description="Removes your account, your messages and your place in every server. This can't be undone."
+    >
       {step === 'idle' && (
         <button
           onClick={() => setStep('confirm')}
-          className="px-4 py-2 rounded text-sm font-medium bg-danger-500/10 text-danger-400 border border-danger-500/30 hover:bg-danger-500/20 cursor-pointer transition-colors"
+          className="h-9 px-4 rounded-lg text-sm font-semibold bg-[var(--mention-tint)] text-mention hover:brightness-95 cursor-pointer transition"
         >
-          Delete Account
+          Delete account
         </button>
       )}
 
       {step === 'confirm' && (
-        <div className="bg-danger-500/5 border border-danger-500/20 rounded-lg p-4 max-w-md">
-          <p className="text-[#B5BAC1] text-sm mb-3">
-            Are you sure? This will permanently delete your account, messages, and remove you from all servers.
-          </p>
+        <div className="rounded-lg bg-[var(--mention-tint)] p-4">
+          <p className="text-fg-2 text-sm mb-3">We'll email you a 6-digit code to confirm it's really you.</p>
           <div className="flex gap-2">
-            <button
-              onClick={handleRequestDelete}
-              disabled={loading}
-              className="px-4 py-2 rounded text-sm font-medium bg-danger-500 text-white hover:bg-danger-400 cursor-pointer transition-colors"
-            >
-              {loading ? 'Sending code...' : 'Yes, send verification code'}
+            <button onClick={handleRequestDelete} disabled={loading} className="btn-danger text-sm h-9 py-0">
+              {loading ? 'Sending code…' : 'Send verification code'}
             </button>
             <button
               onClick={() => setStep('idle')}
-              className="px-4 py-2 rounded text-sm font-medium text-[#B5BAC1] hover:text-white hover:bg-layer-4 cursor-pointer transition-colors"
+              className="h-9 px-3 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-surface cursor-pointer transition-colors"
             >
               Cancel
             </button>
@@ -389,45 +385,60 @@ function DeleteAccountSection() {
       )}
 
       {step === 'otp' && (
-        <div className="bg-danger-500/5 border border-danger-500/20 rounded-lg p-4 max-w-md">
-          <p className="text-[#B5BAC1] text-sm mb-3">
-            Enter the 6-digit verification code sent to your email to confirm deletion.
-          </p>
+        <div className="rounded-lg bg-[var(--mention-tint)] p-4">
+          <p className="text-fg-2 text-sm mb-3">Enter the 6-digit code we sent to your email.</p>
           <input
             type="text"
             inputMode="numeric"
+            autoComplete="one-time-code"
+            aria-label="Verification code"
             maxLength={6}
             value={otpCode}
             onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-            className="input w-full max-w-[200px] text-center text-lg font-semibold tracking-widest mb-3"
+            className="input max-w-[180px] text-center text-lg font-semibold tracking-[0.3em] tabular-nums mb-3 bg-surface"
             placeholder="000000"
           />
           <div className="flex gap-2">
             <button
               onClick={handleConfirmDelete}
               disabled={loading || otpCode.length !== 6}
-              className="px-4 py-2 rounded text-sm font-medium bg-danger-500 text-white hover:bg-danger-400 disabled:opacity-50 cursor-pointer transition-colors"
+              className="btn-danger text-sm h-9 py-0 disabled:opacity-50"
             >
-              {loading ? 'Deleting...' : 'Confirm Delete'}
+              {loading ? 'Deleting…' : 'Delete my account'}
             </button>
             <button
-              onClick={() => { setStep('idle'); setOtpCode(''); }}
-              className="px-4 py-2 rounded text-sm font-medium text-[#B5BAC1] hover:text-white hover:bg-layer-4 cursor-pointer transition-colors"
+              onClick={() => {
+                setStep('idle');
+                setOtpCode('');
+              }}
+              className="h-9 px-3 rounded-lg text-sm font-medium text-fg-2 hover:text-fg hover:bg-surface cursor-pointer transition-colors"
             >
               Cancel
             </button>
           </div>
         </div>
       )}
-    </div>
+    </Card>
   );
 }
 
 const PROFILE_BANNER_COLORS = [
-  '#1a1a21', '#121217', '#0c0c10', '#2a2a33', '#33333d',
-  '#4F46E5', '#4348CA', '#6366F1', '#818CF8',
-  '#3BA55D', '#FAA61A', '#ED4245',
-  '#22B8CF', '#20C997', '#495057',
+  '#121314',
+  '#34373b',
+  '#5f646a',
+  '#c6d0da',
+  '#0b6f63',
+  '#3fd1bf',
+  '#5a6512',
+  '#b9c25a',
+  '#6a35c9',
+  '#a98bff',
+  '#a01db3',
+  '#e47af0',
+  '#a3245f',
+  '#f07aa8',
+  '#8a4b1f',
+  '#e4ae39',
 ];
 
 function ProfilePage({ user, onUpdate }: { user: User; onUpdate: (u: User) => void }) {
@@ -457,7 +468,11 @@ function ProfilePage({ user, onUpdate }: { user: User; onUpdate: (u: User) => vo
       updateMemberProfile(updated._id, { activityStatus: updated.activityStatus, banner: updated.banner });
       toast.success('Profile updated');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to update';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+            "Couldn't save that. Try again.";
       toast.error(msg);
     } finally {
       setSaving(false);
@@ -476,87 +491,124 @@ function ProfilePage({ user, onUpdate }: { user: User; onUpdate: (u: User) => vo
       if (img) {
         setBanner(img.url);
       } else {
-        toast.error('Please upload an image');
+        toast.error("That file isn't an image. Pick a PNG, JPG or GIF.");
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
       toast.error(msg);
     } finally {
       setUploadingBanner(false);
     }
   };
 
+  const isImage = banner.startsWith('http') || banner.startsWith('data:');
+  const previewBanner: React.CSSProperties = isImage
+    ? { backgroundImage: `url(${banner})`, backgroundSize: 'cover', backgroundPosition: 'center' }
+    : banner
+      ? { backgroundColor: banner }
+      : {
+          background: `linear-gradient(135deg, color-mix(in oklab, ${identityColor(user._id)} 72%, var(--surface)), color-mix(in oklab, ${identityColor(user._id)} 46%, var(--surface)))`,
+        };
+
   return (
-    <div className="flex-1 overflow-y-auto">
-      <div className="max-w-2xl px-8 py-6">
-        <h2 className="text-white font-bold text-xl mb-1">Profile</h2>
-        <p className="text-[#B5BAC1] text-sm mb-6">
-          Customize your profile with a banner and custom status.
-        </p>
-
-        <div className="space-y-6">
-          <div>
-            <label className="block text-xs font-semibold text-[#B5BAC1] uppercase tracking-wide mb-2">Profile Banner</label>
-            <p className="text-[#80848E] text-xs mb-2">Shown in your profile. Choose a color or upload an image.</p>
-            <div className="flex flex-wrap gap-2 mb-3">
-              {PROFILE_BANNER_COLORS.map((c) => (
-                <button
-                  key={c}
-                  onClick={() => setBanner(c)}
-                  className={`w-8 h-8 rounded border-2 transition-all ${
-                    banner === c ? 'border-white scale-110' : 'border-layer-5 hover:border-layer-6'
-                  }`}
-                  style={{ backgroundColor: c }}
-                  title={c}
-                />
-              ))}
-            </div>
-            <div className="flex gap-2 items-center">
-              <input ref={bannerInputRef} type="file" accept="image/*" className="hidden" onChange={handleBannerUpload} />
-              <button
-                onClick={() => bannerInputRef.current?.click()}
-                disabled={uploadingBanner}
-                className="btn-secondary py-2 px-4 text-sm flex items-center gap-1.5"
-              >
-                <ImagePlus className="w-4 h-4" />
-                {uploadingBanner ? 'Uploading...' : 'Upload Banner Image'}
-              </button>
-              {banner && (
-                <button
-                  onClick={() => setBanner('')}
-                  className="text-danger-400 hover:text-danger-300 text-sm font-medium"
-                >
-                  Remove Banner
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[#B5BAC1] uppercase tracking-wide mb-2">Custom Status</label>
-            <input
-              type="text"
-              value={activityStatus}
-              onChange={(e) => setActivityStatus(e.target.value.slice(0, 128))}
-              className="input w-full max-w-md"
-              placeholder="What's on your mind?"
-              maxLength={128}
-            />
-            <p className="text-[#80848E] text-xs mt-1">{activityStatus.length}/128</p>
-          </div>
-
-          {hasChanges && (
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className="btn-primary py-2 px-6 text-sm"
+    <>
+      <Page title="Profile" description="What people see when they open your profile card." wide>
+        <div className="grid lg:grid-cols-[minmax(0,1fr)_300px] gap-4 items-start">
+          <div className="space-y-4 min-w-0">
+            <Card
+              title="Banner"
+              description="A colour or an image across the top of your card. Leave it empty to use your name colour."
             >
-              {saving ? 'Saving...' : 'Save Changes'}
-            </button>
-          )}
+              <div className="grid grid-cols-8 gap-2 w-fit mb-4">
+                {PROFILE_BANNER_COLORS.map((c) => (
+                  <Swatch key={c} color={c} selected={banner === c} onClick={() => setBanner(c)} />
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-2 items-center">
+                <input
+                  ref={bannerInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleBannerUpload}
+                />
+                <button
+                  onClick={() => bannerInputRef.current?.click()}
+                  disabled={uploadingBanner}
+                  className="btn-secondary text-sm h-9 py-0 inline-flex items-center gap-1.5"
+                >
+                  <ImagePlus className="w-4 h-4" />
+                  {uploadingBanner ? 'Uploading…' : 'Upload image'}
+                </button>
+                {banner && (
+                  <button
+                    onClick={() => setBanner('')}
+                    className="h-9 px-3 rounded-lg text-sm font-medium text-fg-3 hover:text-mention hover:bg-surface-2 cursor-pointer transition-colors"
+                  >
+                    Use name colour
+                  </button>
+                )}
+              </div>
+            </Card>
+
+            <Card title="Custom status" description="A short line under your name. Clear it any time.">
+              <Field label="Status" htmlFor="us-status" counter={`${activityStatus.length}/128`}>
+                <input
+                  id="us-status"
+                  type="text"
+                  value={activityStatus}
+                  onChange={(e) => setActivityStatus(e.target.value.slice(0, 128))}
+                  className="input"
+                  placeholder="Đang ôn thi, rep chậm nha"
+                  maxLength={128}
+                />
+              </Field>
+            </Card>
+          </div>
+
+          <div className="lg:sticky lg:top-8">
+            <p className={labelCls}>Preview</p>
+            <div className="bg-surface rounded-lg overflow-hidden shadow-[var(--shadow-soft)]">
+              <div className="h-16" style={previewBanner} />
+              <div className="px-4 -mt-8">
+                <span className="inline-block rounded-full ring-4 ring-surface">
+                  <Tile
+                    src={user.avatar}
+                    letter={user.displayName.charAt(0).toUpperCase()}
+                    style={avatarStyle(user._id)}
+                    size={64}
+                    round
+                  />
+                </span>
+              </div>
+              <div className="px-4 pt-2 pb-4">
+                <p style={nameStyle(user._id)} className="font-bold text-base leading-tight">
+                  {user.displayName}
+                </p>
+                <p className="text-fg-3 text-[13px]">@{user.username}</p>
+                {activityStatus && (
+                  <p className="mt-3 text-fg-2 text-[13px] bg-surface-2 rounded-md px-3 py-2 break-words">
+                    {activityStatus}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
-    </div>
+      </Page>
+      <SaveBar
+        visible={hasChanges}
+        saving={saving}
+        onSave={handleSave}
+        onReset={() => {
+          setActivityStatus(user.activityStatus || '');
+          setBanner(user.banner || '');
+        }}
+      />
+    </>
   );
 }
 
@@ -565,90 +617,79 @@ function PrivacyPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => vo
   const allowFriendRequests = user.allowFriendRequests ?? 'everyone';
   const [saving, setSaving] = useState(false);
 
-  const handleSave = async (updates: { allowDMs?: boolean; allowFriendRequests?: 'everyone' | 'friends_of_friends' | 'none' }) => {
+  const handleSave = async (updates: {
+    allowDMs?: boolean;
+    allowFriendRequests?: 'everyone' | 'friends_of_friends' | 'none';
+  }) => {
     setSaving(true);
     try {
       const { allowDMs: ad, allowFriendRequests: afr } = await userApi.updatePrivacySettings(updates);
       onUpdate({ ...user, allowDMs: ad, allowFriendRequests: afr as FriendRequestLevel });
       toast.success('Privacy settings updated');
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to update';
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+        "Couldn't save that. Try again.";
       toast.error(msg);
     } finally {
       setSaving(false);
     }
   };
 
+  const OPTIONS = [
+    { value: 'everyone', label: 'Everyone', desc: 'Anyone who knows your username.' },
+    { value: 'friends_of_friends', label: 'Friends of friends', desc: 'Only people you share a friend with.' },
+    { value: 'none', label: 'No one', desc: 'Turn off incoming requests.' },
+  ] as const;
+
   return (
-    <div className="flex-1 overflow-y-auto px-8 py-6">
-      <h2 className="text-white font-bold text-xl mb-1">Privacy</h2>
-      <p className="text-[#B5BAC1] text-sm mb-8">
-        Control who can message you and send you friend requests.
-      </p>
-
-      <div className="space-y-8 max-w-2xl">
-        <div>
-          <h3 className="text-white font-semibold text-base mb-2">Direct Messages</h3>
-          <p className="text-[#B5BAC1] text-sm mb-3">
-            Allow server members to send you direct messages.
-          </p>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => handleSave({ allowDMs: true })}
+    <Page title="Privacy" description="Decide who can reach you directly.">
+      <Card>
+        <SettingRow
+          title="Direct messages from server members"
+          description="When off, only friends can start a DM with you."
+          control={
+            <Switch
+              checked={allowDMs}
               disabled={saving}
-              className={`px-4 py-2 rounded text-sm font-medium transition-colors ${allowDMs ? 'bg-accent-500 text-white' : 'bg-layer-3 text-[#B5BAC1] hover:bg-layer-4'}`}
-            >
-              On
-            </button>
-            <button
-              onClick={() => handleSave({ allowDMs: false })}
-              disabled={saving}
-              className={`px-4 py-2 rounded text-sm font-medium transition-colors ${!allowDMs ? 'bg-accent-500 text-white' : 'bg-layer-3 text-[#B5BAC1] hover:bg-layer-4'}`}
-            >
-              Off
-            </button>
-          </div>
-        </div>
+              onChange={(v) => handleSave({ allowDMs: v })}
+              label="Allow direct messages from server members"
+            />
+          }
+        />
+      </Card>
 
-        <div>
-          <h3 className="text-white font-semibold text-base mb-2">Friend Requests</h3>
-          <p className="text-[#B5BAC1] text-sm mb-4">
-            Who can send you friend requests.
-          </p>
-          <div className="space-y-2 max-w-sm">
-            {([
-              { value: 'everyone', label: 'Everyone', desc: 'Anyone can send you a friend request' },
-              { value: 'friends_of_friends', label: 'Friends of friends', desc: 'Only mutual connections' },
-              { value: 'none', label: 'No one', desc: 'Block all incoming friend requests' },
-            ] as const).map((opt) => (
+      <Card title="Friend requests" description="Who can send you a friend request.">
+        <div role="radiogroup" aria-label="Who can send you friend requests" className="space-y-1">
+          {OPTIONS.map((opt) => {
+            const on = allowFriendRequests === opt.value;
+            return (
               <button
                 key={opt.value}
                 type="button"
-                onClick={() => handleSave({ allowFriendRequests: opt.value })}
+                role="radio"
+                aria-checked={on}
+                onClick={() => !on && handleSave({ allowFriendRequests: opt.value })}
                 disabled={saving}
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg border transition-colors text-left cursor-pointer ${
-                  allowFriendRequests === opt.value
-                    ? 'border-accent-500 bg-accent-500/10'
-                    : 'border-layer-5 bg-layer-2 hover:bg-layer-3 hover:border-layer-6'
-                }`}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left cursor-pointer transition-colors ${on ? 'bg-surface-2' : 'hover:bg-surface-2'}`}
               >
-                <div className={`w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center ${
-                  allowFriendRequests === opt.value ? 'border-accent-500' : 'border-[#80848E]'
-                }`}>
-                  {allowFriendRequests === opt.value && <div className="w-2 h-2 rounded-full bg-accent-500" />}
-                </div>
-                <div className="min-w-0">
-                  <p className={`text-sm font-medium ${allowFriendRequests === opt.value ? 'text-white' : 'text-[#B5BAC1]'}`}>
+                <span
+                  className={`w-[18px] h-[18px] rounded-full shrink-0 flex items-center justify-center transition-colors ${on ? 'bg-fg' : 'bg-line-strong'}`}
+                >
+                  {on && <span className="w-2 h-2 rounded-full bg-bg" />}
+                </span>
+                <span className="min-w-0">
+                  <span className={`block text-sm ${on ? 'text-fg font-semibold' : 'text-fg-2 font-medium'}`}>
                     {opt.label}
-                  </p>
-                  <p className="text-2xs text-[#80848E]">{opt.desc}</p>
-                </div>
+                  </span>
+                  <span className="block text-[13px] text-fg-3">{opt.desc}</span>
+                </span>
               </button>
-            ))}
-          </div>
+            );
+          })}
         </div>
-      </div>
-    </div>
+      </Card>
+    </Page>
   );
 }
 
@@ -668,12 +709,12 @@ function NotificationsPage({ user, onUpdate }: { user: User; onUpdate: (u: User)
 
   const desktopEnabled = user.desktopNotifications ?? true;
   const notificationSound = user.notificationSound ?? true;
-  const isActive = typeof window !== 'undefined' && 'Notification' in window
-    ? Notification.permission === 'granted' && desktopEnabled
-    : false;
-  const isDenied = typeof window !== 'undefined' && 'Notification' in window
-    ? Notification.permission === 'denied'
-    : false;
+  const isActive =
+    typeof window !== 'undefined' && 'Notification' in window
+      ? Notification.permission === 'granted' && desktopEnabled
+      : false;
+  const isDenied =
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission === 'denied' : false;
 
   const handleToggleMute = async (serverId: string) => {
     try {
@@ -681,7 +722,7 @@ function NotificationsPage({ user, onUpdate }: { user: User; onUpdate: (u: User)
       onUpdate({ ...user, mutedServers: next });
       toast.success(next.includes(serverId) ? 'Server muted' : 'Server unmuted');
     } catch {
-      toast.error('Failed to update');
+      toast.error("Couldn't save that. Try again.");
     }
   };
 
@@ -698,7 +739,7 @@ function NotificationsPage({ user, onUpdate }: { user: User; onUpdate: (u: User)
       onUpdate({ ...user, desktopNotifications: true });
       toast.success('Notifications enabled');
     } catch {
-      toast.error('Failed to update');
+      toast.error("Couldn't save that. Try again.");
     } finally {
       setSavingNotif(false);
     }
@@ -713,7 +754,7 @@ function NotificationsPage({ user, onUpdate }: { user: User; onUpdate: (u: User)
       onUpdate({ ...user, desktopNotifications: false });
       toast.success('Notifications disabled');
     } catch {
-      toast.error('Failed to update');
+      toast.error("Couldn't save that. Try again.");
     } finally {
       setSavingNotif(false);
     }
@@ -727,107 +768,80 @@ function NotificationsPage({ user, onUpdate }: { user: User; onUpdate: (u: User)
       onUpdate({ ...user, notificationSound: value });
       toast.success(value ? 'Notification sound enabled' : 'Notification sound disabled');
     } catch {
-      toast.error('Failed to update');
+      toast.error("Couldn't save that. Try again.");
     } finally {
       setSavingSound(false);
     }
   };
 
   return (
-    <div className="flex-1 overflow-y-auto px-8 py-6">
-      <h2 className="text-white font-bold text-xl mb-1">Notifications</h2>
-      <p className="text-[#B5BAC1] text-sm mb-8">
-        Control how you receive notifications for @mentions and @everyone.
-      </p>
-
-      <div className="space-y-8 max-w-2xl">
-        <div>
-          <h3 className="text-white font-semibold text-base mb-2">Notification Sound</h3>
-          <p className="text-[#B5BAC1] text-sm mb-3">
-            Play a sound when you receive a mention or @everyone while the app is in focus.
-          </p>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => handleSetNotificationSound(true)}
-              disabled={savingSound}
-              className={`px-4 py-2 rounded text-sm font-medium transition-colors ${notificationSound ? 'bg-accent-500 text-white' : 'bg-layer-3 text-[#B5BAC1] hover:bg-layer-4'}`}
-            >
-              On
-            </button>
-            <button
-              onClick={() => handleSetNotificationSound(false)}
-              disabled={savingSound}
-              className={`px-4 py-2 rounded text-sm font-medium transition-colors ${!notificationSound ? 'bg-accent-500 text-white' : 'bg-layer-3 text-[#B5BAC1] hover:bg-layer-4'}`}
-            >
-              Off
-            </button>
-          </div>
+    <Page title="Notifications" description="How Camp tells you about @mentions and @everyone.">
+      <Card>
+        <div className="divide-y divide-line">
+          <SettingRow
+            title="Notification sound"
+            description="Play a sound for a mention while Camp is open."
+            control={
+              <Switch
+                checked={notificationSound}
+                disabled={savingSound}
+                onChange={handleSetNotificationSound}
+                label="Notification sound"
+              />
+            }
+          />
+          <SettingRow
+            title="Desktop notifications"
+            description={
+              isDenied
+                ? 'Your browser is blocking notifications. Allow them for this site in the browser, then come back.'
+                : 'Show a system notification for mentions, even when Camp is in the background.'
+            }
+            control={
+              <Switch
+                checked={isActive}
+                disabled={savingNotif || isDenied}
+                onChange={(v) => (v ? handleEnableNotifications() : handleDisableNotifications())}
+                label="Desktop notifications"
+              />
+            }
+          />
         </div>
+      </Card>
 
-        <div>
-          <h3 className="text-white font-semibold text-base mb-2">Desktop Notifications</h3>
-          <p className="text-[#B5BAC1] text-sm mb-3">
-            Get notified when you are mentioned or when someone uses @everyone, even when the app is in the background.
-          </p>
-          {isDenied ? (
-            <p className="text-[#80848E] text-sm">
-              Notifications are blocked by your browser. Enable them in your browser settings to use this feature.
-            </p>
-          ) : isActive ? (
-            <button
-              onClick={handleDisableNotifications}
-              disabled={savingNotif}
-              className="btn-secondary py-2 px-6 text-sm"
-            >
-              Disable Notifications
-            </button>
-          ) : (
-            <button
-              onClick={handleEnableNotifications}
-              disabled={savingNotif}
-              className="btn-primary py-2 px-6 text-sm"
-            >
-              Enable Notifications
-            </button>
-          )}
-        </div>
-
-        <div>
-          <h3 className="text-white font-semibold text-base mb-2">Muted Servers</h3>
-          <p className="text-[#B5BAC1] text-sm mb-4">
-            Muted servers will not send you notifications for @mentions or @everyone.
-          </p>
-          {mutedServers.length === 0 ? (
-            <p className="text-[#80848E] text-sm">No servers muted.</p>
-          ) : (
-            <div className="space-y-2">
-              {mutedServers.map((s) => (
-                <div
-                  key={s._id}
-                  className="flex items-center justify-between py-2 px-3 rounded-lg bg-layer-3"
+      <Card
+        title="Muted servers"
+        description="Muted servers never notify you, not even for @everyone. Mute one from its server menu."
+      >
+        {mutedServers.length === 0 ? (
+          <p className="text-fg-3 text-sm">Nothing muted. Every server can reach you.</p>
+        ) : (
+          <ul className="space-y-1">
+            {mutedServers.map((s) => (
+              <li
+                key={s._id}
+                className="flex items-center justify-between gap-3 px-2 h-12 rounded-lg hover:bg-surface-2 transition-colors"
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <Tile
+                    src={s.icon}
+                    letter={s.name.charAt(0).toUpperCase()}
+                    style={{ background: 'var(--surface-2)', color: 'var(--fg)' }}
+                    size={32}
+                  />
+                  <span className="text-fg text-sm font-medium truncate">{s.name}</span>
+                </span>
+                <button
+                  onClick={() => handleToggleMute(s._id)}
+                  className="h-8 px-3 rounded-lg bg-surface-2 text-fg-2 hover:text-fg hover:bg-raised text-[13px] font-medium cursor-pointer transition-colors"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-layer-4 flex items-center justify-center overflow-hidden">
-                      {s.icon ? (
-                        <img src={s.icon} alt="" className="w-full h-full object-cover" />
-                      ) : (
-                        <span className="text-white text-sm font-bold">{s.name.charAt(0).toUpperCase()}</span>
-                      )}
-                    </div>
-                    <span className="text-white font-medium">{s.name}</span>
-                  </div>
-                  <button
-                    onClick={() => handleToggleMute(s._id)}
-                    className="text-accent-400 hover:text-accent-300 text-sm font-medium"
-                  >
-                    Unmute
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+                  Unmute
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </Page>
   );
 }

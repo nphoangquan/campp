@@ -14,7 +14,7 @@ function getTargetId(params: { targetId?: string | string[] }): string {
 
 export async function searchUsers(req: Request, res: Response): Promise<void> {
   const userId = req.user!.userId;
-  const query = (req.query.q as string || '').trim();
+  const query = ((req.query.q as string) || '').trim();
 
   if (query.length < 1) {
     res.json({ users: [] });
@@ -27,10 +27,7 @@ export async function searchUsers(req: Request, res: Response): Promise<void> {
 
     const users = await User.find({
       _id: { $ne: userId },
-      $or: [
-        { username: { $regex: regex } },
-        { displayName: { $regex: regex } },
-      ],
+      $or: [{ username: { $regex: regex } }, { displayName: { $regex: regex } }],
     })
       .select('username displayName avatar status')
       .limit(20)
@@ -45,7 +42,7 @@ export async function searchUsers(req: Request, res: Response): Promise<void> {
 
 export async function sendFriendRequestByUsername(req: Request, res: Response): Promise<void> {
   const userId = req.user!.userId;
-  const username = (req.body.username as string || '').trim().toLowerCase();
+  const username = ((req.body.username as string) || '').trim().toLowerCase();
 
   if (!username) {
     res.status(400).json({ error: 'Username is required' });
@@ -67,10 +64,7 @@ export async function sendFriendRequestByUsername(req: Request, res: Response): 
     }
 
     const targetId = targetUser._id.toString();
-    const [currentUser, target] = await Promise.all([
-      User.findById(userId),
-      User.findById(targetId),
-    ]);
+    const [currentUser, target] = await Promise.all([User.findById(userId), User.findById(targetId)]);
 
     if (!currentUser || !target) {
       res.status(404).json({ error: 'User not found' });
@@ -120,10 +114,7 @@ export async function sendFriendRequest(req: Request, res: Response): Promise<vo
   }
 
   try {
-    const [currentUser, targetUser] = await Promise.all([
-      User.findById(userId),
-      User.findById(targetId),
-    ]);
+    const [currentUser, targetUser] = await Promise.all([User.findById(userId), User.findById(targetId)]);
 
     if (!currentUser || !targetUser) {
       res.status(404).json({ error: 'User not found' });
@@ -168,10 +159,7 @@ export async function acceptFriendRequest(req: Request, res: Response): Promise<
   const targetId = getTargetId(req.params);
 
   try {
-    const [currentUser, targetUser] = await Promise.all([
-      User.findById(userId),
-      User.findById(targetId),
-    ]);
+    const [currentUser, targetUser] = await Promise.all([User.findById(userId), User.findById(targetId)]);
 
     if (!currentUser || !targetUser) {
       res.status(404).json({ error: 'User not found' });
@@ -184,19 +172,19 @@ export async function acceptFriendRequest(req: Request, res: Response): Promise<
       return;
     }
 
-    currentUser.friendRequests.incoming = currentUser.friendRequests.incoming.filter(
-      (f) => f.toString() !== targetId
-    );
-    targetUser.friendRequests.outgoing = targetUser.friendRequests.outgoing.filter(
-      (f) => f.toString() !== userId
-    );
+    currentUser.friendRequests.incoming = currentUser.friendRequests.incoming.filter((f) => f.toString() !== targetId);
+    targetUser.friendRequests.outgoing = targetUser.friendRequests.outgoing.filter((f) => f.toString() !== userId);
 
     currentUser.friends.push(targetId as any);
     targetUser.friends.push(userId as any);
 
     await Promise.all([currentUser.save(), targetUser.save()]);
 
-    emitToUser(targetId, 'friendListUpdate', { type: 'accepted', newFriendId: userId, acceptedBy: currentUser.displayName });
+    emitToUser(targetId, 'friendListUpdate', {
+      type: 'accepted',
+      newFriendId: userId,
+      acceptedBy: currentUser.displayName,
+    });
 
     let conversation = await Conversation.findOne({
       participants: { $all: [userId, targetId], $size: 2 },
@@ -217,22 +205,15 @@ export async function declineFriendRequest(req: Request, res: Response): Promise
   const targetId = getTargetId(req.params);
 
   try {
-    const [currentUser, targetUser] = await Promise.all([
-      User.findById(userId),
-      User.findById(targetId),
-    ]);
+    const [currentUser, targetUser] = await Promise.all([User.findById(userId), User.findById(targetId)]);
 
     if (!currentUser || !targetUser) {
       res.status(404).json({ error: 'User not found' });
       return;
     }
 
-    currentUser.friendRequests.incoming = currentUser.friendRequests.incoming.filter(
-      (f) => f.toString() !== targetId
-    );
-    targetUser.friendRequests.outgoing = targetUser.friendRequests.outgoing.filter(
-      (f) => f.toString() !== userId
-    );
+    currentUser.friendRequests.incoming = currentUser.friendRequests.incoming.filter((f) => f.toString() !== targetId);
+    targetUser.friendRequests.outgoing = targetUser.friendRequests.outgoing.filter((f) => f.toString() !== userId);
 
     await Promise.all([currentUser.save(), targetUser.save()]);
     emitToUser(targetId, 'friendListUpdate', { type: 'declined' });
@@ -248,22 +229,15 @@ export async function cancelFriendRequest(req: Request, res: Response): Promise<
   const targetId = getTargetId(req.params);
 
   try {
-    const [currentUser, targetUser] = await Promise.all([
-      User.findById(userId),
-      User.findById(targetId),
-    ]);
+    const [currentUser, targetUser] = await Promise.all([User.findById(userId), User.findById(targetId)]);
 
     if (!currentUser || !targetUser) {
       res.status(404).json({ error: 'User not found' });
       return;
     }
 
-    currentUser.friendRequests.outgoing = currentUser.friendRequests.outgoing.filter(
-      (f) => f.toString() !== targetId
-    );
-    targetUser.friendRequests.incoming = targetUser.friendRequests.incoming.filter(
-      (f) => f.toString() !== userId
-    );
+    currentUser.friendRequests.outgoing = currentUser.friendRequests.outgoing.filter((f) => f.toString() !== targetId);
+    targetUser.friendRequests.incoming = targetUser.friendRequests.incoming.filter((f) => f.toString() !== userId);
 
     await Promise.all([currentUser.save(), targetUser.save()]);
     emitToUser(targetId, 'friendListUpdate', { type: 'cancelled' });
@@ -279,10 +253,7 @@ export async function removeFriend(req: Request, res: Response): Promise<void> {
   const targetId = getTargetId(req.params);
 
   try {
-    const [currentUser, targetUser] = await Promise.all([
-      User.findById(userId),
-      User.findById(targetId),
-    ]);
+    const [currentUser, targetUser] = await Promise.all([User.findById(userId), User.findById(targetId)]);
 
     if (!currentUser || !targetUser) {
       res.status(404).json({ error: 'User not found' });
@@ -318,7 +289,8 @@ export async function getFriends(req: Request, res: Response): Promise<void> {
     const mapInvisibleToOffline = (u: { status?: string } & Record<string, unknown>) =>
       u.status === 'invisible' ? { ...u, status: 'offline' } : u;
 
-    const toArr = (arr: unknown) => (Array.isArray(arr) ? arr : []) as Array<{ status?: string } & Record<string, unknown>>;
+    const toArr = (arr: unknown) =>
+      (Array.isArray(arr) ? arr : []) as Array<{ status?: string } & Record<string, unknown>>;
 
     res.json({
       friends: toArr(user.friends).map(mapInvisibleToOffline),

@@ -1,9 +1,9 @@
-import nodemailer from 'nodemailer';
+import nodemailer, { type Transporter } from 'nodemailer';
 import { env } from '../config/env';
 
-let transporter: nodemailer.Transporter | null = null;
+let transporter: Transporter | null = null;
 
-function getTransporter(): nodemailer.Transporter | null {
+function getTransporter(): Transporter | null {
   if (transporter) return transporter;
   const host = env.SMTP_HOST;
   const user = env.SMTP_USER?.trim();
@@ -18,7 +18,11 @@ function getTransporter(): nodemailer.Transporter | null {
   return transporter;
 }
 
-export async function sendOtpEmail(to: string, code: string, purpose: 'password-reset' | 'email-verify' | 'delete-account' = 'password-reset'): Promise<void> {
+export async function sendOtpEmail(
+  to: string,
+  code: string,
+  purpose: 'password-reset' | 'email-verify' | 'delete-account' = 'password-reset'
+): Promise<void> {
   const trans = getTransporter();
   if (!trans) {
     throw new Error('SMTP is not configured. Set SMTP_HOST, SMTP_USER, SMTP_PASS in .env');

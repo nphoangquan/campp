@@ -10,11 +10,14 @@ export const messageApi = {
     return res.data;
   },
 
-  sendMessage: async (channelId: string, data: {
-    content: string;
-    replyTo?: string;
-    attachments?: Attachment[];
-  }): Promise<{ message: Message }> => {
+  sendMessage: async (
+    channelId: string,
+    data: {
+      content: string;
+      replyTo?: string;
+      attachments?: Attachment[];
+    }
+  ): Promise<{ message: Message }> => {
     const res = await apiClient.post(`/channels/${channelId}/messages`, data);
     return res.data;
   },
@@ -43,7 +46,11 @@ export const messageApi = {
     return res.data;
   },
 
-  searchMessages: async (serverId: string, query: string, channelId?: string): Promise<{ messages: Message[]; query: string }> => {
+  searchMessages: async (
+    serverId: string,
+    query: string,
+    channelId?: string
+  ): Promise<{ messages: Message[]; query: string }> => {
     const params: Record<string, string> = { q: query };
     if (channelId) params.channelId = channelId;
     const res = await apiClient.get(`/search/${serverId}`, { params });
@@ -70,7 +77,9 @@ export const messageApi = {
         throw new Error('File upload is not configured. Set CLOUDINARY_* in server .env.');
       }
       if (res.status === 400 && msg?.includes('No files provided')) {
-        throw new Error('Upload failed. Set VITE_API_URL=http://localhost:5000/api in client .env to fix proxy issues.');
+        throw new Error(
+          'Upload failed. Set VITE_API_URL=http://localhost:5000/api in client .env to fix proxy issues.'
+        );
       }
       throw new Error(msg || 'Upload failed');
     }

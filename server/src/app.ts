@@ -21,12 +21,15 @@ app.use(
   })
 );
 
-// Auth: stricter limit 30 req/15min per IP
+// Auth: stricter limit 30 req/15min per IP for credential endpoints (login, register, codes).
+// Session upkeep (refresh-token needs the httpOnly cookie, /me needs a token) runs on every
+// page load, so it falls under the general limit instead of locking people out on reload.
 app.use(
   '/api/auth',
   rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 30,
+    skip: (req) => req.path === '/refresh-token' || req.path === '/me',
     message: { error: 'Too many requests, please try again later' },
     standardHeaders: true,
     legacyHeaders: false,

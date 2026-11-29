@@ -3,10 +3,7 @@ import { useVoiceStore, type VoiceUser } from '../../stores/useVoiceStore';
 import { toast } from 'sonner';
 
 const ICE_SERVERS: RTCConfiguration = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-  ],
+  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }],
 };
 
 const SPEAKING_THRESHOLD = 15;
@@ -92,7 +89,8 @@ export async function joinVoiceChannel(channelId: string, channelName: string, s
     pc.createOffer()
       .then((offer) => pc.setLocalDescription(offer))
       .then(() => {
-        if (pc.localDescription) s.emit('voiceOffer', { targetSocketId: data.fromSocketId, offer: pc.localDescription });
+        if (pc.localDescription)
+          s.emit('voiceOffer', { targetSocketId: data.fromSocketId, offer: pc.localDescription });
       })
       .catch((err) => console.error('voiceRequestOffer createOffer error:', err));
   });
@@ -181,7 +179,8 @@ export async function toggleCamera(): Promise<void> {
         pc.createOffer()
           .then((offer) => pc.setLocalDescription(offer))
           .then(() => {
-            if (socket && pc.localDescription) socket.emit('voiceOffer', { targetSocketId, offer: pc.localDescription });
+            if (socket && pc.localDescription)
+              socket.emit('voiceOffer', { targetSocketId, offer: pc.localDescription });
           })
           .catch(console.error);
       }
@@ -358,11 +357,16 @@ function createPeerConnection(targetSocketId: string, isInitiator: boolean): RTC
     const track = event.track;
     const isVideo = track.kind === 'video';
     const label = (track.label || '').toLowerCase();
-    const isScreenByLabel = isVideo && (
-      label.includes('screen') || label.includes('window') || label.includes('display') ||
-      label.includes('capture') || label.includes('desktop') || label.includes('browser') ||
-      label.includes('application') || label.includes('monitor')
-    );
+    const isScreenByLabel =
+      isVideo &&
+      (label.includes('screen') ||
+        label.includes('window') ||
+        label.includes('display') ||
+        label.includes('capture') ||
+        label.includes('desktop') ||
+        label.includes('browser') ||
+        label.includes('application') ||
+        label.includes('monitor'));
 
     // Detect screen vs camera:
     // - If label implies screen, treat as screen
@@ -370,7 +374,8 @@ function createPeerConnection(targetSocketId: string, isInitiator: boolean): RTC
     const mainStream = peerMainStreams.get(targetSocketId);
     const alreadyHasVideo = !!mainStream && mainStream.getVideoTracks().length > 0;
     const streamFromEvent = event.streams && event.streams[0];
-    const isVideoOnlyStream = !!streamFromEvent && streamFromEvent.getTracks().length === 1 && streamFromEvent.getVideoTracks().length === 1;
+    const isVideoOnlyStream =
+      !!streamFromEvent && streamFromEvent.getTracks().length === 1 && streamFromEvent.getVideoTracks().length === 1;
     const isScreenTrack = isScreenByLabel || (isVideo && alreadyHasVideo) || (isVideo && isVideoOnlyStream);
 
     if (isVideo && isScreenTrack) {
@@ -429,7 +434,11 @@ function createPeerConnection(targetSocketId: string, isInitiator: boolean): RTC
   return pc;
 }
 
-async function handleVoiceOffer(data: { fromSocketId: string; fromUserId: string; offer: RTCSessionDescriptionInit }): Promise<void> {
+async function handleVoiceOffer(data: {
+  fromSocketId: string;
+  fromUserId: string;
+  offer: RTCSessionDescriptionInit;
+}): Promise<void> {
   let pc = peerConnections.get(data.fromSocketId);
   if (!pc) pc = createPeerConnection(data.fromSocketId, false);
   try {

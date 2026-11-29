@@ -1,9 +1,49 @@
 import { useState, useEffect, useRef } from 'react';
 import {
-  X, Plus, Trash2, Shield, ChevronLeft, Users, Lock,
-  Paintbrush, Gavel, ScrollText, UserX, Image, ImagePlus, Link2, Copy,
-  UserPlus, Search,
-} from 'lucide-react';
+  X,
+  Plus,
+  Shield,
+  Users,
+  Lock,
+  Paintbrush,
+  Gavel,
+  ScrollText,
+  UserX,
+  Image,
+  ImagePlus,
+  Link2,
+  Copy,
+  UserPlus,
+  Search,
+  LogOut,
+  Ban,
+  Unlock,
+  MicOff,
+  Mic,
+  Tag,
+  Pencil,
+  Trash2,
+  Sparkles,
+  ClipboardList,
+  Smile,
+} from '../ui/icons';
+import ServerEmojiPage from '../settings/ServerEmojiPage';
+import {
+  SettingsShell,
+  NavSection,
+  NavItem,
+  Page,
+  Card,
+  Field,
+  Switch,
+  SettingRow,
+  Swatch,
+  SaveBar,
+  Tile,
+  labelCls,
+} from '../settings/kit';
+import { avatarStyle, nameStyle } from '../../utils/identity';
+import { usePermissions, invalidateRoles, outranks } from '../../hooks/usePermissions';
 import { useServerStore } from '../../stores/useServerStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { roleApi, moderationApi } from '../../services/api/moderation.api';
@@ -13,19 +53,43 @@ import { toast } from 'sonner';
 import type { Role, BanEntry, AuditLogEntry, ServerMember } from '../../types';
 import { Permissions, PERMISSION_LABELS } from '../../types';
 
-type Page = 'overview' | 'invites' | 'roles' | 'bans' | 'audit-log';
+type Page = 'overview' | 'invites' | 'roles' | 'emoji' | 'members' | 'bans' | 'audit-log';
 type RoleTab = 'display' | 'permissions' | 'members';
 
 const PRESET_COLORS = [
-  '#99AAB5', '#1ABC9C', '#2ECC71', '#3498DB', '#9B59B6', '#E91E63',
-  '#F1C40F', '#E67E22', '#E74C3C', '#95A5A6', '#607D8B', '#11806A',
-  '#1F8B4C', '#206694', '#71368A', '#AD1457', '#C27C0E', '#A84300',
-  '#992D22', '#546E7A',
+  '#5f646a',
+  '#0b6f63',
+  '#3fd1bf',
+  '#5a6512',
+  '#b9c25a',
+  '#6a35c9',
+  '#a98bff',
+  '#a01db3',
+  '#e47af0',
+  '#a3245f',
+  '#f07aa8',
+  '#8a4b1f',
+  '#d99a6c',
+  '#34373b',
 ];
 
 const BANNER_COLORS = [
-  '#FFFFFF', '#FAA2C1', '#F06595', '#FA5252', '#FD7E14', '#FCC419',
-  '#9775FA', '#339AF0', '#22B8CF', '#20C997', '#495057', '#212529',
+  '#121314',
+  '#34373b',
+  '#5f646a',
+  '#c6d0da',
+  '#0b6f63',
+  '#3fd1bf',
+  '#5a6512',
+  '#b9c25a',
+  '#6a35c9',
+  '#a98bff',
+  '#a01db3',
+  '#e47af0',
+  '#a3245f',
+  '#f07aa8',
+  '#8a4b1f',
+  '#e4ae39',
 ];
 
 const PERMISSION_DESCRIPTIONS: Record<number, string> = {
@@ -37,7 +101,7 @@ const PERMISSION_DESCRIPTIONS: Record<number, string> = {
   [Permissions.BAN_MEMBERS]: 'Permanently ban members from the server.',
   [Permissions.MANAGE_MESSAGES]: 'Delete or pin messages from other members.',
   [Permissions.SEND_MESSAGES]: 'Send messages in text channels.',
-  [Permissions.READ_MESSAGES]: 'View messages in text channels.',
+  [Permissions.READ_MESSAGES]: 'See channels and read their messages. Channels can override this.',
   [Permissions.ATTACH_FILES]: 'Upload files and media in messages.',
   [Permissions.ADD_REACTIONS]: 'Add emoji reactions to messages.',
   [Permissions.MUTE_MEMBERS]: 'Temporarily mute members in the server.',
@@ -61,7 +125,7 @@ export default function ServerSettings({ onClose }: Props) {
   const [roleTab, setRoleTab] = useState<RoleTab>('display');
 
   const [editName, setEditName] = useState('');
-  const [editColor, setEditColor] = useState('#99AAB5');
+  const [editColor, setEditColor] = useState('#5f646a');
   const [editPerms, setEditPerms] = useState(0);
   const [showCustomColor, setShowCustomColor] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
@@ -77,7 +141,22 @@ export default function ServerSettings({ onClose }: Props) {
   };
   const userServerRole = getUserServerRole();
   const isModerator = userServerRole === 'moderator' || userServerRole === 'admin';
-  const canAccessSettings = isOwner || isModerator;
+  const perms = usePermissions();
+  // Each page needs its own permission; the view opens for anyone who can use at least one.
+  const allowed: Record<Page, boolean> = {
+    overview: perms.canManageServer,
+    invites: perms.canManageServer,
+    roles: perms.canManageRoles,
+    emoji: perms.canManageServer,
+    members: perms.canModerate || perms.canManageRoles,
+    bans: perms.canBan,
+    'audit-log': perms.canModerate || perms.canManageRoles,
+  };
+  const canAccessSettings = isOwner || Object.values(allowed).some(Boolean);
+  const firstAllowed = (Object.keys(allowed) as Page[]).find((k) => allowed[k]);
+  useEffect(() => {
+    if (!allowed[page] && firstAllowed) setPage(firstAllowed);
+  }, [allowed[page], firstAllowed]);
 
   useEffect(() => {
     if (!currentServer) return;
@@ -97,7 +176,7 @@ export default function ServerSettings({ onClose }: Props) {
     if (!currentServer) return;
     setLoading(true);
     try {
-      if (page === 'overview' || page === 'invites') {
+      if (page === 'overview' || page === 'invites' || page === 'emoji') {
         setLoading(false);
         return;
       }
@@ -127,15 +206,17 @@ export default function ServerSettings({ onClose }: Props) {
   const handleCreateRole = async (data?: { name: string; color: string }) => {
     if (!currentServer) return;
     const name = (data?.name?.trim() || 'new role').slice(0, 100);
-    const color = data?.color || '#99AAB5';
+    const color = data?.color || '#5f646a';
     try {
       const { role } = await roleApi.createRole(currentServer._id, { name, color });
       setRoles((prev) => [...prev, role]);
       setSelectedRole(role);
       setRoleTab('display');
       toast.success('Role created');
+      if (currentServer) invalidateRoles(currentServer._id);
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to create role';
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to create role';
       toast.error(msg);
       throw err;
     }
@@ -153,8 +234,9 @@ export default function ServerSettings({ onClose }: Props) {
       setSelectedRole(role);
       setHasChanges(false);
       toast.success('Role saved');
+      if (currentServer) invalidateRoles(currentServer._id);
     } catch {
-      toast.error('Failed to save role');
+      toast.error("Couldn't save the role. Try again.");
     }
   };
 
@@ -166,8 +248,9 @@ export default function ServerSettings({ onClose }: Props) {
       setRoles(updated);
       setSelectedRole(updated[0] || null);
       toast.success('Role deleted');
+      if (currentServer) invalidateRoles(currentServer._id);
     } catch {
-      toast.error('Failed to delete role');
+      toast.error("Couldn't delete the role. Try again.");
     }
   };
 
@@ -186,126 +269,161 @@ export default function ServerSettings({ onClose }: Props) {
     try {
       await moderationApi.unban(currentServer._id, memberId);
       setBans((prev) => prev.filter((b) => b.userId._id !== memberId));
-      toast.success('Member unbanned');
+      toast.success('Ban revoked');
     } catch {
-      toast.error('Failed to unban');
+      toast.error("Couldn't revoke the ban. Try again.");
     }
   };
 
   const formatDate = (d: string) =>
-    new Date(d).toLocaleDateString('en-US', {
-      month: 'short', day: 'numeric', year: 'numeric',
-      hour: '2-digit', minute: '2-digit',
+    new Date(d).toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
     });
 
   const actionLabels: Record<string, string> = {
-    MEMBER_KICK: 'kicked', MEMBER_BAN: 'banned', MEMBER_UNBAN: 'unbanned',
-    MEMBER_MUTE: 'muted', MEMBER_UNMUTE: 'unmuted',
-    ROLE_CREATE: 'created role', ROLE_UPDATE: 'updated role', ROLE_DELETE: 'deleted role',
-    ROLE_ASSIGN: 'assigned role to', ROLE_REMOVE: 'removed role from',
+    MEMBER_KICK: 'kicked',
+    MEMBER_BAN: 'banned',
+    MEMBER_UNBAN: 'unbanned',
+    MEMBER_MUTE: 'muted',
+    MEMBER_UNMUTE: 'unmuted',
+    ROLE_CREATE: 'created role',
+    ROLE_UPDATE: 'updated role',
+    ROLE_DELETE: 'deleted role',
+    ROLE_ASSIGN: 'assigned role to',
+    ROLE_REMOVE: 'removed role from',
   };
 
-  const actionIcons: Record<string, string> = {
-    MEMBER_KICK: '👢', MEMBER_BAN: '🔨', MEMBER_UNBAN: '🔓',
-    MEMBER_MUTE: '🔇', MEMBER_UNMUTE: '🔊',
-    ROLE_CREATE: '✨', ROLE_UPDATE: '✏️', ROLE_DELETE: '🗑️',
-    ROLE_ASSIGN: '🏷️', ROLE_REMOVE: '🏷️',
+  const actionIcons: Record<string, React.ReactNode> = {
+    MEMBER_KICK: <LogOut className="w-4 h-4" />,
+    MEMBER_BAN: <Ban className="w-4 h-4" />,
+    MEMBER_UNBAN: <Unlock className="w-4 h-4" />,
+    MEMBER_MUTE: <MicOff className="w-4 h-4" />,
+    MEMBER_UNMUTE: <Mic className="w-4 h-4" />,
+    ROLE_CREATE: <Sparkles className="w-4 h-4" />,
+    ROLE_UPDATE: <Pencil className="w-4 h-4" />,
+    ROLE_DELETE: <Trash2 className="w-4 h-4" />,
+    ROLE_ASSIGN: <Tag className="w-4 h-4" />,
+    ROLE_REMOVE: <Tag className="w-4 h-4" />,
   };
 
   if (!currentServer || !canAccessSettings) return null;
 
+  const item = (key: Page, label: string, icon: React.ReactNode) => (
+    <NavItem icon={icon} label={label} active={page === key} onClick={() => setPage(key)} />
+  );
+
   return (
-    <div className="fixed inset-0 bg-layer-0 z-50 flex">
-      {/* === Left Navigation === */}
-      <div className="w-56 bg-layer-1 flex flex-col shrink-0">
-        <div className="flex-1 overflow-y-auto pt-6 pb-4 px-2">
-          <div className="px-3 mb-6">
-            <h2 className="text-white font-bold text-base truncate">{currentServer.name}</h2>
-            <p className="text-[#80848E] text-xs mt-0.5">Server Settings</p>
-          </div>
-
-          <NavSection title="">
-            <NavItem icon={<Image className="w-4 h-4" />} label="Overview" active={page === 'overview'} onClick={() => setPage('overview')} />
-            <NavItem icon={<Link2 className="w-4 h-4" />} label="Invites" active={page === 'invites'} onClick={() => setPage('invites')} />
-            <NavItem icon={<Shield className="w-4 h-4" />} label="Roles" active={page === 'roles'} onClick={() => setPage('roles')} />
-          </NavSection>
-
-          <NavSection title="Moderation">
-            <NavItem icon={<UserX className="w-4 h-4" />} label="Bans" active={page === 'bans'} onClick={() => setPage('bans')} />
-            <NavItem icon={<ScrollText className="w-4 h-4" />} label="Audit Log" active={page === 'audit-log'} onClick={() => setPage('audit-log')} />
-          </NavSection>
+    <SettingsShell
+      badge={
+        <Tile
+          src={currentServer.icon}
+          letter={currentServer.name.charAt(0).toUpperCase()}
+          style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+        />
+      }
+      title={currentServer.name}
+      caption="Server settings"
+      onClose={onClose}
+      nav={
+        <>
+          {(allowed.overview || allowed.invites || allowed.roles || allowed.emoji) && (
+            <NavSection title="Server">
+              {allowed.overview && item('overview', 'Overview', <Image className="w-4 h-4" />)}
+              {allowed.invites && item('invites', 'Invites', <Link2 className="w-4 h-4" />)}
+              {allowed.roles && item('roles', 'Roles', <Shield className="w-4 h-4" />)}
+              {allowed.emoji && item('emoji', 'Emoji', <Smile className="w-4 h-4" />)}
+            </NavSection>
+          )}
+          {(allowed.members || allowed.bans || allowed['audit-log']) && (
+            <NavSection title="Moderation">
+              {allowed.members && item('members', 'Members', <Users className="w-4 h-4" />)}
+              {allowed.bans && item('bans', 'Bans', <UserX className="w-4 h-4" />)}
+              {allowed['audit-log'] && item('audit-log', 'Audit log', <ScrollText className="w-4 h-4" />)}
+            </NavSection>
+          )}
+        </>
+      }
+    >
+      {loading && page !== 'roles' ? (
+        <div className="flex-1 overflow-hidden px-5 md:px-10 pt-8 space-y-4 max-w-[720px]" aria-label="Loading">
+          <div className="h-7 w-48 rounded-md bg-surface animate-pulse motion-reduce:animate-none" />
+          <div className="h-40 rounded-xl bg-surface animate-pulse motion-reduce:animate-none" />
+          <div className="h-28 rounded-xl bg-surface animate-pulse motion-reduce:animate-none" />
         </div>
-
-        <div className="px-2 pb-4">
-          <div className="h-px bg-layer-4 mx-2 mb-3" />
-          <button onClick={onClose} className="w-full flex items-center gap-2 px-3 py-2 rounded text-[#80848E] hover:text-[#B5BAC1] hover:bg-layer-3 transition-colors cursor-pointer text-sm">
-            <ChevronLeft className="w-4 h-4" /> Back
-          </button>
-        </div>
-      </div>
-
-      {/* === Main Content === */}
-      <div className="flex-1 flex flex-col overflow-hidden bg-layer-2">
-        {/* Close button (top right) */}
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4 w-9 h-9 rounded-full border-2 border-[#80848E] flex items-center justify-center text-[#80848E] hover:border-white hover:text-white transition-colors cursor-pointer z-10"
-        >
-          <X className="w-4 h-4" />
-        </button>
-
-        {loading ? (
-          <div className="flex-1 flex items-center justify-center">
-            <div className="w-8 h-8 border-2 border-accent-500 border-t-transparent rounded-full animate-spin" />
-          </div>
-        ) : page === 'overview' ? (
-          <OverviewPage currentServer={currentServer} />
-        ) : page === 'invites' ? (
-          <InvitesPage currentServer={currentServer} />
-        ) : page === 'roles' ? (
-          <RolesPage
-            roles={roles}
-            selectedRole={selectedRole}
-            setSelectedRole={setSelectedRole}
-            roleTab={roleTab}
-            setRoleTab={setRoleTab}
-            editName={editName}
-            setEditName={(v) => { setEditName(v); markChanged(); }}
-            editColor={editColor}
-            setEditColor={(v) => { setEditColor(v); markChanged(); }}
-            editPerms={editPerms}
-            setEditPerms={(v) => { setEditPerms(v); markChanged(); }}
-            showCustomColor={showCustomColor}
-            setShowCustomColor={setShowCustomColor}
-            colorInputRef={colorInputRef}
-            hasChanges={hasChanges}
-            onSave={handleSaveRole}
-            onReset={handleResetChanges}
-            onDelete={handleDeleteRole}
-            onCreate={handleCreateRole}
-            canCreateRole={isOwner || isModerator}
-            members={members}
-            currentServer={currentServer}
-            isOwner={isOwner}
-            isModerator={isModerator}
-            onRefreshServer={async () => {
-              if (!currentServer) return;
-              const { server } = await serverApi.getServer(currentServer._id);
-              updateServer(server);
-            }}
-          />
-        ) : page === 'bans' ? (
-          <BansPage bans={bans} onUnban={handleUnban} />
-        ) : (
-          <AuditLogPage logs={logs} actionLabels={actionLabels} actionIcons={actionIcons} formatDate={formatDate} />
-        )}
-      </div>
-    </div>
+      ) : page === 'overview' ? (
+        <OverviewPage currentServer={currentServer} />
+      ) : page === 'invites' ? (
+        <InvitesPage currentServer={currentServer} />
+      ) : page === 'roles' ? (
+        <RolesPage
+          roles={roles}
+          loading={loading}
+          selectedRole={selectedRole}
+          setSelectedRole={setSelectedRole}
+          roleTab={roleTab}
+          setRoleTab={setRoleTab}
+          editName={editName}
+          setEditName={(v) => {
+            setEditName(v);
+            markChanged();
+          }}
+          editColor={editColor}
+          setEditColor={(v) => {
+            setEditColor(v);
+            markChanged();
+          }}
+          editPerms={editPerms}
+          setEditPerms={(v) => {
+            setEditPerms(v);
+            markChanged();
+          }}
+          showCustomColor={showCustomColor}
+          setShowCustomColor={setShowCustomColor}
+          colorInputRef={colorInputRef}
+          hasChanges={hasChanges}
+          onSave={handleSaveRole}
+          onReset={handleResetChanges}
+          onDelete={handleDeleteRole}
+          onCreate={handleCreateRole}
+          canCreateRole={isOwner || isModerator}
+          members={members}
+          currentServer={currentServer}
+          isOwner={isOwner}
+          isModerator={isModerator}
+          onRefreshServer={async () => {
+            if (!currentServer) return;
+            const { server } = await serverApi.getServer(currentServer._id);
+            updateServer(server);
+          }}
+        />
+      ) : page === 'emoji' ? (
+        <ServerEmojiPage serverId={currentServer._id} />
+      ) : page === 'members' ? (
+        <MembersPage
+          serverId={currentServer._id}
+          ownerId={currentServer.ownerId}
+          meId={user?._id ?? ''}
+          perms={perms}
+        />
+      ) : page === 'bans' ? (
+        <BansPage bans={bans} onUnban={handleUnban} />
+      ) : (
+        <AuditLogPage logs={logs} actionLabels={actionLabels} actionIcons={actionIcons} formatDate={formatDate} />
+      )}
+    </SettingsShell>
   );
 }
 
 /* ===== Overview Page ===== */
-function OverviewPage({ currentServer }: { currentServer: { _id: string; name: string; description?: string; icon?: string; banner?: string } }) {
+function OverviewPage({
+  currentServer,
+}: {
+  currentServer: { _id: string; name: string; description?: string; icon?: string; banner?: string };
+}) {
   const { updateServer } = useServerStore();
   const [name, setName] = useState(currentServer.name);
   const [description, setDescription] = useState(currentServer.description || '');
@@ -336,7 +454,7 @@ function OverviewPage({ currentServer }: { currentServer: { _id: string; name: s
       updateServer(server);
       toast.success('Server updated');
     } catch {
-      toast.error('Failed to update');
+      toast.error("Couldn't save your changes. Try again.");
     } finally {
       setSaving(false);
     }
@@ -354,10 +472,13 @@ function OverviewPage({ currentServer }: { currentServer: { _id: string; name: s
       if (img) {
         setIcon(img.url);
       } else {
-        toast.error('Please upload an image');
+        toast.error("That file isn't an image. Pick a PNG, JPG or GIF.");
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
       toast.error(msg);
     } finally {
       setUploadingIcon(false);
@@ -376,10 +497,13 @@ function OverviewPage({ currentServer }: { currentServer: { _id: string; name: s
       if (img) {
         setBanner(img.url);
       } else {
-        toast.error('Please upload an image');
+        toast.error("That file isn't an image. Pick a PNG, JPG or GIF.");
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
       toast.error(msg);
     } finally {
       setUploadingBanner(false);
@@ -389,125 +513,119 @@ function OverviewPage({ currentServer }: { currentServer: { _id: string; name: s
   const isBannerImage = banner && (banner.startsWith('http://') || banner.startsWith('https://'));
 
   return (
-    <div className="flex-1 overflow-y-auto">
-      <div className="max-w-2xl px-8 py-6">
-        <h2 className="text-white font-bold text-xl mb-1">Overview</h2>
-        <p className="text-[#B5BAC1] text-sm mb-6">
-          Customize how your server appears in invite links and in the channel sidebar.
-        </p>
-
-        <div className="space-y-6">
-          <div>
-            <label className="block text-xs font-semibold text-[#B5BAC1] uppercase tracking-wide mb-2">Server Name</label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="input w-full max-w-md"
-              placeholder="Server name"
+    <>
+      <Page title="Overview" description="How your server looks in the sidebar and on invite links.">
+        <Card title="Identity">
+          <div className="flex items-center gap-4 mb-5">
+            <Tile
+              src={icon}
+              letter={(name || '?').charAt(0).toUpperCase()}
+              style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+              size={72}
             />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[#B5BAC1] uppercase tracking-wide mb-2">Server Description</label>
-            <p className="text-[#80848E] text-xs mb-2">A short description of your server. Shown on the invite page.</p>
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value.slice(0, 500))}
-              className="input w-full max-w-md min-h-[80px] resize-y"
-              placeholder="What's your server about?"
-              maxLength={500}
-            />
-            <p className="text-[#80848E] text-xs mt-1">{description.length}/500</p>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[#B5BAC1] uppercase tracking-wide mb-2">Icon</label>
-            <p className="text-[#80848E] text-xs mb-2">We recommend an image of at least 512x512</p>
-            <div className="flex items-center gap-4">
-              <div className="w-20 h-20 rounded-full bg-layer-4 flex items-center justify-center overflow-hidden shrink-0 ring-2 ring-layer-5">
-                {icon ? (
-                  <img src={icon} alt="" className="w-full h-full object-cover" />
-                ) : (
-                  <span className="text-2xl font-bold text-accent-400">{name.charAt(0).toUpperCase()}</span>
-                )}
-              </div>
-              <div className="flex gap-2">
+            <div>
+              <div className="flex flex-wrap gap-2">
                 <input ref={iconInputRef} type="file" accept="image/*" className="hidden" onChange={handleIconUpload} />
                 <button
                   onClick={() => iconInputRef.current?.click()}
                   disabled={uploadingIcon}
-                  className="btn-primary py-2 px-4 text-sm"
+                  className="btn-primary text-sm h-9 py-0 inline-flex items-center gap-1.5"
                 >
-                  {uploadingIcon ? 'Uploading...' : 'Change Server Icon'}
+                  <ImagePlus className="w-4 h-4" />
+                  {uploadingIcon ? 'Uploading…' : 'Change icon'}
                 </button>
                 {icon && (
-                  <button
-                    onClick={() => setIcon('')}
-                    className="text-danger-400 hover:text-danger-300 text-sm font-medium"
-                  >
-                    Remove Icon
+                  <button onClick={() => setIcon('')} className="btn-secondary text-sm h-9 py-0">
+                    Remove
                   </button>
                 )}
               </div>
+              <p className="text-fg-3 text-xs mt-2">Square images work best, at least 512 × 512.</p>
             </div>
           </div>
+          <div className="space-y-4">
+            <Field label="Server name" htmlFor="ss-name">
+              <input
+                id="ss-name"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="input"
+                placeholder="Hội Bạn Thân Sài Gòn"
+              />
+            </Field>
+            <Field
+              label="Description"
+              htmlFor="ss-desc"
+              hint="Shown on the invite page."
+              counter={`${description.length}/500`}
+            >
+              <textarea
+                id="ss-desc"
+                value={description}
+                onChange={(e) => setDescription(e.target.value.slice(0, 500))}
+                className="input min-h-[88px] resize-y"
+                placeholder="Chỗ tụ tập chơi game và tám chuyện mỗi tối"
+                maxLength={500}
+              />
+            </Field>
+          </div>
+        </Card>
 
-          <div>
-            <label className="block text-xs font-semibold text-[#B5BAC1] uppercase tracking-wide mb-2">Banner</label>
-            <p className="text-[#80848E] text-xs mb-2">Shown in the channel sidebar and on invite links. Choose a color or upload an image.</p>
-            <div className="flex flex-wrap gap-2 mb-3">
-              {BANNER_COLORS.map((c) => (
-                <button
-                  key={c}
-                  onClick={() => setBanner(c)}
-                  className={`w-8 h-8 rounded border-2 transition-all ${banner === c ? 'border-white scale-110' : 'border-layer-5 hover:border-layer-6'
-                    }`}
-                  style={{ backgroundColor: c }}
-                  title={c}
-                />
-              ))}
-            </div>
-            <div className="flex gap-2 items-center">
-              <input ref={bannerInputRef} type="file" accept="image/*" className="hidden" onChange={handleBannerUpload} />
-              <button
-                onClick={() => bannerInputRef.current?.click()}
-                disabled={uploadingBanner}
-                className="btn-secondary py-2 px-4 text-sm flex items-center gap-1.5"
-              >
-                <ImagePlus className="w-4 h-4" />
-                {uploadingBanner ? 'Uploading...' : 'Upload Banner Image'}
-              </button>
-              {banner && (
-                <button
-                  onClick={() => setBanner('')}
-                  className="text-danger-400 hover:text-danger-300 text-sm font-medium"
-                >
-                  Remove Banner
-                </button>
-              )}
-            </div>
+        <Card
+          title="Banner"
+          description="Sits behind the server name in the channel sidebar and on invites. Pick a colour or upload an image."
+        >
+          <div
+            className="rounded-lg overflow-hidden h-28 mb-4 bg-surface-2 flex items-end p-3"
+            style={
+              banner
+                ? isBannerImage
+                  ? { backgroundImage: `url(${banner})`, backgroundSize: 'cover', backgroundPosition: 'center' }
+                  : { backgroundColor: banner }
+                : undefined
+            }
+          >
+            {!banner && <span className="text-fg-3 text-[13px]">No banner yet</span>}
+          </div>
+          <div className="grid grid-cols-8 gap-2 w-fit mb-4">
+            {BANNER_COLORS.map((c) => (
+              <Swatch key={c} color={c} selected={banner === c} onClick={() => setBanner(c)} />
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2 items-center">
+            <input ref={bannerInputRef} type="file" accept="image/*" className="hidden" onChange={handleBannerUpload} />
+            <button
+              onClick={() => bannerInputRef.current?.click()}
+              disabled={uploadingBanner}
+              className="btn-secondary text-sm h-9 py-0 inline-flex items-center gap-1.5"
+            >
+              <ImagePlus className="w-4 h-4" />
+              {uploadingBanner ? 'Uploading…' : 'Upload image'}
+            </button>
             {banner && (
-              <div className="mt-3 w-full max-w-md h-40 rounded-lg overflow-hidden border border-layer-5">
-                {isBannerImage ? (
-                  <img src={banner} alt="" className="w-full h-full object-cover" />
-                ) : (
-                  <div className="w-full h-full" style={{ backgroundColor: banner }} />
-                )}
-              </div>
+              <button
+                onClick={() => setBanner('')}
+                className="h-9 px-3 rounded-lg text-sm font-medium text-fg-3 hover:text-mention hover:bg-surface-2 cursor-pointer transition-colors"
+              >
+                Remove banner
+              </button>
             )}
           </div>
-
-          {hasChanges && (
-            <div className="flex gap-2 pt-2">
-              <button onClick={handleSave} disabled={saving} className="btn-primary py-2 px-4">
-                {saving ? 'Saving...' : 'Save Changes'}
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+        </Card>
+      </Page>
+      <SaveBar
+        visible={hasChanges}
+        saving={saving}
+        onSave={handleSave}
+        onReset={() => {
+          setName(currentServer.name);
+          setDescription(currentServer.description || '');
+          setIcon(currentServer.icon || '');
+          setBanner(currentServer.banner || '');
+        }}
+      />
+    </>
   );
 }
 
@@ -516,16 +634,14 @@ function InvitesPage({ currentServer }: { currentServer: { _id: string; name: st
   const { updateServer } = useServerStore();
   const [regenerating, setRegenerating] = useState(false);
 
-  const inviteUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/invite/${currentServer.inviteCode}`
-    : '';
+  const inviteUrl = typeof window !== 'undefined' ? `${window.location.origin}/invite/${currentServer.inviteCode}` : '';
 
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(inviteUrl);
       toast.success('Invite link copied');
     } catch {
-      toast.error('Failed to copy');
+      toast.error("Couldn't copy. Select the link and copy it by hand.");
     }
   };
 
@@ -540,105 +656,91 @@ function InvitesPage({ currentServer }: { currentServer: { _id: string; name: st
       await navigator.clipboard.writeText(newUrl);
       toast.success('New link copied to clipboard');
     } catch {
-      toast.error('Failed to create new link');
+      toast.error("Couldn't make a new link. Try again.");
     } finally {
       setRegenerating(false);
     }
   };
 
   return (
-    <div className="flex-1 overflow-y-auto">
-      <div className="max-w-2xl px-8 py-6">
-        <h2 className="text-white font-bold text-xl mb-1">Invite People</h2>
-        <p className="text-[#B5BAC1] text-sm mb-6">
-          Share invite links to let people join your server. Anyone with the link can join.
-        </p>
-
-        <div className="space-y-6">
-          <div>
-            <label className="block text-xs font-semibold text-[#B5BAC1] uppercase tracking-wide mb-2">Invite Link</label>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleCopy}
-                className="flex-1 flex items-center justify-between gap-3 px-4 py-3 bg-layer-3 rounded-lg border border-layer-5 hover:bg-layer-4 transition-colors cursor-pointer text-left"
-              >
-                <span className="text-[#B5BAC1] text-sm truncate">{inviteUrl}</span>
-                <Copy className="w-4 h-4 text-[#80848E] shrink-0" />
-              </button>
-              <button
-                onClick={handleCopy}
-                className="btn-primary py-2 px-4 text-sm shrink-0"
-              >
-                Copy
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[#B5BAC1] uppercase tracking-wide mb-2">Create New Link</label>
-            <p className="text-[#80848E] text-sm mb-3">
-              Generate a new invite link. The previous link will stop working.
-            </p>
-            <button
-              onClick={handleRegenerate}
-              disabled={regenerating}
-              className="btn-secondary py-2 px-4 text-sm flex items-center gap-2"
-            >
-              {regenerating ? (
-                <>
-                  <div className="w-3.5 h-3.5 border-2 border-accent-500/30 border-t-accent-500 rounded-full animate-spin" />
-                  Creating...
-                </>
-              ) : (
-                <>
-                  <Link2 className="w-4 h-4" />
-                  Create New Link
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ===== Sub-components ===== */
-
-function NavSection({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="mb-2">
-      {title && (
-        <p className="text-[#80848E] text-2xs font-bold uppercase tracking-wider px-3 mb-1">{title}</p>
-      )}
-      {children}
-    </div>
-  );
-}
-
-function NavItem({ icon, label, active, onClick }: { icon: React.ReactNode; label: string; active: boolean; onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded text-sm cursor-pointer transition-colors ${active ? 'bg-layer-4 text-white' : 'text-[#80848E] hover:text-[#B5BAC1] hover:bg-layer-3'
-        }`}
+    <Page
+      title="Invites"
+      description="Anyone with the link can join. Make a new one if it ends up somewhere it shouldn't."
     >
-      {icon}
-      {label}
-    </button>
+      <Card title="Invite link">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleCopy}
+            className="flex-1 min-w-0 flex items-center justify-between gap-3 px-3 h-10 bg-surface-2 rounded-lg hover:bg-raised transition-colors cursor-pointer text-left"
+            title="Copy link"
+          >
+            <span className="text-fg text-sm truncate tabular-nums">{inviteUrl}</span>
+            <Copy className="w-4 h-4 text-fg-3 shrink-0" />
+          </button>
+          <button onClick={handleCopy} className="btn-primary text-sm h-10 py-0 shrink-0">
+            Copy
+          </button>
+        </div>
+      </Card>
+
+      <Card
+        title="Replace the link"
+        description="Makes a new link and copies it. The current link stops working straight away."
+        action={
+          <button
+            onClick={handleRegenerate}
+            disabled={regenerating}
+            className="btn-secondary text-sm h-9 py-0 inline-flex items-center gap-1.5 shrink-0"
+          >
+            {regenerating ? (
+              <>
+                <span className="w-3.5 h-3.5 border-2 border-fg-4 border-t-fg rounded-full animate-spin" />
+                Creating…
+              </>
+            ) : (
+              <>
+                <Link2 className="w-4 h-4" />
+                New link
+              </>
+            )}
+          </button>
+        }
+      />
+    </Page>
   );
 }
 
 /* ===== Roles Page ===== */
 function RolesPage({
-  roles, selectedRole, setSelectedRole, roleTab, setRoleTab,
-  editName, setEditName, editColor, setEditColor, editPerms, setEditPerms,
-  showCustomColor, setShowCustomColor, colorInputRef,
-  hasChanges, onSave, onReset, onDelete, onCreate,
+  roles,
+  loading,
+  selectedRole,
+  setSelectedRole,
+  roleTab,
+  setRoleTab,
+  editName,
+  setEditName,
+  editColor,
+  setEditColor,
+  editPerms,
+  setEditPerms,
+  showCustomColor,
+  setShowCustomColor,
+  colorInputRef,
+  hasChanges,
+  onSave,
+  onReset,
+  onDelete,
+  onCreate,
   canCreateRole,
-  members, currentServer, isOwner, isModerator, onRefreshServer,
+  members,
+  currentServer,
+  isOwner,
+  isModerator,
+  onRefreshServer,
 }: {
   roles: Role[];
+  loading: boolean;
   selectedRole: Role | null;
   setSelectedRole: (r: Role) => void;
   roleTab: RoleTab;
@@ -666,12 +768,12 @@ function RolesPage({
 }) {
   const [showCreateRoleModal, setShowCreateRoleModal] = useState(false);
   const [newRoleName, setNewRoleName] = useState('');
-  const [newRoleColor, setNewRoleColor] = useState('#99AAB5');
+  const [newRoleColor, setNewRoleColor] = useState('#5f646a');
   const [creating, setCreating] = useState(false);
 
   const openCreateModal = () => {
     setNewRoleName('');
-    setNewRoleColor('#99AAB5');
+    setNewRoleColor('#5f646a');
     setShowCreateRoleModal(true);
   };
 
@@ -687,187 +789,233 @@ function RolesPage({
     }
   };
 
+  const countFor = (role: Role) =>
+    role.isSystemRole
+      ? role.type === 'member'
+        ? currentServer.members.length
+        : currentServer.members.filter((m) => m.role === role.type).length
+      : currentServer.members.filter((m) => (m.customRoleIds ?? []).includes(role._id)).length;
+
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  useEffect(() => setConfirmDelete(false), [selectedRole?._id]);
+
   return (
-    <div className="flex-1 flex overflow-hidden">
-      {/* Create Role modal */}
+    <div className="flex-1 flex flex-col md:flex-row min-h-0">
       {showCreateRoleModal && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/60" onClick={() => !creating && setShowCreateRoleModal(false)}>
-          <div className="bg-layer-2 rounded-lg shadow-xl border border-layer-4 w-full max-w-md mx-4 p-6" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-white font-bold text-lg mb-4">Create Role</h3>
+        <div
+          data-settings-modal
+          className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 px-4"
+          onClick={() => !creating && setShowCreateRoleModal(false)}
+        >
+          <form
+            role="dialog"
+            aria-label="Create role"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitCreateRole();
+            }}
+            onKeyDown={(e) => e.key === 'Escape' && !creating && setShowCreateRoleModal(false)}
+            className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md p-6 animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-fg font-bold text-lg">Create a role</h3>
+            <p className="text-fg-3 text-sm mt-1 mb-5">You can change permissions right after.</p>
             <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-[#B5BAC1] uppercase tracking-wider mb-2">Role name</label>
+              <Field label="Role name" htmlFor="new-role-name">
                 <input
+                  id="new-role-name"
                   type="text"
                   value={newRoleName}
                   onChange={(e) => setNewRoleName(e.target.value.slice(0, 100))}
-                  placeholder="new role"
-                  className="input w-full"
+                  placeholder="Đội trưởng"
+                  className="input"
                   autoFocus
                 />
-              </div>
+              </Field>
               <div>
-                <label className="block text-xs font-semibold text-[#B5BAC1] uppercase tracking-wider mb-2">Color</label>
-                <div className="flex flex-wrap gap-1.5">
+                <p className={labelCls}>Colour</p>
+                <div className="flex flex-wrap gap-2">
                   {PRESET_COLORS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setNewRoleColor(c)}
-                      className={`w-8 h-8 rounded-md transition-all ${newRoleColor === c ? 'ring-2 ring-white scale-110' : 'hover:scale-105'}`}
-                      style={{ backgroundColor: c }}
-                      title={c}
-                    />
+                    <Swatch key={c} color={c} selected={newRoleColor === c} onClick={() => setNewRoleColor(c)} />
                   ))}
                 </div>
               </div>
             </div>
             <div className="flex justify-end gap-2 mt-6">
-              <button type="button" onClick={() => !creating && setShowCreateRoleModal(false)} className="btn-secondary py-2 px-4" disabled={creating}>Cancel</button>
-              <button type="button" onClick={submitCreateRole} className="btn-primary py-2 px-4" disabled={creating}>
-                {creating ? 'Creating...' : 'Create Role'}
+              <button
+                type="button"
+                onClick={() => !creating && setShowCreateRoleModal(false)}
+                className="btn-secondary text-sm h-9 py-0"
+                disabled={creating}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn-primary text-sm h-9 py-0" disabled={creating}>
+                {creating ? 'Creating…' : 'Create role'}
               </button>
             </div>
-          </div>
+          </form>
         </div>
       )}
 
-      {/* Role list panel */}
-      <div className="w-52 border-r border-layer-4 flex flex-col shrink-0">
-        <div className="p-3 flex items-center justify-between border-b border-layer-4">
-          <span className="text-[#80848E] text-xs font-bold uppercase tracking-wider">Roles — {roles.length}</span>
+      {/* Role list */}
+      <div className="md:w-60 shrink-0 flex flex-col md:pt-8 pt-4 px-3 md:pl-6 md:pr-2 min-h-0">
+        <div className="flex items-center justify-between px-2 mb-2 max-md:pr-12">
+          <span className="text-fg-3 text-[11px] font-semibold uppercase tracking-[0.08em]">
+            Roles <span className="text-fg-4 tabular-nums">{roles.length}</span>
+          </span>
           {canCreateRole && (
-            <button onClick={openCreateModal} className="w-6 h-6 rounded bg-accent-500 hover:bg-accent-400 flex items-center justify-center cursor-pointer transition-colors" title="Create Role">
-              <Plus className="w-3.5 h-3.5 text-white" />
+            <button
+              onClick={openCreateModal}
+              className="h-7 pl-1.5 pr-2.5 rounded-lg bg-surface text-fg-2 hover:text-fg shadow-[var(--shadow-soft)] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" /> New
             </button>
           )}
         </div>
-        <div className="flex-1 overflow-y-auto py-1">
-          {roles.map((role) => {
-            // System roles: Admin/Moderator count by server role; Member = everyone. Custom roles: count by customRoleIds.
-            const memberCount = role.isSystemRole
-              ? (role.type === 'member'
-                ? currentServer.members.length
-                : currentServer.members.filter((m) => m.role === role.type).length)
-              : currentServer.members.filter((m) => (m.customRoleIds ?? []).includes(role._id)).length;
-            return (
-              <button
-                key={role._id}
-                onClick={() => { setSelectedRole(role); setRoleTab('display' as RoleTab); }}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 text-left cursor-pointer transition-colors ${selectedRole?._id === role._id
-                  ? 'bg-layer-4'
-                  : 'hover:bg-layer-3'
-                  }`}
-              >
-                <div className="w-3 h-3 rounded-full shrink-0 ring-2 ring-transparent" style={{ backgroundColor: role.color }} />
-                <span className={`text-sm truncate flex-1 min-w-0 ${selectedRole?._id === role._id ? 'text-white font-medium' : 'text-[#B5BAC1]'}`}>
-                  {role.name}
-                </span>
-                <span className="text-[#5C5F66] text-2xs shrink-0">{memberCount}</span>
-              </button>
-            );
-          })}
+        <div className="flex md:flex-col gap-0.5 overflow-x-auto md:overflow-y-auto pb-2 [scrollbar-width:none]">
+          {loading && roles.length === 0
+            ? [0, 1, 2].map((i) => (
+                <div key={i} className="h-9 rounded-lg bg-surface/70 animate-pulse motion-reduce:animate-none" />
+              ))
+            : [...roles]
+                .sort((a, b) => (b.position ?? 0) - (a.position ?? 0))
+                .map((role) => {
+                  const active = selectedRole?._id === role._id;
+                  return (
+                    <button
+                      key={role._id}
+                      onClick={() => {
+                        setSelectedRole(role);
+                        setRoleTab('display' as RoleTab);
+                      }}
+                      aria-current={active ? 'true' : undefined}
+                      className={`shrink-0 md:w-full flex items-center gap-2.5 px-2.5 h-9 rounded-lg text-left cursor-pointer transition-colors ${active ? 'bg-surface text-fg shadow-[var(--shadow-soft)]' : 'text-fg-2 hover:bg-surface/70 hover:text-fg'}`}
+                    >
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: role.color }} />
+                      <span className={`text-sm truncate flex-1 min-w-0 ${active ? 'font-semibold' : 'font-medium'}`}>
+                        {role.name}
+                      </span>
+                      <span className="text-fg-4 text-xs tabular-nums shrink-0">{countFor(role)}</span>
+                    </button>
+                  );
+                })}
         </div>
       </div>
 
-      {/* Edit panel */}
+      {/* Editor */}
       {selectedRole ? (
-        <div className="flex-1 flex flex-col overflow-hidden">
-          {/* Header with role name + tabs */}
-          <div className="px-8 pt-6 pb-0">
-            <div className="flex items-center gap-3 mb-1">
-              <h2 className="text-white font-bold text-lg">Edit Role</h2>
-              <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={{ backgroundColor: selectedRole.color + '22', color: selectedRole.color }}>
-                {selectedRole.name}
-              </span>
-            </div>
-            {/* Tabs */}
-            <div className="flex gap-0 mt-4 border-b border-layer-4">
-              {([
-                { key: 'display', icon: <Paintbrush className="w-3.5 h-3.5" />, label: 'Display' },
-                { key: 'permissions', icon: <Lock className="w-3.5 h-3.5" />, label: 'Permissions' },
-                {
-                  key: 'members',
-                  icon: <Users className="w-3.5 h-3.5" />,
-                  label: `Manage Members (${selectedRole.isSystemRole ? (selectedRole.type === 'member' ? currentServer.members.length : currentServer.members.filter((m) => m.role === selectedRole.type).length) : currentServer.members.filter((m) => (m.customRoleIds ?? []).includes(selectedRole._id)).length})`,
-                },
-              ] as { key: RoleTab; icon: React.ReactNode; label: string }[]).map((t) => (
-                <button
-                  key={t.key}
-                  onClick={() => setRoleTab(t.key)}
-                  className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium cursor-pointer transition-colors relative ${roleTab === t.key
-                    ? 'text-white'
-                    : 'text-[#80848E] hover:text-[#B5BAC1]'
-                    }`}
-                >
-                  {t.icon}
-                  {t.label}
-                  {roleTab === t.key && (
-                    <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent-500 rounded-t" />
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
+        <div className="flex-1 min-w-0 flex flex-col min-h-0 relative">
+          <div className="flex-1 overflow-y-auto">
+            <div className="max-w-[680px] px-5 md:px-8 pt-6 md:pt-8 pb-32">
+              <div className="flex items-center gap-2.5 pr-12">
+                <h1 className="text-fg font-bold text-[22px] tracking-[-0.01em] leading-tight truncate">
+                  {selectedRole.name}
+                </h1>
+                {selectedRole.isSystemRole && (
+                  <span className="text-[11px] font-semibold text-fg-3 bg-surface rounded-md px-1.5 py-0.5 shrink-0">
+                    Built-in
+                  </span>
+                )}
+              </div>
+              <div
+                role="tablist"
+                aria-label="Role sections"
+                className="inline-flex max-w-full overflow-x-auto [scrollbar-width:none] items-center gap-0.5 p-1 rounded-lg bg-surface mt-4 mb-5"
+              >
+                {(
+                  [
+                    { key: 'display', icon: <Paintbrush className="w-3.5 h-3.5" />, label: 'Display' },
+                    { key: 'permissions', icon: <Lock className="w-3.5 h-3.5" />, label: 'Permissions' },
+                    {
+                      key: 'members',
+                      icon: <Users className="w-3.5 h-3.5" />,
+                      label: `Members · ${countFor(selectedRole)}`,
+                    },
+                  ] as { key: RoleTab; icon: React.ReactNode; label: string }[]
+                ).map((t) => (
+                  <button
+                    key={t.key}
+                    role="tab"
+                    aria-selected={roleTab === t.key}
+                    onClick={() => setRoleTab(t.key)}
+                    className={`h-8 px-3 rounded-md text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all ${roleTab === t.key ? 'bg-surface-2 text-fg' : 'text-fg-3 hover:text-fg'}`}
+                  >
+                    {t.icon}
+                    {t.label}
+                  </button>
+                ))}
+              </div>
 
-          {/* Tab content */}
-          <div className="flex-1 overflow-y-auto px-8 py-6">
-            {roleTab === 'display' && (
-              <DisplayTab
-                editName={editName}
-                setEditName={setEditName}
-                editColor={editColor}
-                setEditColor={setEditColor}
-                showCustomColor={showCustomColor}
-                setShowCustomColor={setShowCustomColor}
-                colorInputRef={colorInputRef}
-                isDefault={selectedRole.isSystemRole}
-              />
-            )}
-            {roleTab === 'permissions' && (
-              <PermissionsTab
-                editPerms={editPerms}
-                togglePerm={(p) => setEditPerms(editPerms ^ p)}
-                isOwner={isOwner}
-                isModerator={isModerator}
-              />
-            )}
-            {roleTab === 'members' && (
-              <MembersTab
-                role={selectedRole}
-                members={members}
-                serverMembers={currentServer.members}
-                serverId={currentServer._id}
-                onRefreshServer={onRefreshServer}
-              />
-            )}
-          </div>
-
-          {/* Save bar */}
-          {hasChanges && (
-            <div className="px-8 py-3 bg-layer-0 border-t border-layer-4 flex items-center justify-between animate-in slide-in-from-bottom-2">
-              <span className="text-[#B5BAC1] text-sm">Careful — you have unsaved changes!</span>
-              <div className="flex gap-2">
-                <button onClick={onReset} className="text-sm text-[#B5BAC1] hover:text-white hover:underline cursor-pointer px-3 py-1.5 transition-colors">Reset</button>
-                <button onClick={onSave} className="bg-online hover:brightness-110 text-white text-sm font-medium px-4 py-1.5 rounded cursor-pointer transition-all">Save Changes</button>
+              <div className="space-y-4">
+                {roleTab === 'display' && (
+                  <>
+                    <DisplayTab
+                      editName={editName}
+                      setEditName={setEditName}
+                      editColor={editColor}
+                      setEditColor={setEditColor}
+                      showCustomColor={showCustomColor}
+                      setShowCustomColor={setShowCustomColor}
+                      colorInputRef={colorInputRef}
+                      isDefault={selectedRole.isSystemRole}
+                    />
+                    {!selectedRole.isSystemRole && (
+                      <Card
+                        danger
+                        title="Delete role"
+                        description={`Everyone with ${selectedRole.name} loses it and the permissions it grants.`}
+                        action={
+                          confirmDelete ? (
+                            <span className="flex gap-2 shrink-0">
+                              <button
+                                onClick={() => setConfirmDelete(false)}
+                                className="h-9 px-3 rounded-lg text-sm font-medium text-fg-2 hover:bg-surface-2 cursor-pointer"
+                              >
+                                Keep
+                              </button>
+                              <button onClick={onDelete} className="btn-danger text-sm h-9 py-0">
+                                Delete
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => setConfirmDelete(true)}
+                              className="h-9 px-3 rounded-lg text-sm font-semibold bg-[var(--mention-tint)] text-mention cursor-pointer shrink-0 inline-flex items-center gap-1.5"
+                            >
+                              <Trash2 className="w-4 h-4" /> Delete role
+                            </button>
+                          )
+                        }
+                      />
+                    )}
+                  </>
+                )}
+                {roleTab === 'permissions' && (
+                  <PermissionsTab
+                    editPerms={editPerms}
+                    togglePerm={(p) => setEditPerms(editPerms ^ p)}
+                    isOwner={isOwner}
+                    isModerator={isModerator}
+                  />
+                )}
+                {roleTab === 'members' && (
+                  <MembersTab
+                    role={selectedRole}
+                    members={members}
+                    serverMembers={currentServer.members}
+                    serverId={currentServer._id}
+                    onRefreshServer={onRefreshServer}
+                  />
+                )}
               </div>
             </div>
-          )}
-
-          {/* Delete zone */}
-          {!selectedRole.isSystemRole && roleTab === 'display' && (
-            <div className="px-8 pb-6">
-              <div className="border-t border-layer-4 pt-4">
-                <button onClick={onDelete} className="flex items-center gap-2 text-danger-400 hover:text-danger-400 hover:bg-danger-500/10 px-3 py-2 rounded text-sm cursor-pointer transition-colors">
-                  <Trash2 className="w-4 h-4" /> Delete Role
-                </button>
-              </div>
-            </div>
-          )}
+          </div>
+          <SaveBar visible={hasChanges} onSave={onSave} onReset={onReset} />
         </div>
       ) : (
-        <div className="flex-1 flex items-center justify-center text-[#80848E]">
-          Select a role to edit
+        <div className="flex-1 flex items-center justify-center text-fg-3 text-sm px-6 text-center">
+          {loading ? '' : 'Pick a role on the left to edit it.'}
         </div>
       )}
     </div>
@@ -876,8 +1024,14 @@ function RolesPage({
 
 /* ===== Display Tab ===== */
 function DisplayTab({
-  editName, setEditName, editColor, setEditColor,
-  showCustomColor, setShowCustomColor, colorInputRef, isDefault,
+  editName,
+  setEditName,
+  editColor,
+  setEditColor,
+  showCustomColor,
+  setShowCustomColor,
+  colorInputRef,
+  isDefault,
 }: {
   editName: string;
   setEditName: (v: string) => void;
@@ -889,153 +1043,172 @@ function DisplayTab({
   isDefault: boolean;
 }) {
   return (
-    <div className="space-y-6 max-w-lg">
-      {/* Role name */}
-      <div>
-        <label className="block text-xs font-bold text-[#B5BAC1] uppercase tracking-wider mb-2">
-          Role Name {!isDefault && <span className="text-danger-400">*</span>}
-        </label>
-        <input
-          type="text"
-          value={editName}
-          onChange={(e) => setEditName(e.target.value)}
-          className="input text-sm"
-          placeholder="Role name"
-          disabled={isDefault}
-        />
-      </div>
+    <Card>
+      <div className="space-y-5">
+        <Field label="Role name" htmlFor="role-name" hint={isDefault ? 'Built-in roles keep their name.' : undefined}>
+          <input
+            id="role-name"
+            type="text"
+            value={editName}
+            onChange={(e) => setEditName(e.target.value)}
+            className="input disabled:opacity-60"
+            placeholder="Đội trưởng"
+            disabled={isDefault}
+          />
+        </Field>
 
-      {/* Role color */}
-      <div>
-        <label className="block text-xs font-bold text-[#B5BAC1] uppercase tracking-wider mb-2">
-          Role Color
-        </label>
-        <p className="text-[#80848E] text-xs mb-3">
-          Members use the color of the highest role they have on the roles list.
-        </p>
-
-        {/* Color swatches */}
-        <div className="flex flex-wrap gap-1.5">
-          {PRESET_COLORS.map((color) => (
-            <button
-              key={color}
-              onClick={() => { setEditColor(color); setShowCustomColor(false); }}
-              className={`w-8 h-8 rounded-md cursor-pointer transition-all hover:scale-110 hover:ring-2 hover:ring-white/30 ${editColor === color && !showCustomColor ? 'ring-2 ring-white scale-110' : ''
-                }`}
-              style={{ backgroundColor: color }}
-              title={color}
-            />
-          ))}
-          {/* Custom color button */}
-          <button
-            onClick={() => {
-              setShowCustomColor(true);
-              setTimeout(() => colorInputRef.current?.click(), 50);
-            }}
-            className={`w-8 h-8 rounded-md cursor-pointer border-2 border-dashed transition-all hover:scale-110 flex items-center justify-center ${showCustomColor ? 'border-white ring-2 ring-white/30 scale-110' : 'border-[#80848E] hover:border-[#B5BAC1]'
-              }`}
-            style={showCustomColor ? { backgroundColor: editColor } : undefined}
-            title="Custom color"
-          >
-            {!showCustomColor && <Paintbrush className="w-3.5 h-3.5 text-[#80848E]" />}
-          </button>
-        </div>
-
-        {/* Custom color picker */}
-        {showCustomColor && (
-          <div className="mt-3 flex items-center gap-3">
-            <input
-              ref={colorInputRef as React.RefObject<HTMLInputElement>}
-              type="color"
-              value={editColor}
-              onChange={(e) => setEditColor(e.target.value)}
-              className="w-10 h-10 rounded cursor-pointer border-0 bg-transparent [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-md [&::-webkit-color-swatch]:border-2 [&::-webkit-color-swatch]:border-layer-5"
-            />
-            <div className="flex items-center bg-layer-0 border border-layer-5 rounded px-3 py-1.5 gap-1">
-              <span className="text-[#80848E] text-sm">#</span>
-              <input
-                type="text"
-                value={editColor.replace('#', '')}
-                onChange={(e) => {
-                  const v = e.target.value.replace(/[^0-9a-fA-F]/g, '').slice(0, 6);
-                  if (v.length <= 6) setEditColor('#' + v);
+        <div>
+          <p className={labelCls}>Colour</p>
+          <p className="text-fg-3 text-[13px] mb-3">
+            Marks the role in this list and on role badges. Member names keep each person's own colour.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {PRESET_COLORS.map((color) => (
+              <Swatch
+                key={color}
+                color={color}
+                selected={editColor === color && !showCustomColor}
+                onClick={() => {
+                  setEditColor(color);
+                  setShowCustomColor(false);
                 }}
-                className="bg-transparent text-[#B5BAC1] text-sm w-20 outline-none font-mono"
-                maxLength={6}
               />
-            </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => {
+                setShowCustomColor(true);
+                setTimeout(() => colorInputRef.current?.click(), 50);
+              }}
+              aria-label="Custom colour"
+              title="Custom colour"
+              aria-pressed={showCustomColor}
+              className={`w-8 h-8 rounded-lg cursor-pointer transition-transform flex items-center justify-center ${showCustomColor ? 'ring-2 ring-fg ring-offset-2 ring-offset-surface' : 'bg-surface-2 hover:bg-raised hover:scale-105'}`}
+              style={showCustomColor ? { backgroundColor: editColor } : undefined}
+            >
+              {!showCustomColor && <Paintbrush className="w-3.5 h-3.5 text-fg-3" />}
+            </button>
           </div>
-        )}
 
-        {/* Preview */}
-        <div className="mt-4 bg-layer-0 rounded-lg p-3">
-          <p className="text-[#80848E] text-2xs uppercase tracking-wider font-bold mb-2">Preview</p>
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-accent-600 flex items-center justify-center text-white text-xs font-bold">C</div>
-            <div>
-              <span className="text-sm font-medium" style={{ color: editColor }}>{editName || 'Role'}</span>
-              <span className="text-[#80848E] text-xs ml-1.5">Today at 12:00 PM</span>
+          {showCustomColor && (
+            <div className="mt-3 flex items-center gap-3">
+              <input
+                ref={colorInputRef as React.RefObject<HTMLInputElement>}
+                type="color"
+                value={editColor}
+                onChange={(e) => setEditColor(e.target.value)}
+                aria-label="Pick a colour"
+                className="w-10 h-10 rounded-lg cursor-pointer border-0 bg-transparent [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-lg [&::-webkit-color-swatch]:border-0"
+              />
+              <label className="flex items-center h-10 bg-surface-2 rounded-lg px-3 gap-1 focus-within:ring-4 focus-within:ring-link/15">
+                <span className="text-fg-3 text-sm">#</span>
+                <input
+                  type="text"
+                  aria-label="Hex colour"
+                  value={editColor.replace('#', '')}
+                  onChange={(e) => {
+                    const v = e.target.value.replace(/[^0-9a-fA-F]/g, '').slice(0, 6);
+                    setEditColor('#' + v);
+                  }}
+                  className="bg-transparent text-fg text-sm w-20 outline-none focus-visible:outline-none tabular-nums uppercase"
+                  maxLength={6}
+                />
+              </label>
             </div>
+          )}
+        </div>
+
+        <div>
+          <p className={labelCls}>Preview</p>
+          <div className="rounded-lg bg-surface-2 p-3 flex items-center gap-3">
+            <span className="inline-flex items-center gap-1.5 h-6 px-2 rounded-md bg-surface text-[13px] font-medium text-fg">
+              <span
+                aria-hidden="true"
+                className="block w-2.5 h-2.5 rounded-full"
+                style={{ backgroundColor: editColor }}
+              />
+              {editName || 'Role'}
+            </span>
+            <span className="text-fg-3 text-xs">as it shows on a member</span>
           </div>
-          <p className="text-[#B5BAC1] text-sm mt-1 ml-10">This is a preview message.</p>
         </div>
       </div>
-    </div>
+    </Card>
   );
 }
 
 /* ===== Permissions Tab ===== */
-function PermissionsTab({ editPerms, togglePerm, isOwner }: { editPerms: number; togglePerm: (p: number) => void; isOwner: boolean; isModerator?: boolean }) {
+function PermissionsTab({
+  editPerms,
+  togglePerm,
+  isOwner,
+}: {
+  editPerms: number;
+  togglePerm: (p: number) => void;
+  isOwner: boolean;
+  isModerator?: boolean;
+}) {
   // Owner: sees and can toggle all permissions. Moderator: only moderation and below (no Administrator / Manage Server / Manage Channels / Manage Roles).
   const ADMIN_ONLY_PERMS = new Set([
-    Permissions.ADMINISTRATOR, Permissions.MANAGE_SERVER,
-    Permissions.MANAGE_CHANNELS, Permissions.MANAGE_ROLES,
+    Permissions.ADMINISTRATOR,
+    Permissions.MANAGE_SERVER,
+    Permissions.MANAGE_CHANNELS,
+    Permissions.MANAGE_ROLES,
   ]);
   const canSeeAdminPerms = isOwner;
   const canToggleAdminPerm = isOwner;
 
   return (
-    <div className="space-y-1 max-w-lg">
-      {Object.entries(Permissions)
-        .filter(([, value]) => canSeeAdminPerms || !ADMIN_ONLY_PERMS.has(value))
-        .map(([key, value]) => {
-          const isEnabled = (editPerms & value) !== 0;
-          const isAdmin = value === Permissions.ADMINISTRATOR;
-          const isDisabledForMod = (isAdmin || ADMIN_ONLY_PERMS.has(value)) && !canToggleAdminPerm;
-          return (
-            <div
-              key={key}
-              className={`rounded-lg p-3 transition-colors ${isAdmin && isEnabled ? 'bg-danger-500/10 border border-danger-500/30' : 'hover:bg-layer-3'} ${isDisabledForMod ? 'opacity-50' : ''}`}
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex-1 mr-4">
-                  <p className="text-[#B5BAC1] text-sm font-medium">{PERMISSION_LABELS[value]}</p>
-                  <p className="text-[#80848E] text-xs mt-0.5">{PERMISSION_DESCRIPTIONS[value]}</p>
-                  {isDisabledForMod && (
-                    <p className="text-warning-400 text-xs mt-0.5 italic">Only the server owner can toggle this permission.</p>
-                  )}
-                </div>
-                {/* Toggle switch */}
-                <button
-                  onClick={() => togglePerm(value)}
-                  disabled={isDisabledForMod}
-                  className={`w-10 h-5 rounded-full relative cursor-pointer transition-colors ${isEnabled ? 'bg-online' : 'bg-layer-5'
-                    } ${isDisabledForMod ? 'cursor-not-allowed' : ''}`}
-                >
-                  <div className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${isEnabled ? 'left-5.5' : 'left-0.5'
-                    }`} />
-                </button>
-              </div>
-            </div>
-          );
-        })}
-    </div>
+    <Card>
+      <div className="divide-y divide-line">
+        {Object.entries(Permissions)
+          .filter(([, value]) => canSeeAdminPerms || !ADMIN_ONLY_PERMS.has(value))
+          .map(([key, value]) => {
+            const isEnabled = (editPerms & value) !== 0;
+            const isAdmin = value === Permissions.ADMINISTRATOR;
+            const locked = (isAdmin || ADMIN_ONLY_PERMS.has(value)) && !canToggleAdminPerm;
+            return (
+              <SettingRow
+                key={key}
+                title={
+                  <span className="inline-flex items-center gap-2">
+                    {PERMISSION_LABELS[value]}
+                    {isAdmin && isEnabled && (
+                      <span className="text-[11px] font-semibold text-mention bg-[var(--mention-tint)] rounded px-1.5 py-0.5">
+                        Grants everything
+                      </span>
+                    )}
+                  </span>
+                }
+                description={
+                  <>
+                    {PERMISSION_DESCRIPTIONS[value]}
+                    {locked && <span className="block text-fg-4">Only the server owner can change this.</span>}
+                  </>
+                }
+                control={
+                  <Switch
+                    checked={isEnabled}
+                    disabled={locked}
+                    onChange={() => togglePerm(value)}
+                    label={PERMISSION_LABELS[value]}
+                  />
+                }
+              />
+            );
+          })}
+      </div>
+    </Card>
   );
 }
 
 /* ===== Members Tab ===== */
 function MembersTab({
-  role, members, serverMembers, serverId, onRefreshServer,
+  role,
+  members,
+  serverMembers,
+  serverId,
+  onRefreshServer,
 }: {
   role: Role;
   members: { _id: string; displayName: string; avatar: string; status: string; username?: string }[];
@@ -1053,24 +1226,24 @@ function MembersTab({
 
   // System roles: members with this server role. Custom roles: members whose customRoleIds include this role.
   const membersWithRole = role.isSystemRole
-    ? serverMembers
-        .filter((sm) => sm.role === role.type || (role.type === 'member'))
+    ? (serverMembers
+        .filter((sm) => sm.role === role.type || role.type === 'member')
         .map((sm) => members.find((m) => m._id === sm.userId))
-        .filter(Boolean) as typeof members
-    : serverMembers
+        .filter(Boolean) as typeof members)
+    : (serverMembers
         .filter((sm) => (sm.customRoleIds ?? []).includes(role._id))
         .map((sm) => members.find((m) => m._id === sm.userId))
-        .filter(Boolean) as typeof members;
+        .filter(Boolean) as typeof members);
 
   const membersWithoutRole = role.isSystemRole
-    ? serverMembers
+    ? (serverMembers
         .filter((sm) => sm.role !== role.type)
         .map((sm) => members.find((m) => m._id === sm.userId))
-        .filter(Boolean) as typeof members
-    : serverMembers
+        .filter(Boolean) as typeof members)
+    : (serverMembers
         .filter((sm) => !(sm.customRoleIds ?? []).includes(role._id))
         .map((sm) => members.find((m) => m._id === sm.userId))
-        .filter(Boolean) as typeof members;
+        .filter(Boolean) as typeof members);
 
   useEffect(() => {
     if (!showAddModal) return;
@@ -1084,10 +1257,16 @@ function MembersTab({
         .getMembers(serverId, { search: searchQuery.trim(), limit: 100 })
         .then(({ members: m }) => {
           if (role.isSystemRole) {
-            const withoutRole = m.filter((u) => !serverMembers.find((sm) => sm.userId === u._id) || serverMembers.find((sm) => sm.userId === u._id)?.role !== role.type);
+            const withoutRole = m.filter(
+              (u) =>
+                !serverMembers.find((sm) => sm.userId === u._id) ||
+                serverMembers.find((sm) => sm.userId === u._id)?.role !== role.type
+            );
             setSearchResultsToAdd(withoutRole);
           } else {
-            const withoutCustomRole = m.filter((u) => !(serverMembers.find((sm) => sm.userId === u._id)?.customRoleIds ?? []).includes(role._id));
+            const withoutCustomRole = m.filter(
+              (u) => !(serverMembers.find((sm) => sm.userId === u._id)?.customRoleIds ?? []).includes(role._id)
+            );
             setSearchResultsToAdd(withoutCustomRole);
           }
         })
@@ -1099,9 +1278,7 @@ function MembersTab({
     };
   }, [showAddModal, searchQuery, serverId, role._id, role.isSystemRole, serverMembers]);
 
-  const filteredToAdd = searchQuery.trim()
-    ? searchResultsToAdd
-    : membersWithoutRole;
+  const filteredToAdd = searchQuery.trim() ? searchResultsToAdd : membersWithoutRole;
   const DISPLAY_LIMIT = 100;
   const toDisplay = filteredToAdd.slice(0, DISPLAY_LIMIT);
   const hasMoreToAdd = filteredToAdd.length > DISPLAY_LIMIT;
@@ -1119,7 +1296,8 @@ function MembersTab({
       setShowAddModal(false);
       toast.success('Member added to role');
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to add member';
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to add member';
       toast.error(msg);
     } finally {
       setAssigning(null);
@@ -1139,257 +1317,546 @@ function MembersTab({
       await onRefreshServer();
       toast.success('Member removed from role');
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to remove member';
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to remove member';
       toast.error(msg);
     } finally {
       setRemoving(null);
     }
   };
 
+  const canRemove = onRefreshServer && ((role.isSystemRole && role.type !== 'member') || !role.isSystemRole);
+
   return (
-    <div className="max-w-lg">
-      <div className="flex items-center justify-between gap-2 mb-3">
-        <p className="text-[#80848E] text-xs">
-          {membersWithRole.length} member{membersWithRole.length !== 1 ? 's' : ''} with this role
-        </p>
-        {onRefreshServer && (
-            <button
-              onClick={() => setShowAddModal(true)}
-              className="btn-primary py-1.5 px-3 text-sm flex items-center gap-1.5"
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              Add Members
-            </button>
-          )}
-      </div>
-
-      <div className="space-y-0.5">
-        {membersWithRole.map((m) => (
-          <div
-            key={m._id}
-            className="flex items-center gap-3 px-3 py-2 rounded hover:bg-layer-3 transition-colors group"
+    <Card
+      title={`${membersWithRole.length} ${membersWithRole.length === 1 ? 'member' : 'members'}`}
+      description={role.isSystemRole && role.type === 'member' ? 'Everyone in the server has this role.' : undefined}
+      action={
+        onRefreshServer && !(role.isSystemRole && role.type === 'member') ? (
+          <button
+            onClick={() => setShowAddModal(true)}
+            className="btn-primary text-sm h-9 py-0 inline-flex items-center gap-1.5 shrink-0"
           >
-            <div className="w-8 h-8 rounded-full bg-accent-600 flex items-center justify-center shrink-0 overflow-hidden">
-              {m.avatar ? (
-                <img src={m.avatar} alt="" className="w-full h-full object-cover" />
-              ) : (
-                <span className="text-white text-xs font-bold">{m.displayName?.charAt(0)?.toUpperCase() ?? '?'}</span>
+            <UserPlus className="w-4 h-4" /> Add members
+          </button>
+        ) : undefined
+      }
+    >
+      {membersWithRole.length === 0 ? (
+        <p className="text-fg-3 text-sm py-6 text-center">Nobody has this role yet.</p>
+      ) : (
+        <ul className="space-y-0.5 -mx-2">
+          {membersWithRole.map((m) => (
+            <li
+              key={m._id}
+              className="group flex items-center gap-3 px-2 h-12 rounded-lg hover:bg-surface-2 transition-colors"
+            >
+              <Tile
+                src={m.avatar}
+                letter={m.displayName?.charAt(0)?.toUpperCase() ?? '?'}
+                style={avatarStyle(m._id)}
+                size={32}
+                round
+              />
+              <span className="flex-1 min-w-0">
+                <span style={nameStyle(m._id)} className="text-sm font-semibold block truncate">
+                  {m.displayName || m.username}
+                </span>
+                {m.username && <span className="text-fg-4 text-xs">@{m.username}</span>}
+              </span>
+              {canRemove && (
+                <button
+                  onClick={() => handleRemove(m._id)}
+                  disabled={removing === m._id}
+                  aria-label={`Remove ${m.displayName} from ${role.name}`}
+                  title={role.isSystemRole ? 'Move back to Member' : 'Remove role'}
+                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-mention hover:bg-[var(--mention-tint)] transition-all cursor-pointer"
+                >
+                  {removing === m._id ? (
+                    <span className="w-3.5 h-3.5 border-2 border-fg-4 border-t-mention rounded-full animate-spin" />
+                  ) : (
+                    <X className="w-4 h-4" />
+                  )}
+                </button>
               )}
-            </div>
-            <div className="flex-1 min-w-0">
-              <span className="text-[#B5BAC1] text-sm block truncate">{m.displayName || m.username}</span>
-              {m.username && <span className="text-[#5C5F66] text-2xs">@{m.username}</span>}
-            </div>
-            {onRefreshServer && ((role.isSystemRole && role.type !== 'member') || !role.isSystemRole) && (
-              <button
-                onClick={() => handleRemove(m._id)}
-                disabled={removing === m._id}
-                className="opacity-0 group-hover:opacity-100 w-7 h-7 rounded flex items-center justify-center text-[#80848E] hover:text-danger-400 hover:bg-danger-500/10 transition-all cursor-pointer"
-                title={role.isSystemRole ? 'Remove from role (set to Member)' : 'Remove this role from member'}
-              >
-                {removing === m._id ? (
-                  <div className="w-3.5 h-3.5 border-2 border-danger-400/30 border-t-danger-400 rounded-full animate-spin" />
-                ) : (
-                  <X className="w-3.5 h-3.5" />
-                )}
-              </button>
-            )}
-          </div>
-        ))}
-        {membersWithRole.length === 0 && (
-          <p className="text-[#5C5F66] text-sm text-center py-8">No members with this role</p>
-        )}
-      </div>
+            </li>
+          ))}
+        </ul>
+      )}
 
-      {/* Add Members Modal */}
       {showAddModal && (
         <div
-          className="fixed inset-0 bg-black/60 flex items-center justify-center z-50"
+          data-settings-modal
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-60 px-4"
           onClick={() => setShowAddModal(false)}
         >
           <div
-            className="bg-layer-1 rounded-xl w-full max-w-md max-h-[70vh] flex flex-col overflow-hidden border border-layer-5"
+            role="dialog"
+            aria-label={`Add members to ${role.name}`}
+            onKeyDown={(e) => e.key === 'Escape' && setShowAddModal(false)}
+            className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md max-h-[70vh] flex flex-col overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-4 py-3 border-b border-layer-4 shrink-0">
-              <h3 className="text-white font-semibold">Add Members to {role.name}</h3>
+            <div className="flex items-center justify-between pl-5 pr-3 h-14 shrink-0">
+              <h3 className="text-fg font-semibold">Add members to {role.name}</h3>
               <button
                 onClick={() => setShowAddModal(false)}
-                className="text-[#80848E] hover:text-white cursor-pointer p-1 rounded"
+                aria-label="Close"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-3 border-b border-layer-4 shrink-0">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#80848E]" />
+            <div className="px-4 pb-3 shrink-0">
+              <label className="flex items-center gap-2 h-10 px-3 rounded-lg bg-surface-2 focus-within:ring-4 focus-within:ring-link/15">
+                <Search className="w-4 h-4 text-fg-4" />
                 <input
-                  type="text"
+                  type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search members"
-                  className="input w-full pl-9 py-2 text-sm"
+                  aria-label="Search members"
+                  autoFocus
+                  className="flex-1 min-w-0 bg-transparent text-sm text-fg placeholder-fg-4 focus:outline-none focus-visible:outline-none"
                 />
-              </div>
+              </label>
             </div>
-            <div className="flex-1 overflow-y-auto p-2 min-h-0">
+            <div className="flex-1 overflow-y-auto px-2 pb-2 min-h-0">
               {searchingToAdd ? (
-                <p className="text-[#80848E] text-sm text-center py-8 flex items-center justify-center gap-2">
-                  <span className="w-4 h-4 border-2 border-layer-5 border-t-[#80848E] rounded-full animate-spin" />
-                  Searching...
-                </p>
+                <div className="space-y-1 px-2" aria-label="Searching">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="h-12 rounded-lg bg-surface-2 animate-pulse motion-reduce:animate-none" />
+                  ))}
+                </div>
               ) : filteredToAdd.length === 0 ? (
-                <p className="text-[#5C5F66] text-sm text-center py-8">
-                  {searchQuery ? 'No members found' : 'All members already have this role'}
+                <p className="text-fg-3 text-sm text-center py-8">
+                  {searchQuery ? 'No member by that name.' : 'Everyone already has this role.'}
                 </p>
               ) : (
-                <div className="space-y-0.5">
+                <ul className="space-y-0.5">
                   {toDisplay.map((m) => (
-                    <div
+                    <li
                       key={m._id}
-                      className="flex items-center justify-between gap-3 px-3 py-2 rounded hover:bg-layer-3 transition-colors"
+                      className="flex items-center justify-between gap-3 px-2 h-12 rounded-lg hover:bg-surface-2 transition-colors"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-8 h-8 rounded-full bg-accent-600 flex items-center justify-center shrink-0 overflow-hidden">
-                          {m.avatar ? (
-                            <img src={m.avatar} alt="" className="w-full h-full object-cover" />
-                          ) : (
-                            <span className="text-white text-xs font-bold">{m.displayName?.charAt(0)?.toUpperCase() ?? '?'}</span>
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <span className="text-[#B5BAC1] text-sm block truncate">{m.displayName || m.username}</span>
-                          {m.username && <span className="text-[#5C5F66] text-2xs">@{m.username}</span>}
-                        </div>
-                      </div>
+                      <span className="flex items-center gap-3 min-w-0">
+                        <Tile
+                          src={m.avatar}
+                          letter={m.displayName?.charAt(0)?.toUpperCase() ?? '?'}
+                          style={avatarStyle(m._id)}
+                          size={32}
+                          round
+                        />
+                        <span className="min-w-0">
+                          <span style={nameStyle(m._id)} className="text-sm font-semibold block truncate">
+                            {m.displayName || m.username}
+                          </span>
+                          {m.username && <span className="text-fg-4 text-xs">@{m.username}</span>}
+                        </span>
+                      </span>
                       <button
                         onClick={() => handleAssign(m._id)}
                         disabled={assigning === m._id}
-                        className="btn-primary py-1.5 px-3 text-sm shrink-0"
+                        className="h-8 px-3 rounded-lg bg-fg text-bg text-[13px] font-semibold hover:opacity-90 cursor-pointer transition shrink-0 disabled:opacity-60"
                       >
-                        {assigning === m._id ? (
-                          <span className="flex items-center gap-1.5">
-                            <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                            Adding...
-                          </span>
-                        ) : (
-                          'Add'
-                        )}
+                        {assigning === m._id ? 'Adding…' : 'Add'}
                       </button>
-                    </div>
+                    </li>
                   ))}
                   {hasMoreToAdd && (
-                    <p className="text-[#80848E] text-xs text-center py-3">
-                      +{filteredToAdd.length - DISPLAY_LIMIT} more — refine search to find
-                    </p>
+                    <li className="text-fg-3 text-xs text-center py-3">
+                      {filteredToAdd.length - DISPLAY_LIMIT} more. Search to narrow it down.
+                    </li>
                   )}
-                </div>
+                </ul>
               )}
             </div>
           </div>
         </div>
       )}
-    </div>
+    </Card>
   );
 }
 
 /* ===== Bans Page ===== */
 function BansPage({ bans, onUnban }: { bans: BanEntry[]; onUnban: (id: string) => void }) {
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   return (
-    <div className="flex-1 overflow-y-auto">
-      <div className="max-w-2xl mx-auto px-8 py-8">
-        <div className="flex items-center gap-3 mb-6">
-          <Gavel className="w-6 h-6 text-[#80848E]" />
-          <div>
-            <h2 className="text-white font-bold text-lg">Server Bans</h2>
-            <p className="text-[#80848E] text-xs">{bans.length} banned user{bans.length !== 1 ? 's' : ''}</p>
+    <Page title="Bans" description="Banned people can't rejoin, even with an invite. Revoke a ban to let them back.">
+      {bans.length === 0 ? (
+        <Card>
+          <div className="text-center py-8">
+            <span className="w-11 h-11 rounded-full bg-surface-2 flex items-center justify-center mx-auto mb-3">
+              <Gavel className="w-5 h-5 text-fg-3" />
+            </span>
+            <p className="text-fg text-sm font-semibold">No bans</p>
+            <p className="text-fg-3 text-[13px] mt-1">Ban someone from their member menu and they'll be listed here.</p>
           </div>
-        </div>
-
-        {bans.length === 0 ? (
-          <div className="text-center py-16">
-            <Gavel className="w-12 h-12 text-[#5C5F66] mx-auto mb-3" />
-            <p className="text-[#80848E] text-sm">No bans yet. Let's keep it that way!</p>
-          </div>
-        ) : (
-          <div className="space-y-2">
+        </Card>
+      ) : (
+        <Card title={`${bans.length} banned`}>
+          <ul className="space-y-0.5 -mx-2">
             {bans.map((ban) => (
-              <div key={ban._id} className="flex items-center gap-3 bg-layer-1 rounded-lg p-4 hover:bg-layer-3 transition-colors group">
-                <div className="w-10 h-10 rounded-full bg-danger-500/20 flex items-center justify-center shrink-0">
-                  <span className="text-danger-400 font-bold text-sm">{ban.userId.displayName.charAt(0).toUpperCase()}</span>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-white font-medium text-sm">{ban.userId.displayName}</span>
-                    <span className="text-[#5C5F66] text-xs">@{ban.userId.username}</span>
-                  </div>
-                  {ban.reason && <p className="text-[#80848E] text-xs mt-0.5 truncate">Reason: {ban.reason}</p>}
-                </div>
-                <button
-                  onClick={() => onUnban(ban.userId._id)}
-                  className="opacity-0 group-hover:opacity-100 bg-layer-4 hover:bg-layer-5 text-[#B5BAC1] text-xs font-medium px-3 py-1.5 rounded cursor-pointer transition-all"
-                >
-                  Revoke Ban
-                </button>
-              </div>
+              <li
+                key={ban._id}
+                className="group flex items-center gap-3 px-2 min-h-[56px] py-2 rounded-lg hover:bg-surface-2 transition-colors"
+              >
+                <Tile
+                  letter={ban.userId.displayName.charAt(0).toUpperCase()}
+                  style={avatarStyle(ban.userId._id)}
+                  size={36}
+                  round
+                />
+                <span className="flex-1 min-w-0">
+                  <span className="flex items-baseline gap-1.5">
+                    <span className="text-fg text-sm font-semibold truncate">{ban.userId.displayName}</span>
+                    <span className="text-fg-4 text-xs">@{ban.userId.username}</span>
+                  </span>
+                  <span className="block text-fg-3 text-[13px] truncate">
+                    {ban.reason ? `Reason: ${ban.reason}` : 'No reason given'}
+                  </span>
+                </span>
+                {confirmId === ban.userId._id ? (
+                  <span className="flex gap-1.5 shrink-0">
+                    <button
+                      onClick={() => setConfirmId(null)}
+                      className="h-8 px-3 rounded-lg text-fg-2 hover:bg-surface text-[13px] font-medium cursor-pointer"
+                    >
+                      Keep ban
+                    </button>
+                    <button
+                      onClick={() => {
+                        setConfirmId(null);
+                        onUnban(ban.userId._id);
+                      }}
+                      className="h-8 px-3 rounded-lg bg-fg text-bg text-[13px] font-semibold cursor-pointer"
+                    >
+                      Let {ban.userId.displayName} back
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    onClick={() => setConfirmId(ban.userId._id)}
+                    className="h-8 px-3 rounded-lg bg-surface-2 group-hover:bg-surface text-fg-2 hover:text-fg text-[13px] font-medium cursor-pointer transition-colors shrink-0"
+                  >
+                    Revoke ban
+                  </button>
+                )}
+              </li>
             ))}
-          </div>
-        )}
-      </div>
-    </div>
+          </ul>
+        </Card>
+      )}
+    </Page>
   );
 }
 
 /* ===== Audit Log Page ===== */
 function AuditLogPage({
-  logs, actionLabels, actionIcons, formatDate,
+  logs,
+  actionLabels,
+  actionIcons,
+  formatDate,
 }: {
   logs: AuditLogEntry[];
   actionLabels: Record<string, string>;
-  actionIcons: Record<string, string>;
+  actionIcons: Record<string, React.ReactNode>;
   formatDate: (d: string) => string;
 }) {
+  const [who, setWho] = useState('');
+  const [kind, setKind] = useState('');
+  const people = [
+    ...new Map(
+      logs.flatMap((l) => [
+        [l.moderatorId._id, l.moderatorId.displayName],
+        [l.targetId._id, l.targetId.displayName],
+      ])
+    ).entries(),
+  ];
+  const kinds = [...new Set(logs.map((l) => l.action))];
+  const shown = logs.filter(
+    (l) => (!who || l.moderatorId._id === who || l.targetId._id === who) && (!kind || l.action === kind)
+  );
+  const selectCls =
+    'h-9 pl-3 pr-8 rounded-lg bg-surface-2 text-sm text-fg cursor-pointer focus:outline-none focus:ring-4 focus:ring-link/15';
   return (
-    <div className="flex-1 overflow-y-auto">
-      <div className="max-w-2xl mx-auto px-8 py-8">
-        <div className="flex items-center gap-3 mb-6">
-          <ScrollText className="w-6 h-6 text-[#80848E]" />
-          <div>
-            <h2 className="text-white font-bold text-lg">Audit Log</h2>
-            <p className="text-[#80848E] text-xs">A record of all moderation actions</p>
-          </div>
-        </div>
-
-        {logs.length === 0 ? (
-          <div className="text-center py-16">
-            <ScrollText className="w-12 h-12 text-[#5C5F66] mx-auto mb-3" />
-            <p className="text-[#80848E] text-sm">No audit logs yet</p>
-          </div>
-        ) : (
-          <div className="space-y-1">
-            {logs.map((log) => (
-              <div key={log._id} className="bg-layer-1 rounded-lg p-4 hover:bg-layer-3 transition-colors">
-                <div className="flex items-start gap-3">
-                  <span className="text-lg mt-0.5">{actionIcons[log.action] || '📋'}</span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm">
-                      <span className="text-white font-medium">{log.moderatorId.displayName}</span>
-                      <span className="text-[#80848E]"> {actionLabels[log.action] || log.action} </span>
-                      <span className="text-white font-medium">{log.targetId.displayName}</span>
-                    </p>
-                    {log.reason && (
-                      <p className="text-[#80848E] text-xs mt-1 bg-layer-0 inline-block px-2 py-0.5 rounded">
-                        {log.reason}
-                      </p>
-                    )}
-                    <p className="text-[#5C5F66] text-xs mt-1">{formatDate(log.createdAt)}</p>
-                  </div>
-                </div>
-              </div>
+    <Page title="Audit log" description="Every kick, ban, mute and role change, newest first.">
+      {logs.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          <select
+            aria-label="Filter by person"
+            value={who}
+            onChange={(e) => setWho(e.target.value)}
+            className={selectCls}
+          >
+            <option value="">Everyone</option>
+            {people.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
             ))}
+          </select>
+          <select
+            aria-label="Filter by action"
+            value={kind}
+            onChange={(e) => setKind(e.target.value)}
+            className={selectCls}
+          >
+            <option value="">All actions</option>
+            {kinds.map((k) => (
+              <option key={k} value={k}>
+                {actionLabels[k] ?? k}
+              </option>
+            ))}
+          </select>
+          {(who || kind) && (
+            <button
+              onClick={() => {
+                setWho('');
+                setKind('');
+              }}
+              className="h-9 px-3 rounded-lg text-sm text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      )}
+      {logs.length === 0 ? (
+        <Card>
+          <div className="text-center py-8">
+            <span className="w-11 h-11 rounded-full bg-surface-2 flex items-center justify-center mx-auto mb-3">
+              <ClipboardList className="w-5 h-5 text-fg-3" />
+            </span>
+            <p className="text-fg text-sm font-semibold">Nothing logged yet</p>
+            <p className="text-fg-3 text-[13px] mt-1">Moderation actions show up here as they happen.</p>
           </div>
-        )}
-      </div>
-    </div>
+        </Card>
+      ) : (
+        <Card>
+          {shown.length === 0 && <p className="text-fg-3 text-sm py-6 text-center">Nothing matches these filters.</p>}
+          <ol className="-mx-2">
+            {shown.map((log) => (
+              <li
+                key={log._id}
+                className="flex items-start gap-3 px-2 py-3 rounded-lg hover:bg-surface-2 transition-colors"
+              >
+                <span className="w-8 h-8 rounded-lg bg-surface-2 text-fg-2 flex items-center justify-center shrink-0">
+                  {actionIcons[log.action] || <ScrollText className="w-4 h-4" />}
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm text-fg-2">
+                    <span style={nameStyle(log.moderatorId._id)} className="font-semibold">
+                      {log.moderatorId.displayName}
+                    </span>{' '}
+                    {actionLabels[log.action] || log.action}{' '}
+                    <span style={nameStyle(log.targetId._id)} className="font-semibold">
+                      {log.targetId.displayName}
+                    </span>
+                  </span>
+                  {log.reason && <span className="block text-fg-3 text-[13px] mt-0.5">“{log.reason}”</span>}
+                  <span className="block text-fg-4 text-xs mt-0.5 tabular-nums">{formatDate(log.createdAt)}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </Card>
+      )}
+    </Page>
+  );
+}
+
+/* ===== Members Page ===== */
+function MembersPage({
+  serverId,
+  ownerId,
+  meId,
+  perms,
+}: {
+  serverId: string;
+  ownerId: string;
+  meId: string;
+  perms: ReturnType<typeof usePermissions>;
+}) {
+  const { currentServer, members, updateServer } = useServerStore();
+  const [query, setQuery] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ id: string; action: 'kick' | 'ban' } | null>(null);
+
+  const rows = (currentServer?.members ?? [])
+    .map((sm) => ({ sm, user: members.find((m) => m._id === sm.userId) }))
+    .filter((r) => r.user)
+    .filter((r) => {
+      const q = query.trim().toLowerCase();
+      return (
+        !q ||
+        r.user!.displayName.toLowerCase().includes(q) ||
+        (r.user as { username?: string }).username?.toLowerCase().includes(q)
+      );
+    })
+    .sort((a, b) => {
+      const rank = (x: typeof a) =>
+        x.sm.userId === ownerId ? 0 : x.sm.role === 'admin' ? 1 : x.sm.role === 'moderator' ? 2 : 3;
+      return rank(a) - rank(b) || a.user!.displayName.localeCompare(b.user!.displayName);
+    });
+
+  const refresh = async () => {
+    const { server } = await serverApi.getServer(serverId);
+    updateServer(server);
+  };
+  const run = async (id: string, fn: () => Promise<unknown>, ok: string) => {
+    setBusy(id);
+    try {
+      await fn();
+      await refresh();
+      toast.success(ok);
+    } catch (err: unknown) {
+      toast.error(
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+          "Couldn't do that. You may not have permission."
+      );
+    } finally {
+      setBusy(null);
+      setConfirm(null);
+    }
+  };
+
+  const roleLabel: Record<string, string> = { admin: 'Admin', moderator: 'Moderator', member: 'Member' };
+
+  return (
+    <Page
+      title="Members"
+      description="Everyone in the server, highest role first. Change a role or remove someone here."
+      wide
+    >
+      <label className="flex items-center gap-2 h-10 px-3 rounded-lg bg-surface-2 focus-within:ring-4 focus-within:ring-link/15 max-w-sm">
+        <Search className="w-4 h-4 text-fg-4" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search members"
+          aria-label="Search members"
+          className="flex-1 min-w-0 bg-transparent text-sm text-fg placeholder-fg-4 focus:outline-none focus-visible:outline-none"
+        />
+      </label>
+      <Card title={`${rows.length} ${rows.length === 1 ? 'member' : 'members'}`}>
+        <ul className="-mx-2">
+          {rows.map(({ sm, user: u }) => {
+            const isOwnerRow = sm.userId === ownerId;
+            const isMe = sm.userId === meId;
+            const canTouch = !isOwnerRow && !isMe && outranks(currentServer, meId, sm.userId);
+            return (
+              <li
+                key={sm.userId}
+                className="flex items-center gap-3 px-2 min-h-[56px] py-2 rounded-lg hover:bg-surface-2 transition-colors"
+              >
+                <Tile
+                  src={u!.avatar}
+                  letter={u!.displayName.charAt(0).toUpperCase()}
+                  style={avatarStyle(u!._id)}
+                  size={36}
+                  round
+                />
+                <span className="flex-1 min-w-0">
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <span style={nameStyle(u!._id)} className="text-sm font-semibold truncate">
+                      {u!.displayName}
+                    </span>
+                    {isOwnerRow && (
+                      <span className="text-[11px] font-semibold text-fg-3 bg-surface-2 rounded px-1.5 py-0.5">
+                        Owner
+                      </span>
+                    )}
+                    {isMe && <span className="text-[11px] text-fg-4">(you)</span>}
+                  </span>
+                  <span className="block text-fg-3 text-xs tabular-nums">
+                    Joined{' '}
+                    {new Date(sm.joinedAt).toLocaleDateString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })}
+                  </span>
+                </span>
+                {perms.canManageRoles && canTouch ? (
+                  <select
+                    aria-label={`Role for ${u!.displayName}`}
+                    value={sm.role}
+                    disabled={busy === sm.userId}
+                    onChange={(e) =>
+                      run(
+                        sm.userId,
+                        () => roleApi.assignRole(serverId, sm.userId, e.target.value),
+                        `${u!.displayName} is now ${roleLabel[e.target.value]}`
+                      )
+                    }
+                    className="h-8 pl-2.5 pr-7 rounded-lg bg-surface-2 text-[13px] text-fg cursor-pointer focus:outline-none focus:ring-4 focus:ring-link/15"
+                  >
+                    <option value="member">Member</option>
+                    <option value="moderator">Moderator</option>
+                    {isOwnerRow ? null : <option value="admin">Admin</option>}
+                  </select>
+                ) : (
+                  <span className="h-8 px-2.5 inline-flex items-center rounded-lg bg-surface-2 text-[13px] text-fg-2">
+                    {isOwnerRow ? 'Owner' : roleLabel[sm.role]}
+                  </span>
+                )}
+                {canTouch &&
+                  (perms.can(Permissions.KICK_MEMBERS) || perms.canBan) &&
+                  (confirm?.id === sm.userId ? (
+                    <span className="flex gap-1.5 shrink-0">
+                      <button
+                        onClick={() => setConfirm(null)}
+                        className="h-8 px-3 rounded-lg text-fg-2 hover:bg-surface text-[13px] font-medium cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={() =>
+                          confirm.action === 'kick'
+                            ? run(
+                                sm.userId,
+                                () => moderationApi.kick(serverId, sm.userId),
+                                `${u!.displayName} was removed`
+                              )
+                            : run(
+                                sm.userId,
+                                () => moderationApi.ban(serverId, sm.userId),
+                                `${u!.displayName} was banned`
+                              )
+                        }
+                        className="btn-danger text-[13px] h-8 py-0 cursor-pointer"
+                      >
+                        {confirm.action === 'kick' ? 'Kick' : 'Ban'} {u!.displayName}
+                      </button>
+                    </span>
+                  ) : (
+                    <span className="flex gap-1 shrink-0">
+                      {perms.can(Permissions.KICK_MEMBERS) && (
+                        <button
+                          onClick={() => setConfirm({ id: sm.userId, action: 'kick' })}
+                          className="h-8 px-2.5 rounded-lg text-[13px] text-fg-3 hover:text-fg hover:bg-surface cursor-pointer"
+                        >
+                          Kick
+                        </button>
+                      )}
+                      {perms.canBan && (
+                        <button
+                          onClick={() => setConfirm({ id: sm.userId, action: 'ban' })}
+                          className="h-8 px-2.5 rounded-lg text-[13px] text-mention hover:bg-[var(--mention-tint)] cursor-pointer"
+                        >
+                          Ban
+                        </button>
+                      )}
+                    </span>
+                  ))}
+              </li>
+            );
+          })}
+          {rows.length === 0 && <li className="text-fg-3 text-sm py-6 text-center">No member by that name.</li>}
+        </ul>
+      </Card>
+    </Page>
   );
 }

@@ -1,6 +1,16 @@
 import { Router } from 'express';
 import { authenticate } from '../middleware/auth.middleware';
-import { getRoles, createRole, updateRole, deleteRole, assignRole, addCustomRoleToMember, removeCustomRoleFromMember, toggleBooster, toggleVip } from '../controllers/role.controller';
+import {
+  getRoles,
+  createRole,
+  updateRole,
+  deleteRole,
+  assignRole,
+  addCustomRoleToMember,
+  removeCustomRoleFromMember,
+  toggleBooster,
+  toggleVip,
+} from '../controllers/role.controller';
 
 const router = Router();
 router.use(authenticate);

@@ -52,7 +52,8 @@ const serverSchema = new Schema<IServer>(
     channels: [{ type: Schema.Types.ObjectId, ref: 'Channel' }],
     roles: [{ type: Schema.Types.ObjectId, ref: 'Role' }],
     inviteCode: {
-      type: String, unique: true,
+      type: String,
+      unique: true,
       default: () => crypto.randomBytes(4).toString('hex'),
     },
   },

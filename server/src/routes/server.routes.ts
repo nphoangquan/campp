@@ -1,13 +1,29 @@
 import { Router } from 'express';
 import { authenticate } from '../middleware/auth.middleware';
 import {
-  createServer, getServer, updateServer, deleteServer,
-  regenerateInviteCode, joinServerByInvite, leaveServer,
-  getServerMembers, getUserServers, getTemplates, transferOwnership,
+  createServer,
+  getServer,
+  updateServer,
+  deleteServer,
+  regenerateInviteCode,
+  joinServerByInvite,
+  leaveServer,
+  getServerMembers,
+  getUserServers,
+  getTemplates,
+  transferOwnership,
 } from '../controllers/server.controller';
 import { createCategory, updateCategory, deleteCategory, reorderCategories } from '../controllers/category.controller';
-import { createChannel, updateChannel, deleteChannel, getServerChannels, updateChannelPermissions, reorderChannels } from '../controllers/channel.controller';
+import {
+  createChannel,
+  updateChannel,
+  deleteChannel,
+  getServerChannels,
+  updateChannelPermissions,
+  reorderChannels,
+} from '../controllers/channel.controller';
 import { getUnreadCounts } from '../controllers/readState.controller';
+import { listEmojis, createEmoji, renameEmoji, deleteEmoji } from '../controllers/emoji.controller';
 
 const router = Router();
 router.use(authenticate);
@@ -25,6 +41,12 @@ router.post('/join/:inviteCode', joinServerByInvite);
 router.post('/:serverId/leave', leaveServer);
 router.get('/:serverId/members', getServerMembers);
 router.post('/:serverId/transfer-ownership', transferOwnership);
+
+// Emoji
+router.get('/:serverId/emojis', listEmojis);
+router.post('/:serverId/emojis', createEmoji);
+router.patch('/:serverId/emojis/:emojiId', renameEmoji);
+router.delete('/:serverId/emojis/:emojiId', deleteEmoji);
 
 // Category
 router.post('/:serverId/categories', createCategory);
