@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { useAuthStore } from './stores/useAuthStore';
@@ -16,6 +16,7 @@ import ResetPasswordPage from './pages/ResetPasswordPage';
 import AppPage from './pages/AppPage';
 import InvitePage from './pages/InvitePage';
 import WelcomePage from './pages/WelcomePage';
+import NotFoundPage from './pages/NotFoundPage';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuthStore();
@@ -33,6 +34,8 @@ function GuestRoute({ children }: { children: React.ReactNode }) {
 export default function App() {
   const { setAuth, logout, setLoading, isLoading } = useAuthStore();
   const { resolved: resolvedTheme } = useTheme();
+  // Shown under the loader while the server is busy or unreachable, so a long wait isn't silent.
+  const [loaderMessage, setLoaderMessage] = useState<string | undefined>();
 
   // Kiem tra session khi app load: refresh truoc de co token, roi getMe
   useEffect(() => {
@@ -50,9 +53,11 @@ export default function App() {
       }
       if (r.status === 'unavailable') {
         const wait = Math.min(Math.max(r.retryAfterMs, 1000 * 2 ** attempt), 15000);
+        setLoaderMessage(`Camp is busy right now. Trying again in ${Math.ceil(wait / 1000)} s…`);
         timer = setTimeout(() => restore(attempt + 1), wait);
         return;
       }
+      setLoaderMessage(undefined);
       useAuthStore.getState().setAccessToken(r.accessToken);
       try {
         const { user } = await authApi.getMe();
@@ -66,7 +71,9 @@ export default function App() {
           logout();
           setLoading(false);
         } else if (!cancelled) {
-          timer = setTimeout(() => restore(attempt + 1), Math.min(1000 * 2 ** attempt, 15000));
+          const wait = Math.min(1000 * 2 ** attempt, 15000);
+          setLoaderMessage(`Can't reach Camp. Trying again in ${Math.ceil(wait / 1000)} s…`);
+          timer = setTimeout(() => restore(attempt + 1), wait);
         }
       }
     };
@@ -99,7 +106,7 @@ export default function App() {
             },
           }}
         />
-        <AppLoader />
+        <AppLoader message={loaderMessage} />
       </>
     );
   }
@@ -218,6 +225,7 @@ export default function App() {
           }
         />
         <Route path="/" element={<Navigate to="/channels" replace />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </BrowserRouter>
   );

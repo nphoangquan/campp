@@ -1,4 +1,5 @@
 import apiClient from './client';
+import { dedupe } from './dedupe';
 import type { ServerData, Category, Channel, User, PermissionOverride } from '../../types';
 
 export interface ServerTemplate {
@@ -24,10 +25,8 @@ export const serverApi = {
     return res.data;
   },
 
-  getServer: async (serverId: string): Promise<{ server: ServerData }> => {
-    const res = await apiClient.get(`/servers/${serverId}`);
-    return res.data;
-  },
+  getServer: (serverId: string): Promise<{ server: ServerData }> =>
+    dedupe(`server:${serverId}`, async () => (await apiClient.get(`/servers/${serverId}`)).data),
 
   updateServer: async (
     serverId: string,
@@ -75,15 +74,11 @@ export const serverApi = {
     return res.data;
   },
 
-  getChannels: async (serverId: string): Promise<{ categories: Category[]; uncategorized: Channel[] }> => {
-    const res = await apiClient.get(`/servers/${serverId}/channels`);
-    return res.data;
-  },
+  getChannels: (serverId: string): Promise<{ categories: Category[]; uncategorized: Channel[] }> =>
+    dedupe(`channels:${serverId}`, async () => (await apiClient.get(`/servers/${serverId}/channels`)).data),
 
-  getUnreadCounts: async (serverId: string): Promise<{ unreadCounts: Record<string, number> }> => {
-    const res = await apiClient.get(`/servers/${serverId}/unread-counts`);
-    return res.data;
-  },
+  getUnreadCounts: (serverId: string): Promise<{ unreadCounts: Record<string, number> }> =>
+    dedupe(`unread:${serverId}`, async () => (await apiClient.get(`/servers/${serverId}/unread-counts`)).data),
 
   markChannelRead: async (channelId: string): Promise<void> => {
     await apiClient.post(`/channels/${channelId}/read`);

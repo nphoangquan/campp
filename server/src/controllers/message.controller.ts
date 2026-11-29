@@ -143,6 +143,8 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
         populate: { path: 'authorId', select: 'username displayName' },
       });
 
+    // Same event the socket path sends, so people in the channel see it live.
+    getIO()?.to(`channel:${channelId}`).emit('messageReceived', populated);
     res.status(201).json({ message: populated });
   } catch (error) {
     console.error('Send message error:', error);

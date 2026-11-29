@@ -17,7 +17,13 @@ import { messageApi } from '../../services/api/message.api';
 import { dmApi } from '../../services/api/dm.api';
 import { friendApi } from '../../services/api/friend.api';
 import { toast } from 'sonner';
-import { connectSocket, disconnectSocket, getSocket } from '../../services/socket/socketService';
+import {
+  connectSocket,
+  disconnectSocket,
+  getSocket,
+  stayInRoom,
+  SOCKET_RECONNECTED_EVENT,
+} from '../../services/socket/socketService';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useNotifications } from '../../hooks/useNotifications';
 import ServerList from './ServerList';
@@ -29,7 +35,7 @@ import DMChat from '../dm/DMChat';
 import FriendsPage from '../dm/FriendsPage';
 import InboxButton from '../ui/InboxButton';
 import VoiceCallView from '@/components/voice/VoiceCallView';
-import type { Message, DirectMessage } from '../../types';
+import type { Channel, Message, DirectMessage } from '../../types';
 
 type AppView = 'server' | 'dm';
 type DMSubView = 'friends' | 'conversation';
@@ -161,10 +167,12 @@ export default function AppLayout() {
   const offerNotificationsRef = useRef(offerNotifications);
   offerNotificationsRef.current = offerNotifications;
 
-  // Keep socket + voice connection stable across navigation inside the app.
-  // Only disconnect when auth token changes (logout) or component unmounts.
+  // Keep socket + voice connection stable across navigation and token refreshes: this runs on
+  // sign-in and tears down only on sign-out or unmount. (The access token itself changes every
+  // ~15 minutes; the socket reads the fresh one on each reconnect.)
+  const signedIn = !!accessToken;
   useEffect(() => {
-    if (!accessToken) return;
+    if (!signedIn) return;
     const socket = connectSocket();
 
     socket.on('messageReceived', (message: Message) => {
@@ -357,7 +365,35 @@ export default function AppLayout() {
       leaveVoiceChannel();
       disconnectSocket();
     };
-  }, [accessToken, showNotification]);
+  }, [signedIn, showNotification]);
+
+  // After the socket comes back from a drop, fetch what arrived meanwhile in the open channel;
+  // other cached channels are dropped so they load fresh when opened.
+  useEffect(() => {
+    const onBack = () => {
+      const store = useMessageStore.getState();
+      const open = store.currentChannelId;
+      for (const id of Object.keys(store.messageCache)) if (id !== open) store.clearChannel(id);
+      if (!open) return;
+      messageApi
+        .getMessages(open)
+        .then(({ messages }) => {
+          for (const m of messages) useMessageStore.getState().addMessage(m);
+        })
+        .catch(() => {
+          /* the next message or a reopen fills the gap */
+        });
+      const serverId = useServerStore.getState().currentServer?._id;
+      if (serverId) {
+        serverApi
+          .getUnreadCounts(serverId)
+          .then(({ unreadCounts }) => setUnreadCounts(unreadCounts))
+          .catch(() => {});
+      }
+    };
+    window.addEventListener(SOCKET_RECONNECTED_EVENT, onBack);
+    return () => window.removeEventListener(SOCKET_RECONNECTED_EVENT, onBack);
+  }, [setUnreadCounts]);
 
   // Server emoji from every server you're in, so <:name:id> renders anywhere (DMs included).
   useEffect(() => {
@@ -432,34 +468,68 @@ export default function AppLayout() {
       setUrlRestored(true);
       return;
     }
-    serverApi
-      .getServer(effectiveServerId)
-      .then(({ server }) => {
-        addServer(server);
-        setCurrentServer(server);
-        setAppView('server');
-        setCurrentConversationId(null);
+    // Answers for a server the person has already left are ignored.
+    let cancelled = false;
+    const openChannel = (allChannels: Channel[]) => {
+      const ch = allChannels.find((c) => c._id === effectiveChannelId);
+      if (ch && ch.type === 'text') {
+        if (useServerStore.getState().currentChannel?._id !== ch._id) setCurrentChannel(ch);
+      } else if (!ch) {
+        navigate(`/channels/${effectiveServerId}`);
+      }
+      setUrlRestored(true);
+    };
+
+    // In-app navigation (clicking a server, then its first channel) lands here too; whatever the
+    // store already holds for this server is used instead of being fetched again.
+    const store = useServerStore.getState();
+    const loaded = [...store.uncategorizedChannels, ...store.categories.flatMap((c) => c.channels || [])];
+    const haveServer = store.currentServer?._id === effectiveServerId;
+    const haveChannels = loaded.length > 0 && loaded.every((c) => String(c.serverId) === effectiveServerId);
+    if (haveServer) {
+      setAppView('server');
+      setCurrentConversationId(null);
+      if (!effectiveChannelId) {
+        setUrlRestored(true);
+        return;
+      }
+      if (haveChannels) {
+        openChannel(loaded);
+        return;
+      }
+    }
+
+    const serverReady = haveServer
+      ? Promise.resolve(store.currentServer!)
+      : serverApi.getServer(effectiveServerId).then(({ server }) => {
+          if (cancelled) return null;
+          addServer(server);
+          setCurrentServer(server);
+          setAppView('server');
+          setCurrentConversationId(null);
+          return server;
+        });
+
+    serverReady
+      .then((server) => {
+        if (cancelled || !server) return;
         if (!effectiveChannelId) {
           setCurrentChannel(null);
           setUrlRestored(true);
           return;
         }
-        serverApi
-          .getChannels(server._id)
-          .then(({ categories: cats, uncategorized }) => {
-            setChannelData(cats, uncategorized);
-            const allChannels = [...uncategorized, ...cats.flatMap((c) => c.channels || [])];
-            const ch = allChannels.find((c) => c._id === effectiveChannelId);
-            if (ch && ch.type === 'text') {
-              setCurrentChannel(ch);
-            } else if (!ch) {
-              navigate(`/channels/${effectiveServerId}`);
-            }
-            setUrlRestored(true);
-          })
-          .catch(() => navigate('/channels'));
+        return serverApi.getChannels(server._id).then(({ categories: cats, uncategorized }) => {
+          if (cancelled) return;
+          setChannelData(cats, uncategorized);
+          openChannel([...uncategorized, ...cats.flatMap((c) => c.channels || [])]);
+        });
       })
-      .catch(() => navigate('/channels'));
+      .catch(() => {
+        if (!cancelled) navigate('/channels');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [effectiveServerId, effectiveChannelId, setCurrentServer, setCurrentChannel, setChannelData, addServer, navigate]);
 
   // Sync state to URL when user selects server/channel
@@ -526,10 +596,8 @@ export default function AppLayout() {
     }
 
     const channelId = currentChannel._id;
-    const socket = getSocket();
-    if (socket) {
-      socket.emit('joinChannel', channelId);
-    }
+    // joined again automatically after a reconnect
+    const leaveRoom = stayInRoom('joinChannel', channelId);
 
     loadMessages(channelId);
 
@@ -544,12 +612,12 @@ export default function AppLayout() {
     }
 
     return () => {
-      if (socket) {
-        socket.emit('leaveChannel', channelId);
-      }
+      leaveRoom();
+      getSocket()?.emit('leaveChannel', channelId);
     };
   }, [currentChannel?._id, loadMessages, clearUnread, setCurrentChannelId]);
 
+  const selectSeq = useRef(0);
   const handleSelectServer = async (serverId: string) => {
     if (!serverId) {
       setAppView('dm');
@@ -574,17 +642,24 @@ export default function AppLayout() {
     }
     navigate(`/channels/${serverId}`);
 
+    const pick = ++selectSeq.current;
     try {
       const { server } = await serverApi.getServer(serverId);
+      if (pick !== selectSeq.current) return; // another server was picked meanwhile
       addServer(server);
       setCurrentServer(server);
       if (window.location.pathname !== `/channels/${serverId}`) {
         navigate(`/channels/${serverId}`, { replace: true });
       }
     } catch (error) {
+      if (pick !== selectSeq.current) return;
       console.error('Failed to load server:', error);
-      setCurrentServer(null);
-      navigate('/channels');
+      // Busy server (429) or a blip: stay where we are; only a missing server sends you home.
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      if (status === 403 || status === 404) {
+        setCurrentServer(null);
+        navigate('/channels');
+      }
     }
   };
 

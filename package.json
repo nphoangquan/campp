@@ -1,0 +1,13 @@
+{
+  "name": "camp",
+  "private": true,
+  "description": "Repo-level tooling only (Git hooks). The apps live in client/ and server/, each with its own package.json.",
+  "scripts": {
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.3",
+    "prettier": "^3.10.1"
+  }
+}
