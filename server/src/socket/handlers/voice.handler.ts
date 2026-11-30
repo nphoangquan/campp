@@ -12,6 +12,8 @@ export interface VoiceUser {
   deafened: boolean;
   camera: boolean;
   screenShare: boolean;
+  /** No Speak permission here (channel setting or a moderator's mute): held muted */
+  suppressed?: boolean;
 }
 
 const voiceChannels = new Map<string, VoiceUser[]>();
@@ -47,6 +49,50 @@ export function getVoiceChannelUsers(): Map<string, VoiceUser[]> {
   return voiceChannels;
 }
 
+/**
+ * Re-check Speak for everyone in a server's voice channels (after a mute, unmute, role or
+ * override change). Whoever lost it is muted and told; whoever got it back may unmute again.
+ */
+/**
+ * Every 15s, re-check whoever is held muted in voice, so a moderator's mute (any length) lifts
+ * on time without anyone touching it. Only channels with someone suppressed are looked at.
+ */
+export function startVoiceSpeakSweep(io: Server): NodeJS.Timeout {
+  const timer = setInterval(() => {
+    void (async () => {
+      const held = [...voiceChannels.entries()].filter(([, users]) => users.some((u) => u.suppressed));
+      if (!held.length) return;
+      const servers = await Channel.find({ _id: { $in: held.map(([id]) => id) } }).distinct('serverId');
+      for (const sid of servers) await refreshVoiceSpeak(io, String(sid));
+    })().catch((err) => console.error('Voice speak sweep error:', err));
+  }, 15_000);
+  timer.unref();
+  return timer;
+}
+
+export async function refreshVoiceSpeak(io: Server, serverId: string): Promise<void> {
+  const channels = await Channel.find({ serverId, type: 'voice', _id: { $in: [...voiceChannels.keys()] } });
+  if (!channels.length) return;
+  const server = await VoiceServerModel.findById(serverId);
+  if (!server) return;
+  for (const ch of channels) {
+    const users = getVoiceUsers(String(ch._id));
+    let changed = false;
+    for (const u of users) {
+      const canSpeak = hasPermission(
+        channelPermsFor(await getMemberAccess(server, u.userId), ch),
+        Permissions.SPEAK_VOICE
+      );
+      if (!!u.suppressed === !canSpeak) continue;
+      u.suppressed = !canSpeak;
+      if (u.suppressed) u.muted = true;
+      changed = true;
+      io.to(u.socketId).emit('voiceSuppressed', { suppressed: u.suppressed });
+    }
+    if (changed) io.to(`server:${serverId}`).emit('voiceStateUpdate', { channelId: String(ch._id), users });
+  }
+}
+
 export function registerVoiceHandlers(io: Server, socket: Socket, userId: string): void {
   socket.on(
     'joinVoice',
@@ -75,10 +121,12 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
           });
         }
 
+        const canSpeak = hasPermission(vPerms, Permissions.SPEAK_VOICE);
         addVoiceUser(channelId, {
           socketId: socket.id,
           userId,
-          muted: false,
+          suppressed: !canSpeak,
+          muted: !canSpeak,
           deafened: false,
           camera: false,
           screenShare: false,
@@ -87,7 +135,7 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
 
         const users = getVoiceUsers(channelId);
         io.to(`server:${channel.serverId}`).emit('voiceStateUpdate', { channelId, users });
-        callback?.({ success: true, users });
+        callback?.({ success: true, users, canSpeak } as never);
       } catch (error) {
         console.error('joinVoice error:', error);
         callback?.({ success: false, error: 'Failed to join voice' });
@@ -116,7 +164,7 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
     if (!channelId) return;
     const users = getVoiceUsers(channelId);
     const me = users.find((u) => u.userId === userId);
-    if (me) me.muted = muted;
+    if (me) me.muted = muted || !!me.suppressed; // no unmuting without Speak
     io.to(`voice:${channelId}`).emit('voiceStateUpdate', { channelId, users });
   });
 
@@ -185,15 +233,6 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
     } catch (err) {
       console.error('voiceKickUser error:', err);
     }
-  });
-
-  // WebRTC signaling relay
-  socket.on('voiceSignal', (data: { targetSocketId: string; signal: unknown }) => {
-    io.to(data.targetSocketId).emit('voiceSignal', {
-      fromSocketId: socket.id,
-      fromUserId: userId,
-      signal: data.signal,
-    });
   });
 
   // Legacy signaling support (offer/answer/ICE separately)

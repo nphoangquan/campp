@@ -6,6 +6,8 @@ import { connectDatabase } from './config/database';
 import { env } from './config/env';
 import { initSocket } from './socket';
 import { markShuttingDown } from './utils/lifecycle';
+import { startEventNotices } from './controllers/event.controller';
+import { startVoiceSpeakSweep } from './socket/handlers/voice.handler';
 
 /** How long a shutdown may take before the process is stopped anyway. */
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -23,6 +25,10 @@ async function main() {
   });
 
   initSocket(io);
+  // "Starting now" notices for scheduled events
+  const eventTimer = startEventNotices();
+  // mutes in voice lift when they run out (text checks the date on every message)
+  const voiceTimer = startVoiceSpeakSweep(io);
 
   httpServer.listen(Number(env.PORT), () => {
     console.log(`Server running on port ${env.PORT} (${env.NODE_ENV})`);
@@ -38,6 +44,8 @@ async function main() {
     if (stopping) return;
     stopping = true;
     markShuttingDown();
+    clearInterval(eventTimer);
+    clearInterval(voiceTimer);
     console.log(`${signal} received, shutting down…`);
 
     const force = setTimeout(() => {

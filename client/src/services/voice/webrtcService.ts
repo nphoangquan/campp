@@ -25,10 +25,11 @@ let analyser: AnalyserNode | null = null;
 let inputGainNode: GainNode | null = null;
 let inputAudioContext: AudioContext | null = null;
 
-export async function joinVoiceChannel(channelId: string, channelName: string, serverId: string): Promise<void> {
-  const socket = getSocket();
-  if (!socket) throw new Error('Socket not connected');
-
+/**
+ * Ask for the microphone and route it through the input-gain node into localStream.
+ * Returns false when there's no mic or the person said no (they can still listen).
+ */
+async function openMic(): Promise<boolean> {
   let rawStream: MediaStream;
   try {
     rawStream = await navigator.mediaDevices.getUserMedia({
@@ -40,7 +41,7 @@ export async function joinVoiceChannel(channelId: string, channelName: string, s
       video: false,
     });
   } catch {
-    throw new Error('Microphone access denied');
+    return false;
   }
 
   const inputVol = useVoiceStore.getState().inputVolume;
@@ -53,28 +54,74 @@ export async function joinVoiceChannel(channelId: string, channelName: string, s
   inputGainNode.connect(destination);
 
   rawMicStream = rawStream;
-  localStream = destination.stream;
+  const micTrack = destination.stream.getAudioTracks()[0];
+  if (localStream) localStream.addTrack(micTrack);
+  else localStream = destination.stream;
   useVoiceStore.getState().setLocalStream(localStream);
   startSpeakingDetection(rawStream);
+  return true;
+}
 
-  socket.emit('joinVoice', channelId, (res: { success: boolean; users?: VoiceUser[]; error?: string }) => {
-    if (!res.success) {
-      cleanupLocal();
-      return;
-    }
+/** Send a fresh offer to every peer (after adding a track). */
+function renegotiateAll(): void {
+  const socket = getSocket();
+  for (const [targetSocketId, pc] of peerConnections) {
+    pc.createOffer()
+      .then((offer) => pc.setLocalDescription(offer))
+      .then(() => {
+        if (socket && pc.localDescription) socket.emit('voiceOffer', { targetSocketId, offer: pc.localDescription });
+      })
+      .catch(console.error);
+  }
+}
 
-    useVoiceStore.getState().setConnected(channelId, channelName, serverId);
+/**
+ * Join a voice channel. Without a microphone (none plugged in, access refused) or without
+ * Speak there (`listenOnly`, so the browser doesn't even ask), you join to listen; you can
+ * unmute later, which asks for the mic then.
+ */
+export async function joinVoiceChannel(
+  channelId: string,
+  channelName: string,
+  serverId: string,
+  opts: { listenOnly?: boolean } = {}
+): Promise<void> {
+  const socket = getSocket();
+  if (!socket) throw new Error('Socket not connected');
 
-    if (res.users) {
-      const mySocketId = socket.id;
-      for (const user of res.users) {
-        if (user.socketId !== mySocketId) {
-          // Avoid offer glare: as the joiner, wait for offers from existing users.
-          createPeerConnection(user.socketId, false);
+  const hasMic = opts.listenOnly ? false : await openMic();
+
+  socket.emit(
+    'joinVoice',
+    channelId,
+    (res: { success: boolean; users?: VoiceUser[]; error?: string; canSpeak?: boolean }) => {
+      if (!res.success) {
+        cleanupLocal();
+        if (res.error) toast.error(res.error);
+        return;
+      }
+
+      useVoiceStore.getState().setConnected(channelId, channelName, serverId);
+      if (res.canSpeak === false) {
+        applySuppressed(true);
+        toast("You can listen here, but you can't speak in this channel.");
+      } else if (!hasMic) {
+        useVoiceStore.getState().setMuted(true);
+        socket.emit('voiceToggleMute', true);
+        toast('Listening only: no microphone found or access was blocked. Unmute to try the mic again.');
+      }
+
+      if (res.users) {
+        const mySocketId = socket.id;
+        for (const user of res.users) {
+          if (user.socketId !== mySocketId) {
+            // Avoid offer glare: as the joiner, wait for offers from existing users.
+            createPeerConnection(user.socketId, false);
+          }
         }
       }
     }
-  });
+  );
 
   socket.on('voiceOffer', handleVoiceOffer);
   socket.on('voiceAnswer', handleVoiceAnswer);
@@ -94,6 +141,10 @@ export async function joinVoiceChannel(channelId: string, channelName: string, s
       })
       .catch((err) => console.error('voiceRequestOffer createOffer error:', err));
   });
+  socket.on('voiceSuppressed', ({ suppressed }: { suppressed: boolean }) => {
+    applySuppressed(suppressed);
+    toast(suppressed ? 'You can no longer speak in this channel.' : 'You can speak again. Unmute when ready.');
+  });
   socket.on('voiceKicked', ({ channelId: kickedChannelId }: { channelId: string }) => {
     const store = useVoiceStore.getState();
     if (!store.connected || store.channelId !== kickedChannelId) return;
@@ -112,14 +163,38 @@ export function leaveVoiceChannel(): void {
     socket.off('voiceStateUpdate', handleVoiceStateUpdate);
     socket.off('voiceRequestOffer');
     socket.off('voiceKicked');
+    socket.off('voiceSuppressed');
   }
 
   cleanupAll();
   useVoiceStore.getState().setDisconnected();
 }
 
-export function toggleMute(): void {
+/** Hold the mic off while Speak is missing; lifting it leaves you muted until you unmute. */
+function applySuppressed(suppressed: boolean): void {
   const store = useVoiceStore.getState();
+  store.setSuppressed(suppressed);
+  if (!suppressed) return;
+  store.setMuted(true);
+  localStream?.getAudioTracks().forEach((track) => (track.enabled = false));
+}
+
+export async function toggleMute(): Promise<void> {
+  const store = useVoiceStore.getState();
+  if (store.suppressed && store.muted) {
+    toast("You don't have permission to speak in this channel.");
+    return;
+  }
+  // joined to listen only: unmuting asks for the mic now and sends it to everyone
+  if (store.muted && !rawMicStream) {
+    if (!(await openMic())) {
+      toast.error('No microphone available. Allow microphone access for this site, then try again.');
+      return;
+    }
+    const track = localStream!.getAudioTracks()[0];
+    for (const pc of peerConnections.values()) pc.addTrack(track, localStream!);
+    renegotiateAll();
+  }
   const newMuted = !store.muted;
   store.setMuted(newMuted);
 
@@ -339,6 +414,8 @@ function createPeerConnection(targetSocketId: string, isInitiator: boolean): RTC
       pc.addTrack(track, localStream!);
     });
   }
+  // no mic of our own: still offer to receive audio, or a listener's offer would carry none
+  if (isInitiator && !localStream?.getAudioTracks().length) pc.addTransceiver('audio', { direction: 'recvonly' });
   if (screenStream) {
     const t = screenStream.getVideoTracks()[0];
     if (t) pc.addTrack(t, screenStream);

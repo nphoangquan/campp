@@ -5,6 +5,11 @@ import { Server as ServerModel } from '../../models/Server';
 import { getMemberChannelPermissions, hasChannelPermission } from '../../utils/channelPermission';
 import { Permissions } from '../../utils/permissions';
 import { resolveMentions, createMentionNotifications } from '../../services/notification.service';
+import { applyEdit } from '../../utils/editHistory';
+import { slowModeMessage, slowModeWait } from '../../utils/slowMode';
+import { noteThreadMessage } from '../../controllers/thread.controller';
+import { socketMessageSchema } from '../../validators/server.validator';
+import { softDeleteMessage } from '../../utils/softDelete';
 
 const MESSAGE_RATE_LIMIT = 5;
 const MESSAGE_RATE_WINDOW_MS = 5000;
@@ -38,6 +43,12 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
           callback?.({ success: false, error: 'Rate limit exceeded. Please slow down.' });
           return;
         }
+        const parsed = socketMessageSchema.safeParse(data);
+        if (!parsed.success) {
+          callback?.({ success: false, error: parsed.error.issues[0].message });
+          return;
+        }
+        data = parsed.data;
 
         const channel = await Channel.findById(data.channelId);
         if (!channel) {
@@ -64,6 +75,11 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
         }
         if (data.attachments?.length && !hasChannelPermission(perms, Permissions.ATTACH_FILES)) {
           callback?.({ success: false, error: "You can't attach files in this channel" });
+          return;
+        }
+        const wait = await slowModeWait(channel, userId, perms);
+        if (wait > 0) {
+          callback?.({ success: false, error: slowModeMessage(wait), retryAfter: wait } as never);
           return;
         }
 
@@ -118,6 +134,7 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
 
         io.to(`channel:${data.channelId}`).emit('messageReceived', populated);
         callback?.({ success: true, message: populated });
+        void noteThreadMessage(channel);
       } catch (error) {
         console.error('Socket sendMessage error:', error);
         callback?.({ success: false, error: 'Failed to send message' });
@@ -157,9 +174,14 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
           return;
         }
 
-        message.content = data.content.trim();
-        message.editedAt = new Date();
-        await message.save();
+        if (message.poll) {
+          callback?.({ success: false, error: "Polls can't be edited" });
+          return;
+        }
+        if (!(await applyEdit(message, data.content.trim()))) {
+          callback?.({ success: true });
+          return;
+        }
 
         const populated = await Message.findById(data.messageId)
           .populate('authorId', 'username displayName avatar banner status')
@@ -203,11 +225,7 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
           return;
         }
 
-        message.deleted = true;
-        message.content = '';
-        await message.save();
-
-        io.to(`channel:${message.channelId}`).emit('messageDeleted', { messageId, channelId: message.channelId });
+        await softDeleteMessage(message);
         callback?.({ success: true });
       } catch (error) {
         console.error('Socket deleteMessage error:', error);

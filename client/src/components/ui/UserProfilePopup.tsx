@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { MessageSquare, UserPlus, X, Pencil, Check, Crown } from './icons';
+import { MessageSquare, UserPlus, X, Pencil, Check, Crown, Ban } from './icons';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
 import { useDMStore } from '../../stores/useDMStore';
@@ -13,6 +13,8 @@ import { useServerStore } from '../../stores/useServerStore';
 import { rolesFor } from '../../hooks/usePermissions';
 import type { Role } from '../../types';
 import StatusDot from './StatusDot';
+import { useServerNames } from '../../hooks/useServerNames';
+import { safetyApi } from '../../services/api/safety.api';
 
 const POPUP_WIDTH = 340;
 const GAP = 16;
@@ -65,6 +67,9 @@ interface Props {
 
 export default function UserProfilePopup({ user, position, onClose, onOpenDM, onAddFriend, isServerOwner }: Props) {
   const currentUser = useAuthStore((s) => s.user);
+  const nameOf = useServerNames();
+  const shownName = nameOf(user);
+  const hasNickname = shownName !== user.displayName;
   const setShowUserSettings = useUIStore((s) => s.setShowUserSettings);
   const { friends, outgoing, setConversations, setCurrentConversation, setFriends } = useDMStore();
   const popupRef = useRef<HTMLDivElement>(null);
@@ -190,6 +195,25 @@ export default function UserProfilePopup({ user, position, onClose, onOpenDM, on
     : null;
   const status = user.status === 'invisible' ? 'offline' : user.status;
 
+  const isBlocked = !!currentUser?.blockedUsers?.includes(user._id);
+  const toggleBlock = async () => {
+    try {
+      if (isBlocked) {
+        await safetyApi.unblock(user._id);
+        toast.success(`Unblocked ${user.displayName}`);
+      } else {
+        // No confirm step: blocking is quiet and fully undoable
+        await safetyApi.block(user._id);
+        toast.success(`Blocked ${user.displayName}. Their messages are hidden and they can't DM you.`, {
+          action: { label: 'Undo', onClick: () => void safetyApi.unblock(user._id) },
+        });
+      }
+      onClose();
+    } catch {
+      toast.error("Couldn't change that. Try again.");
+    }
+  };
+
   return createPortal(
     <div
       ref={popupRef}
@@ -233,7 +257,7 @@ export default function UserProfilePopup({ user, position, onClose, onOpenDM, on
       <div className="flex-1 overflow-y-auto px-4 pt-3 pb-4">
         <div className="flex items-center gap-1.5 min-w-0">
           <h3 style={nameStyle(user._id)} className="font-bold text-[20px] leading-tight tracking-[-0.01em] truncate">
-            {user.displayName}
+            {shownName}
           </h3>
           {isServerOwner && (
             <span
@@ -245,7 +269,9 @@ export default function UserProfilePopup({ user, position, onClose, onOpenDM, on
             </span>
           )}
         </div>
-        <p className="text-fg-2 text-sm mt-1 truncate">@{user.username}</p>
+        <p className="text-fg-2 text-sm mt-1 truncate">
+          {hasNickname && <span className="text-fg">{user.displayName} · </span>}@{user.username}
+        </p>
 
         {user.activityStatus && (
           <p className="mt-3 text-fg-2 text-sm leading-snug break-words">{user.activityStatus}</p>
@@ -327,6 +353,19 @@ export default function UserProfilePopup({ user, position, onClose, onOpenDM, on
                   {isPending ? <Check className="w-4 h-4" /> : <UserPlus className="w-4 h-4" />}
                 </button>
               )}
+              <button
+                onClick={toggleBlock}
+                disabled={busy}
+                aria-label={isBlocked ? `Unblock ${user.displayName}` : `Block ${user.displayName}`}
+                title={isBlocked ? 'Unblock' : 'Block'}
+                className={`h-10 w-10 inline-flex items-center justify-center rounded-lg cursor-pointer transition-colors disabled:opacity-60 ${
+                  isBlocked
+                    ? 'bg-[var(--mention-tint)] text-mention'
+                    : 'bg-surface-2 text-fg-3 hover:bg-raised hover:text-mention'
+                }`}
+              >
+                <Ban className="w-4 h-4" />
+              </button>
             </>
           )}
         </div>

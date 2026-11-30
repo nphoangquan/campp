@@ -84,6 +84,26 @@ import {
   VideoCamera,
   VideoCameraSlash,
   X as PhX,
+  ChartBarHorizontal,
+  CalendarBlank,
+  MapPin as PhMapPin,
+  Star as PhStar,
+  Compass as PhCompass,
+  FolderSimple as PhFolderSimple,
+  BellSlash as PhBellSlash,
+  Fingerprint as PhFingerprint,
+  ArrowsInLineVertical as PhArrowsInLineVertical,
+  ArrowsOutLineVertical as PhArrowsOutLineVertical,
+  GameController as PhGameController,
+  Trophy as PhTrophy,
+  BookOpen as PhBookOpen,
+  GraduationCap as PhGraduationCap,
+  Code as PhCode,
+  Briefcase as PhBriefcase,
+  MusicNotes as PhMusicNotes,
+  Megaphone as PhMegaphone,
+  Question as PhQuestion,
+  Shuffle as PhShuffle,
 } from '@phosphor-icons/react';
 
 /** Lucide-era props (e.g. strokeWidth) are accepted and ignored; weight defaults to bold. */
@@ -192,3 +212,23 @@ export const HeadphoneOff = forwardRef<SVGSVGElement, CampIconProps>(function He
     </svg>
   );
 });
+export const Poll = make(ChartBarHorizontal);
+export const Calendar = make(CalendarBlank);
+export const MapPin = make(PhMapPin);
+export const Star = make(PhStar);
+export const Compass = make(PhCompass);
+export const Folder = make(PhFolderSimple);
+export const BellOff = make(PhBellSlash);
+export const Fingerprint = make(PhFingerprint);
+export const CollapseAll = make(PhArrowsInLineVertical);
+export const ExpandAll = make(PhArrowsOutLineVertical);
+export const Gamepad = make(PhGameController);
+export const Trophy = make(PhTrophy);
+export const BookOpen = make(PhBookOpen);
+export const GraduationCap = make(PhGraduationCap);
+export const Code = make(PhCode);
+export const Briefcase = make(PhBriefcase);
+export const Music = make(PhMusicNotes);
+export const Megaphone = make(PhMegaphone);
+export const HelpCircle = make(PhQuestion);
+export const Shuffle = make(PhShuffle);

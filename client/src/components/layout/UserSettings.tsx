@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { User as UserIcon, Smile, Lock, ImagePlus, Bell, Shield } from '../ui/icons';
+import { User as UserIcon, Smile, Lock, ImagePlus, Bell, Shield, Volume2 } from '../ui/icons';
 import {
   SettingsShell,
   NavSection,
@@ -21,10 +21,15 @@ import { useNotifications, setDesktopNotificationsEnabled } from '../../hooks/us
 import { userApi } from '../../services/api/user.api';
 import { messageApi } from '../../services/api/message.api';
 import { authApi } from '../../services/api/auth.api';
+import { disablePush, enablePush, getPushState, type PushState } from '../../services/push';
 import { toast } from 'sonner';
+import BlockedCard from '../settings/BlockedCard';
+import DevicesCard from '../settings/DevicesCard';
+import TwoFactorCard from '../settings/TwoFactorCard';
+import ReadAloudCard from '../settings/ReadAloudCard';
 import type { User, FriendRequestLevel } from '../../types';
 
-type Page = 'my-account' | 'profile' | 'notifications' | 'privacy';
+type Page = 'my-account' | 'profile' | 'notifications' | 'privacy' | 'accessibility';
 
 interface Props {
   onClose: () => void;
@@ -58,6 +63,7 @@ export default function UserSettings({ onClose }: Props) {
           <NavSection title="App">
             {item('notifications', 'Notifications', <Bell className="w-4 h-4" />)}
             {item('privacy', 'Privacy', <Shield className="w-4 h-4" />)}
+            {item('accessibility', 'Accessibility', <Volume2 className="w-4 h-4" />)}
           </NavSection>
         </>
       }
@@ -68,6 +74,10 @@ export default function UserSettings({ onClose }: Props) {
         <ProfilePage user={user} onUpdate={setUser} />
       ) : page === 'notifications' ? (
         <NotificationsPage user={user} onUpdate={setUser} />
+      ) : page === 'accessibility' ? (
+        <Page title="Accessibility" description="Make Camp easier to listen to.">
+          <ReadAloudCard />
+        </Page>
       ) : (
         <PrivacyPage user={user} onUpdate={setUser} />
       )}
@@ -305,6 +315,10 @@ function MyAccountPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => 
             </button>
           </form>
         </Card>
+
+        <TwoFactorCard />
+
+        <DevicesCard />
 
         <DeleteAccountSection />
       </Page>
@@ -689,6 +703,7 @@ function PrivacyPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => vo
           })}
         </div>
       </Card>
+      <BlockedCard />
     </Page>
   );
 }
@@ -806,6 +821,7 @@ function NotificationsPage({ user, onUpdate }: { user: User; onUpdate: (u: User)
               />
             }
           />
+          <PushRow />
         </div>
       </Card>
 
@@ -843,5 +859,58 @@ function NotificationsPage({ user, onUpdate }: { user: User; onUpdate: (u: User)
         )}
       </Card>
     </Page>
+  );
+}
+
+/** Push on this device: mentions and DMs reach you with Camp closed. */
+function PushRow() {
+  const [state, setState] = useState<PushState | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    getPushState()
+      .then(setState)
+      .catch(() => setState('unavailable'));
+  }, []);
+  if (state === null || state === 'unsupported') return null;
+
+  const toggle = async (on: boolean) => {
+    setBusy(true);
+    try {
+      if (on) {
+        const next = await enablePush();
+        setState(next);
+        if (next === 'on') toast.success('Push notifications are on for this device');
+        else if (next === 'denied') toast.error('Your browser is blocking notifications for Camp.');
+      } else {
+        await disablePush();
+        setState('off');
+        toast.success('Push notifications are off for this device');
+      }
+    } catch {
+      toast.error("Couldn't change push notifications. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SettingRow
+      title="Push notifications on this device"
+      description={
+        state === 'unavailable'
+          ? "This Camp server hasn't set up push notifications yet."
+          : state === 'denied'
+            ? 'Your browser is blocking notifications. Allow them for this site in the browser, then come back.'
+            : 'Get mentions and direct messages even when Camp is closed.'
+      }
+      control={
+        <Switch
+          checked={state === 'on'}
+          disabled={busy || state === 'unavailable' || state === 'denied'}
+          onChange={toggle}
+          label="Push notifications on this device"
+        />
+      }
+    />
   );
 }

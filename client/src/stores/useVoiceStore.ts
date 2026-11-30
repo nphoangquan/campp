@@ -64,6 +64,8 @@ interface VoiceState {
   channelName: string | null;
   serverId: string | null;
   muted: boolean;
+  /** No Speak permission in this channel (or muted by a moderator): mic held off */
+  suppressed: boolean;
   deafened: boolean;
   cameraEnabled: boolean;
   screenShareEnabled: boolean;
@@ -85,6 +87,7 @@ interface VoiceState {
   setConnected: (channelId: string, channelName: string, serverId: string) => void;
   setDisconnected: () => void;
   setMuted: (muted: boolean) => void;
+  setSuppressed: (suppressed: boolean) => void;
   setDeafened: (deafened: boolean) => void;
   setCameraEnabled: (enabled: boolean) => void;
   setScreenShareEnabled: (enabled: boolean) => void;
@@ -106,6 +109,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   channelName: null,
   serverId: null,
   muted: false,
+  suppressed: false,
   deafened: false,
   cameraEnabled: false,
   screenShareEnabled: false,
@@ -139,6 +143,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
       channelName: null,
       serverId: null,
       muted: false,
+      suppressed: false,
       deafened: false,
       cameraEnabled: false,
       screenShareEnabled: false,
@@ -148,6 +153,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
       remoteScreenStreams: {},
     }),
   setMuted: (muted) => set({ muted }),
+  setSuppressed: (suppressed) => set({ suppressed }),
   setDeafened: (deafened) => set({ deafened }),
   setCameraEnabled: (cameraEnabled) => set({ cameraEnabled }),
   setScreenShareEnabled: (screenShareEnabled) => set({ screenShareEnabled }),

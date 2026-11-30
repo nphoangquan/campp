@@ -4,6 +4,7 @@ import { Channel } from '../models/Channel';
 import { Server } from '../models/Server';
 import { getMemberChannelPermissions, hasChannelPermission } from '../utils/channelPermission';
 import { Permissions } from '../utils/permissions';
+import { LIMITS } from '../utils/limits';
 
 export async function togglePin(req: Request, res: Response): Promise<void> {
   const { messageId } = req.params;
@@ -29,6 +30,14 @@ export async function togglePin(req: Request, res: Response): Promise<void> {
       return;
     }
 
+    if (
+      !message.pinned &&
+      (await Message.countDocuments({ channelId: message.channelId, pinned: true, deleted: false })) >=
+        LIMITS.PINS_PER_CHANNEL
+    ) {
+      res.status(400).json({ error: `A channel can have up to ${LIMITS.PINS_PER_CHANNEL} pins. Unpin one first.` });
+      return;
+    }
     message.pinned = !message.pinned;
     await message.save();
 

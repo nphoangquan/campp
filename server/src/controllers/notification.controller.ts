@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { Notification } from '../models/Notification';
+import { beforeFilter } from '../utils/paging';
 
 const LIMIT = 50;
 
@@ -10,8 +11,8 @@ export async function getNotifications(req: Request, res: Response): Promise<voi
 
   try {
     if (tab === 'mentions') {
-      const notifications = await Notification.find({ userId })
-        .sort({ createdAt: -1 })
+      const notifications = await Notification.find({ userId, ...beforeFilter(req.query.before) })
+        .sort({ _id: -1 })
         .limit(limit)
         .populate('authorId', 'username displayName avatar')
         .populate('channelId', 'name')
@@ -28,8 +29,8 @@ export async function getNotifications(req: Request, res: Response): Promise<voi
     }
 
     if (tab === 'unreads') {
-      const notifications = await Notification.find({ userId, read: false })
-        .sort({ createdAt: -1 })
+      const notifications = await Notification.find({ userId, read: false, ...beforeFilter(req.query.before) })
+        .sort({ _id: -1 })
         .limit(limit)
         .populate('authorId', 'username displayName avatar')
         .populate('channelId', 'name')

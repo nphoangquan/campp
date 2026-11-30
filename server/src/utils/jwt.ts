@@ -5,6 +5,8 @@ export interface TokenPayload {
   userId: string;
   email: string;
   tokenVersion?: number;
+  /** Session (signed-in device) id; see utils/sessions.ts. */
+  sid?: string;
 }
 
 export function signAccessToken(payload: TokenPayload): string {

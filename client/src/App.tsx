@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { Toaster } from 'sonner';
+import CampToaster from './components/ui/CampToaster';
 import { useAuthStore } from './stores/useAuthStore';
 import { useTheme } from './hooks/useTheme';
 
@@ -92,20 +92,7 @@ export default function App() {
   if (isLoading) {
     return (
       <>
-        <Toaster
-          position="bottom-right"
-          theme={resolvedTheme}
-          toastOptions={{
-            style: {
-              background: 'var(--surface)',
-              border: '1px solid var(--line-strong)',
-              borderRadius: '2px',
-              color: 'var(--fg)',
-              fontFamily: "'Be Vietnam Pro', system-ui, sans-serif",
-              fontSize: '15px',
-            },
-          }}
-        />
+        <CampToaster theme={resolvedTheme} />
         <AppLoader message={loaderMessage} />
       </>
     );
@@ -113,20 +100,7 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <Toaster
-        position="bottom-right"
-        theme={resolvedTheme}
-        toastOptions={{
-          style: {
-            background: 'var(--surface)',
-            border: '1px solid var(--line-strong)',
-            borderRadius: '2px',
-            color: 'var(--fg)',
-            fontFamily: "'Be Vietnam Pro', system-ui, sans-serif",
-            fontSize: '15px',
-          },
-        }}
-      />
+      <CampToaster theme={resolvedTheme} />
       <Routes>
         <Route
           path="/login"

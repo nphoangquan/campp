@@ -3,7 +3,14 @@ import { Server } from '../models/Server';
 import { User } from '../models/User';
 import { Ban } from '../models/Ban';
 import { AuditLog } from '../models/AuditLog';
-import { getMemberAccess, outranks, Permissions } from '../utils/memberPermissions';
+import {
+  getMemberAccess,
+  notifyPermissionsChanged,
+  outranks,
+  Permissions,
+  removeFromServerRooms,
+} from '../utils/memberPermissions';
+import { beforeFilter } from '../utils/paging';
 
 export async function kickMember(req: Request, res: Response): Promise<void> {
   const { serverId, memberId } = req.params as Record<string, string>;
@@ -53,6 +60,7 @@ export async function kickMember(req: Request, res: Response): Promise<void> {
       reason: reason || '',
     });
 
+    removeFromServerRooms(server._id, [memberId], 'kicked', server.name);
     res.json({ message: 'Member kicked' });
   } catch (error) {
     console.error('Kick member error:', error);
@@ -115,6 +123,7 @@ export async function banMember(req: Request, res: Response): Promise<void> {
       reason: reason || '',
     });
 
+    removeFromServerRooms(server._id, [memberId], 'banned', server.name);
     res.json({ message: 'Member banned' });
   } catch (error) {
     console.error('Ban member error:', error);
@@ -205,6 +214,8 @@ export async function muteMember(req: Request, res: Response): Promise<void> {
       metadata: { durationMinutes: durationMs / 60000 },
     });
 
+    // the member's client reloads membership and locks the composer; the server already refuses
+    notifyPermissionsChanged(serverId);
     res.json({ message: 'Member muted', mutedUntil: member.mutedUntil });
   } catch (error) {
     console.error('Mute member error:', error);
@@ -248,6 +259,7 @@ export async function unmuteMember(req: Request, res: Response): Promise<void> {
       targetId: memberId,
     });
 
+    notifyPermissionsChanged(serverId);
     res.json({ message: 'Member unmuted' });
   } catch (error) {
     console.error('Unmute member error:', error);
@@ -305,13 +317,13 @@ export async function getAuditLog(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const logs = await AuditLog.find({ serverId })
+    const logs = await AuditLog.find({ serverId, ...beforeFilter(req.query.before) })
       .populate('moderatorId', 'username displayName')
       .populate('targetId', 'username displayName')
-      .sort({ createdAt: -1 })
+      .sort({ _id: -1 })
       .limit(limit);
 
-    res.json({ logs });
+    res.json({ logs, hasMore: logs.length === limit });
   } catch (error) {
     console.error('Get audit log error:', error);
     res.status(500).json({ error: 'Failed to get audit logs' });

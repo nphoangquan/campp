@@ -1,6 +1,6 @@
 import AmbientField from '../firstrun/AmbientField';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { UserPlus, Check, X, UserMinus, MessageSquare, Search, Users } from '../ui/icons';
+import { UserPlus, Check, X, UserMinus, MessageSquare, Search, Users, ChevronLeft } from '../ui/icons';
 import StatusDot from '../ui/StatusDot';
 import { avatarStyle, nameStyle } from '../../utils/identity';
 import InboxButton from '../ui/InboxButton';
@@ -16,9 +16,11 @@ const DEBOUNCE_MS = 400;
 
 interface Props {
   onOpenDM: (conversationId: string) => void;
+  /** Phones: Friends is its own screen, with a way back to Messages. */
+  onBack?: () => void;
 }
 
-export default function FriendsPage({ onOpenDM }: Props) {
+export default function FriendsPage({ onOpenDM, onBack }: Props) {
   const { friends, incoming, outgoing, setFriends } = useDMStore();
   const [tab, setTab] = useState<Tab>('online');
   const [searchQuery, setSearchQuery] = useState('');
@@ -222,42 +224,59 @@ export default function FriendsPage({ onOpenDM }: Props) {
     invisible: 'Offline',
   };
 
+  const tabList = (cls: string, tabCls: string) => (
+    <div role="tablist" aria-label="Friends filter" className={cls}>
+      {tabs.map((t) => (
+        <button
+          key={t.key}
+          role="tab"
+          aria-selected={tab === t.key}
+          onClick={() => setTab(t.key)}
+          className={`${tabCls} rounded-md text-[13px] font-semibold cursor-pointer transition-all whitespace-nowrap inline-flex items-center gap-1.5 ${
+            tab === t.key ? 'bg-surface text-fg shadow-[var(--shadow-soft)]' : 'text-fg-3 hover:text-fg'
+          }`}
+        >
+          {t.label}
+          {t.count !== undefined && t.count > 0 && (
+            <span
+              className={`min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-bold tabular-nums flex items-center justify-center ${
+                t.key === 'pending' ? 'bg-chip-red text-white' : 'bg-raised text-fg-2'
+              }`}
+            >
+              {t.count}
+            </span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <div className="flex-1 flex flex-col bg-bg min-w-0 overflow-hidden">
       {/* Header */}
       <div className="h-12 px-4 flex items-center gap-3 bg-surface shadow-[0_1px_0_var(--line)] relative z-[1] shrink-0">
-        <span className="hidden md:flex items-center gap-2 text-fg font-semibold text-[15px] shrink-0">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back to messages"
+            className="-ml-2 w-10 h-10 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+        )}
+        <span
+          className={`${onBack ? 'flex mr-auto' : 'hidden md:flex'} items-center gap-2 text-fg font-semibold text-[15px] shrink-0`}
+        >
           <Users className="w-[18px] h-[18px] text-fg-3" />
           Friends
         </span>
-        <div
-          role="tablist"
-          aria-label="Friends filter"
-          className="flex items-center gap-0.5 p-0.5 rounded-lg bg-surface-2 overflow-x-auto min-w-0 [scrollbar-width:none]"
-        >
-          {tabs.map((t) => (
-            <button
-              key={t.key}
-              role="tab"
-              aria-selected={tab === t.key}
-              onClick={() => setTab(t.key)}
-              className={`h-7 px-3 rounded-md text-[13px] font-semibold cursor-pointer transition-all whitespace-nowrap inline-flex items-center gap-1.5 ${
-                tab === t.key ? 'bg-surface text-fg shadow-[var(--shadow-soft)]' : 'text-fg-3 hover:text-fg'
-              }`}
-            >
-              {t.label}
-              {t.count !== undefined && t.count > 0 && (
-                <span
-                  className={`min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-bold tabular-nums flex items-center justify-center ${
-                    t.key === 'pending' ? 'bg-chip-red text-white' : 'bg-raised text-fg-2'
-                  }`}
-                >
-                  {t.count}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
+        {onBack
+          ? null
+          : tabList(
+              'flex items-center gap-0.5 p-0.5 rounded-lg bg-surface-2 overflow-x-auto min-w-0 [scrollbar-width:none]',
+              'h-7 px-3'
+            )}
         <button
           onClick={() => setTab('add')}
           aria-pressed={tab === 'add'}
@@ -268,10 +287,16 @@ export default function FriendsPage({ onOpenDM }: Props) {
           <UserPlus className="w-4 h-4" />
           <span className="hidden sm:inline">Add friend</span>
         </button>
-        <div className="ml-auto">
+        <div className={onBack ? '' : 'ml-auto'}>
           <InboxButton />
         </div>
       </div>
+
+      {onBack && tab !== 'add' && (
+        <div className="px-3 pt-3 shrink-0">
+          {tabList('flex items-center gap-0.5 p-1 rounded-xl bg-surface-2', 'flex-1 justify-center h-9')}
+        </div>
+      )}
 
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-[880px] mx-auto px-4 sm:px-6 py-5">

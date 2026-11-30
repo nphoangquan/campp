@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import {
+  Crown,
   X,
   Plus,
   Shield,
@@ -26,8 +27,12 @@ import {
   Sparkles,
   ClipboardList,
   Smile,
+  Flag,
 } from '../ui/icons';
 import ServerEmojiPage from '../settings/ServerEmojiPage';
+import TransferOwnershipCard from '../settings/TransferOwnershipCard';
+import ActiveInvitesCard from '../settings/ActiveInvitesCard';
+import ReportsPage from '../settings/ReportsPage';
 import {
   SettingsShell,
   NavSection,
@@ -50,10 +55,12 @@ import { roleApi, moderationApi } from '../../services/api/moderation.api';
 import { serverApi } from '../../services/api/server.api';
 import { messageApi } from '../../services/api/message.api';
 import { toast } from 'sonner';
-import type { Role, BanEntry, AuditLogEntry, ServerMember } from '../../types';
+import type { Role, BanEntry, AuditLogEntry, ServerMember, ServerData } from '../../types';
 import { Permissions, PERMISSION_LABELS } from '../../types';
+import DiscoveryCard from '../settings/DiscoveryCard';
+import Select from '../ui/controls/Select';
 
-type Page = 'overview' | 'invites' | 'roles' | 'emoji' | 'members' | 'bans' | 'audit-log';
+export type Page = 'overview' | 'invites' | 'roles' | 'emoji' | 'members' | 'bans' | 'reports' | 'audit-log';
 type RoleTab = 'display' | 'permissions' | 'members';
 
 const PRESET_COLORS = [
@@ -109,16 +116,30 @@ const PERMISSION_DESCRIPTIONS: Record<number, string> = {
 
 interface Props {
   onClose: () => void;
+  /** Page to open on (e.g. 'reports' from a report toast) */
+  initialPage?: Page;
 }
 
-export default function ServerSettings({ onClose }: Props) {
+export default function ServerSettings({ onClose, initialPage }: Props) {
   const { currentServer, members, updateServer } = useServerStore();
   const user = useAuthStore((s) => s.user);
-  const [page, setPage] = useState<Page>('overview');
+  const [page, setPage] = useState<Page>(initialPage ?? 'overview');
 
   const [roles, setRoles] = useState<Role[]>([]);
   const [bans, setBans] = useState<BanEntry[]>([]);
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
+  const [logsHasMore, setLogsHasMore] = useState(false);
+  const loadOlderLogs = async () => {
+    const last = logs[logs.length - 1];
+    if (!last || !currentServer) return;
+    try {
+      const { logs: more, hasMore } = await moderationApi.getAuditLog(currentServer._id, last._id);
+      setLogs((prev) => [...prev, ...more]);
+      setLogsHasMore(!!hasMore);
+    } catch {
+      toast.error("Couldn't load older entries. Try again.");
+    }
+  };
   const [loading, setLoading] = useState(false);
 
   const [selectedRole, setSelectedRole] = useState<Role | null>(null);
@@ -150,6 +171,7 @@ export default function ServerSettings({ onClose }: Props) {
     emoji: perms.canManageServer,
     members: perms.canModerate || perms.canManageRoles,
     bans: perms.canBan,
+    reports: perms.canModerate || perms.can(Permissions.MANAGE_MESSAGES),
     'audit-log': perms.canModerate || perms.canManageRoles,
   };
   const canAccessSettings = isOwner || Object.values(allowed).some(Boolean);
@@ -176,7 +198,7 @@ export default function ServerSettings({ onClose }: Props) {
     if (!currentServer) return;
     setLoading(true);
     try {
-      if (page === 'overview' || page === 'invites' || page === 'emoji') {
+      if (page === 'overview' || page === 'invites' || page === 'emoji' || page === 'reports') {
         setLoading(false);
         return;
       }
@@ -192,8 +214,9 @@ export default function ServerSettings({ onClose }: Props) {
         const { bans: b } = await moderationApi.getBans(currentServer._id);
         setBans(b);
       } else {
-        const { logs: l } = await moderationApi.getAuditLog(currentServer._id);
+        const { logs: l, hasMore } = await moderationApi.getAuditLog(currentServer._id);
         setLogs(l);
+        setLogsHasMore(!!hasMore);
       }
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to load data';
@@ -295,6 +318,7 @@ export default function ServerSettings({ onClose }: Props) {
     ROLE_DELETE: 'deleted role',
     ROLE_ASSIGN: 'assigned role to',
     ROLE_REMOVE: 'removed role from',
+    OWNER_TRANSFER: 'made the server owner',
   };
 
   const actionIcons: Record<string, React.ReactNode> = {
@@ -308,6 +332,7 @@ export default function ServerSettings({ onClose }: Props) {
     ROLE_DELETE: <Trash2 className="w-4 h-4" />,
     ROLE_ASSIGN: <Tag className="w-4 h-4" />,
     ROLE_REMOVE: <Tag className="w-4 h-4" />,
+    OWNER_TRANSFER: <Crown className="w-4 h-4" />,
   };
 
   if (!currentServer || !canAccessSettings) return null;
@@ -338,10 +363,11 @@ export default function ServerSettings({ onClose }: Props) {
               {allowed.emoji && item('emoji', 'Emoji', <Smile className="w-4 h-4" />)}
             </NavSection>
           )}
-          {(allowed.members || allowed.bans || allowed['audit-log']) && (
+          {(allowed.members || allowed.bans || allowed.reports || allowed['audit-log']) && (
             <NavSection title="Moderation">
               {allowed.members && item('members', 'Members', <Users className="w-4 h-4" />)}
               {allowed.bans && item('bans', 'Bans', <UserX className="w-4 h-4" />)}
+              {allowed.reports && item('reports', 'Reports', <Flag className="w-4 h-4" />)}
               {allowed['audit-log'] && item('audit-log', 'Audit log', <ScrollText className="w-4 h-4" />)}
             </NavSection>
           )}
@@ -389,7 +415,7 @@ export default function ServerSettings({ onClose }: Props) {
           onReset={handleResetChanges}
           onDelete={handleDeleteRole}
           onCreate={handleCreateRole}
-          canCreateRole={isOwner || isModerator}
+          canCreateRole={perms.canManageRoles}
           members={members}
           currentServer={currentServer}
           isOwner={isOwner}
@@ -411,8 +437,17 @@ export default function ServerSettings({ onClose }: Props) {
         />
       ) : page === 'bans' ? (
         <BansPage bans={bans} onUnban={handleUnban} />
+      ) : page === 'reports' ? (
+        <ReportsPage serverId={currentServer._id} />
       ) : (
-        <AuditLogPage logs={logs} actionLabels={actionLabels} actionIcons={actionIcons} formatDate={formatDate} />
+        <AuditLogPage
+          logs={logs}
+          hasMore={logsHasMore}
+          onLoadMore={loadOlderLogs}
+          actionLabels={actionLabels}
+          actionIcons={actionIcons}
+          formatDate={formatDate}
+        />
       )}
     </SettingsShell>
   );
@@ -613,6 +648,8 @@ function OverviewPage({
             )}
           </div>
         </Card>
+        <DiscoveryCard server={currentServer as ServerData} />
+        <TransferOwnershipCard />
       </Page>
       <SaveBar
         visible={hasChanges}
@@ -665,9 +702,14 @@ function InvitesPage({ currentServer }: { currentServer: { _id: string; name: st
   return (
     <Page
       title="Invites"
-      description="Anyone with the link can join. Make a new one if it ends up somewhere it shouldn't."
+      description="Links that let people join. Members make their own, with an expiry and use limit, from Invite people."
     >
-      <Card title="Invite link">
+      <ActiveInvitesCard serverId={currentServer._id} />
+
+      <Card
+        title="Permanent link"
+        description="The server's own link: it never expires and has no use limit. Share it carefully."
+      >
         <div className="flex items-center gap-2">
           <button
             onClick={handleCopy}
@@ -684,8 +726,8 @@ function InvitesPage({ currentServer }: { currentServer: { _id: string; name: st
       </Card>
 
       <Card
-        title="Replace the link"
-        description="Makes a new link and copies it. The current link stops working straight away."
+        title="Replace the permanent link"
+        description="Makes a new permanent link and copies it. The current one stops working straight away."
         action={
           <button
             onClick={handleRegenerate}
@@ -1554,17 +1596,22 @@ function BansPage({ bans, onUnban }: { bans: BanEntry[]; onUnban: (id: string) =
 /* ===== Audit Log Page ===== */
 function AuditLogPage({
   logs,
+  hasMore,
+  onLoadMore,
   actionLabels,
   actionIcons,
   formatDate,
 }: {
   logs: AuditLogEntry[];
+  hasMore: boolean;
+  onLoadMore: () => Promise<void>;
   actionLabels: Record<string, string>;
   actionIcons: Record<string, React.ReactNode>;
   formatDate: (d: string) => string;
 }) {
   const [who, setWho] = useState('');
   const [kind, setKind] = useState('');
+  const [loadingMore, setLoadingMore] = useState(false);
   const people = [
     ...new Map(
       logs.flatMap((l) => [
@@ -1577,38 +1624,31 @@ function AuditLogPage({
   const shown = logs.filter(
     (l) => (!who || l.moderatorId._id === who || l.targetId._id === who) && (!kind || l.action === kind)
   );
-  const selectCls =
-    'h-9 pl-3 pr-8 rounded-lg bg-surface-2 text-sm text-fg cursor-pointer focus:outline-none focus:ring-4 focus:ring-link/15';
   return (
     <Page title="Audit log" description="Every kick, ban, mute and role change, newest first.">
       {logs.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          <select
-            aria-label="Filter by person"
-            value={who}
-            onChange={(e) => setWho(e.target.value)}
-            className={selectCls}
-          >
-            <option value="">Everyone</option>
-            {people.map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Filter by action"
-            value={kind}
-            onChange={(e) => setKind(e.target.value)}
-            className={selectCls}
-          >
-            <option value="">All actions</option>
-            {kinds.map((k) => (
-              <option key={k} value={k}>
-                {actionLabels[k] ?? k}
-              </option>
-            ))}
-          </select>
+          <div className="w-[200px]">
+            <Select
+              size="sm"
+              ariaLabel="Filter by person"
+              value={who}
+              onChange={setWho}
+              options={[{ value: '', label: 'Everyone' }, ...people.map(([id, name]) => ({ value: id, label: name }))]}
+            />
+          </div>
+          <div className="w-[200px]">
+            <Select
+              size="sm"
+              ariaLabel="Filter by action"
+              value={kind}
+              onChange={setKind}
+              options={[
+                { value: '', label: 'All actions' },
+                ...kinds.map((k) => ({ value: k, label: actionLabels[k] ?? k })),
+              ]}
+            />
+          </div>
           {(who || kind) && (
             <button
               onClick={() => {
@@ -1660,6 +1700,20 @@ function AuditLogPage({
               </li>
             ))}
           </ol>
+          {hasMore && (
+            <button
+              type="button"
+              disabled={loadingMore}
+              onClick={async () => {
+                setLoadingMore(true);
+                await onLoadMore();
+                setLoadingMore(false);
+              }}
+              className="mt-2 w-full h-9 rounded-lg text-[13px] font-semibold text-fg-2 hover:text-fg hover:bg-surface-2 cursor-pointer disabled:opacity-60"
+            >
+              {loadingMore ? 'Loading…' : 'Load older entries'}
+            </button>
+          )}
         </Card>
       )}
     </Page>
@@ -1780,23 +1834,27 @@ function MembersPage({
                   </span>
                 </span>
                 {perms.canManageRoles && canTouch ? (
-                  <select
-                    aria-label={`Role for ${u!.displayName}`}
-                    value={sm.role}
-                    disabled={busy === sm.userId}
-                    onChange={(e) =>
-                      run(
-                        sm.userId,
-                        () => roleApi.assignRole(serverId, sm.userId, e.target.value),
-                        `${u!.displayName} is now ${roleLabel[e.target.value]}`
-                      )
-                    }
-                    className="h-8 pl-2.5 pr-7 rounded-lg bg-surface-2 text-[13px] text-fg cursor-pointer focus:outline-none focus:ring-4 focus:ring-link/15"
-                  >
-                    <option value="member">Member</option>
-                    <option value="moderator">Moderator</option>
-                    {isOwnerRow ? null : <option value="admin">Admin</option>}
-                  </select>
+                  <div className="w-[132px] shrink-0">
+                    <Select
+                      size="sm"
+                      ariaLabel={`Role for ${u!.displayName}`}
+                      value={sm.role}
+                      disabled={busy === sm.userId}
+                      onChange={(role) =>
+                        role !== sm.role &&
+                        run(
+                          sm.userId,
+                          () => roleApi.assignRole(serverId, sm.userId, role),
+                          `${u!.displayName} is now ${roleLabel[role]}`
+                        )
+                      }
+                      options={[
+                        { value: 'member', label: 'Member', hint: 'Talks and reacts' },
+                        { value: 'moderator', label: 'Moderator', hint: 'Mutes, kicks, reviews reports' },
+                        ...(isOwnerRow ? [] : [{ value: 'admin', label: 'Admin', hint: 'Runs the server' }]),
+                      ]}
+                    />
+                  </div>
                 ) : (
                   <span className="h-8 px-2.5 inline-flex items-center rounded-lg bg-surface-2 text-[13px] text-fg-2">
                     {isOwnerRow ? 'Owner' : roleLabel[sm.role]}

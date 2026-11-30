@@ -1,6 +1,14 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
-export type MessageType = 'default' | 'reply' | 'system';
+export type MessageType = 'default' | 'reply' | 'system' | 'poll';
+
+export interface IPoll {
+  question: string;
+  options: { _id: mongoose.Types.ObjectId; text: string; votes: mongoose.Types.ObjectId[] }[];
+  allowMultiple: boolean;
+  /** Voting closes at this time (ending early moves it to now). */
+  endsAt: Date;
+}
 
 export interface IAttachment {
   url: string;
@@ -27,6 +35,12 @@ export interface IMessage extends Document {
   mentions: mongoose.Types.ObjectId[];
   pinned: boolean;
   editedAt: Date | null;
+  /** Summary of the thread started from this message, if any. */
+  thread?: { _id: mongoose.Types.ObjectId; name: string; messageCount: number; lastMessageAt: Date };
+  /** Set on type 'poll' messages (controllers/poll.controller.ts). */
+  poll?: IPoll;
+  /** Earlier versions, oldest first (not loaded unless asked for). */
+  editHistory?: { content: string; editedAt: Date }[];
   deleted: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -56,7 +70,7 @@ const messageSchema = new Schema<IMessage>(
     },
     type: {
       type: String,
-      enum: ['default', 'reply', 'system'],
+      enum: ['default', 'reply', 'system', 'poll'],
       default: 'default',
     },
     replyTo: {
@@ -82,6 +96,41 @@ const messageSchema = new Schema<IMessage>(
     mentions: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     pinned: { type: Boolean, default: false },
     editedAt: { type: Date, default: null },
+    thread: {
+      type: new Schema(
+        {
+          _id: { type: Schema.Types.ObjectId, ref: 'Channel' },
+          name: String,
+          messageCount: { type: Number, default: 0 },
+          lastMessageAt: Date,
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
+    poll: {
+      type: new Schema(
+        {
+          question: { type: String, required: true, maxlength: 300 },
+          // Own schema so each answer keeps an _id (votes point at it)
+          options: [
+            new Schema({
+              text: { type: String, required: true, maxlength: 55 },
+              votes: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+            }),
+          ],
+          allowMultiple: { type: Boolean, default: false },
+          endsAt: { type: Date, required: true },
+        },
+        { _id: false }
+      ),
+      default: undefined,
+    },
+    editHistory: {
+      type: [{ _id: false, content: { type: String, default: '' }, editedAt: { type: Date, required: true } }],
+      default: undefined,
+      select: false,
+    },
     deleted: { type: Boolean, default: false },
   },
   { timestamps: true }
@@ -91,6 +140,10 @@ messageSchema.index({ channelId: 1, createdAt: -1 });
 messageSchema.index({ channelId: 1, _id: -1 });
 messageSchema.index({ channelId: 1, deleted: 1, createdAt: -1 });
 messageSchema.index({ serverId: 1 });
+// Discover: messages per server this week
+messageSchema.index({ serverId: 1, createdAt: -1 });
 messageSchema.index({ channelId: 1, pinned: 1 });
+// Slow mode: someone's latest message in a channel
+messageSchema.index({ channelId: 1, authorId: 1, _id: -1 });
 
 export const Message = mongoose.model<IMessage>('Message', messageSchema);

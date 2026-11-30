@@ -7,8 +7,6 @@ export interface IServerMember {
   userId: mongoose.Types.ObjectId;
   role: MemberRole;
   customRoleIds: mongoose.Types.ObjectId[];
-  isBooster: boolean;
-  isVip: boolean;
   joinedAt: Date;
   nickname: string;
   mutedUntil: Date | null;
@@ -25,6 +23,10 @@ export interface IServer extends Document {
   channels: mongoose.Types.ObjectId[];
   roles: mongoose.Types.ObjectId[];
   inviteCode: string;
+  /** Listed in Discover (services/discovery.ts); anyone can join it from there. */
+  discoverable: boolean;
+  category: string;
+  tags: string[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -41,8 +43,6 @@ const serverSchema = new Schema<IServer>(
         userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
         role: { type: String, enum: ['admin', 'moderator', 'member'], default: 'member' },
         customRoleIds: { type: [Schema.Types.ObjectId], ref: 'Role', default: [] },
-        isBooster: { type: Boolean, default: false },
-        isVip: { type: Boolean, default: false },
         joinedAt: { type: Date, default: Date.now },
         nickname: { type: String, default: '' },
         mutedUntil: { type: Date, default: null },
@@ -56,10 +56,15 @@ const serverSchema = new Schema<IServer>(
       unique: true,
       default: () => crypto.randomBytes(4).toString('hex'),
     },
+    discoverable: { type: Boolean, default: false },
+    category: { type: String, default: 'other' },
+    tags: { type: [String], default: [] },
   },
   { timestamps: true }
 );
 
 serverSchema.index({ 'members.userId': 1 });
+serverSchema.index({ discoverable: 1, category: 1 });
+serverSchema.index({ discoverable: 1, tags: 1 });
 
 export const Server = mongoose.model<IServer>('Server', serverSchema);

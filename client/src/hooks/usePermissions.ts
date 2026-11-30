@@ -4,6 +4,8 @@ import { useServerStore } from '../stores/useServerStore';
 import { useAuthStore } from '../stores/useAuthStore';
 import { Permissions, type Channel, type Role } from '../types';
 
+const MUTED_DENY = Permissions.SEND_MESSAGES | Permissions.ADD_REACTIONS | Permissions.SPEAK_VOICE;
+
 const roleCache = new Map<string, Promise<Role[]>>();
 
 /** Roles of a server, fetched once per session (a failed fetch is retried next time). */
@@ -46,6 +48,16 @@ export function usePermissions() {
   const isOwner = !!currentServer && !!me && currentServer.ownerId === me._id;
   const membership = currentServer?.members.find((m) => m.userId === me?._id);
 
+  // A mute (timeout) takes away talking, reacting and voice until it runs out; re-render then.
+  const muteEnds = membership?.mutedUntil ? new Date(membership.mutedUntil).getTime() : 0;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (muteEnds <= Date.now()) return;
+    const t = setTimeout(() => setNow(Date.now()), Math.min(muteEnds - Date.now() + 250, 2 ** 31 - 1));
+    return () => clearTimeout(t);
+  }, [muteEnds]);
+  const mutedUntil = !isOwner && muteEnds > Math.max(now, Date.now()) ? new Date(muteEnds) : null;
+
   useEffect(() => {
     let alive = true;
     if (!currentServer || !membership) {
@@ -83,6 +95,7 @@ export function usePermissions() {
     (channel?: Pick<Channel, 'permissionOverrides'> | null) =>
     (perm: number): boolean => {
       if (isOwner || (bits & Permissions.ADMINISTRATOR) !== 0) return true;
+      if (mutedUntil && perm & MUTED_DENY) return false;
       if (!state.ready) return true;
       let p = bits;
       const overrides = channel?.permissionOverrides ?? [];
@@ -103,6 +116,7 @@ export function usePermissions() {
 
   return {
     isOwner,
+    mutedUntil,
     can,
     inChannel,
     canManageChannels: can(Permissions.MANAGE_CHANNELS),

@@ -1,8 +1,7 @@
 import { Request, Response } from 'express';
 import { Server } from '../models/Server';
 import { Emoji } from '../models/Emoji';
-import { cloudinary } from '../config/cloudinary';
-import { env } from '../config/env';
+import { storeFile } from '../services/storage';
 import { getIO } from '../socket';
 import { getMemberAccess, Permissions } from '../utils/memberPermissions';
 
@@ -96,17 +95,8 @@ export async function createEmoji(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    let url = image;
-    if (env.CLOUDINARY_CLOUD_NAME) {
-      url = await new Promise<string>((resolve, reject) => {
-        cloudinary.uploader
-          .upload_stream({ folder: 'camp/emoji', resource_type: 'image' }, (err, result) => {
-            if (err || !result) reject(err || new Error('Upload failed'));
-            else resolve(result.secure_url);
-          })
-          .end(bytes);
-      });
-    }
+    // Stored as a file (Cloudinary or this server), not as a data URL inside every emoji list
+    const url = await storeFile(bytes, `image/${match[1]}`, 'emoji');
 
     const emoji = await Emoji.create({ serverId, name, url, animated: match[1] === 'gif', createdBy: userId });
     broadcast(serverId);

@@ -1,12 +1,32 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { VariableSizeList as List } from 'react-window';
-import { MoreVertical, X, Crown, Search, Shield, Volume2, Check } from '../ui/icons';
+import {
+  MoreVertical,
+  X,
+  Crown,
+  Search,
+  Shield,
+  Volume2,
+  Check,
+  UserRound,
+  MessageSquare,
+  AtSign,
+  Copy,
+  UserPlus,
+  Ban,
+  MicOff,
+  Mic,
+  DoorOpen,
+  Gavel,
+  Fingerprint,
+} from '../ui/icons';
 import UserProfilePopup, { profileAnchor, type ProfileAnchor } from '../ui/UserProfilePopup';
 import { useServerStore } from '../../stores/useServerStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { roleApi, moderationApi } from '../../services/api/moderation.api';
 import { usePermissions, outranks, rolesFor } from '../../hooks/usePermissions';
+import { useServerNames } from '../../hooks/useServerNames';
 import { Permissions } from '../../types';
 import { serverApi } from '../../services/api/server.api';
 import { toast } from 'sonner';
@@ -21,6 +41,11 @@ interface Props {
 import StatusDot from '../ui/StatusDot';
 import { avatarStyle, identityColor } from '../../utils/identity';
 import { useVoiceStore } from '../../stores/useVoiceStore';
+import { copyText, INSERT_MENTION_EVENT, openContextMenu, type MenuSpec } from '../ui/CampMenu';
+import { useDMStore } from '../../stores/useDMStore';
+import { dmApi } from '../../services/api/dm.api';
+import { friendApi } from '../../services/api/friend.api';
+import { safetyApi } from '../../services/api/safety.api';
 
 function GroupHeader({ label, count }: { label: string; count: number }) {
   return (
@@ -33,6 +58,7 @@ function GroupHeader({ label, count }: { label: string; count: number }) {
 
 export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props) {
   const { members, currentServer } = useServerStore();
+  const nameOf = useServerNames();
   const user = useAuthStore((s) => s.user);
   const [menuMemberId, setMenuMemberId] = useState<string | null>(null);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
@@ -272,6 +298,139 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
     [flatItems]
   );
 
+  // Right-click a member: who they are, quick ways to reach them, then (if you may) moderation
+  const friends = useDMStore((s) => s.friends);
+  const memberMenu = (member: User, shown: User, e: React.MouseEvent, isServerOwner: boolean): MenuSpec => {
+    const isSelf = member._id === user?._id;
+    const anchor = { x: e.clientX, y: e.clientY } as unknown as ProfileAnchor;
+    const canModerateThem =
+      !isSelf && !isServerOwner && !!currentServer && outranks(currentServer, user?._id, member._id);
+    const blocked = !!user?.blockedUsers?.includes(member._id);
+    const isFriend = friends.some((f) => f._id === member._id);
+    const serverMember = currentServer?.members.find((m) => String(m.userId) === member._id);
+    const currentRole = getMemberCurrentRole(member._id);
+    const openDM = async () => {
+      try {
+        const { conversation } = await dmApi.getOrCreateConversation(member._id);
+        onOpenDM?.(conversation._id);
+      } catch (err) {
+        toast.error(
+          (err as { response?: { data?: { error?: string } } })?.response?.data?.error || "Couldn't open a DM."
+        );
+      }
+    };
+    const profile = () => setProfilePopup({ user: shown, position: profileAnchor(e) ?? anchor, isServerOwner });
+    const mention = () => window.dispatchEvent(new CustomEvent(INSERT_MENTION_EVENT, { detail: member.username }));
+    return {
+      target: {
+        title: nameOf(shown),
+        subtitle: `@${member.username}${isServerOwner ? ' · owner' : ''}`,
+        visual: (
+          <span
+            style={avatarStyle(member._id)}
+            className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center text-xs font-semibold"
+          >
+            {shown.avatar ? (
+              <img src={shown.avatar} alt="" className="w-full h-full object-cover" />
+            ) : (
+              shown.displayName.charAt(0).toUpperCase()
+            )}
+          </span>
+        ),
+      },
+      quick: [
+        { label: 'Profile', icon: UserRound, onSelect: profile },
+        !isSelf && { label: 'Message', icon: MessageSquare, onSelect: openDM },
+        { label: 'Mention', icon: AtSign, onSelect: mention },
+        { label: 'Copy username', icon: Copy, onSelect: () => copyText(member.username, 'Username') },
+      ].filter(Boolean) as MenuSpec['quick'],
+      items: [
+        { label: 'View profile', icon: UserRound, onSelect: profile },
+        !isSelf && { label: 'Send a message', icon: MessageSquare, onSelect: openDM },
+        { label: 'Mention', icon: AtSign, onSelect: mention },
+        'separator',
+        !isSelf &&
+          !isFriend &&
+          !blocked && {
+            label: 'Add friend',
+            icon: UserPlus,
+            onSelect: () =>
+              friendApi
+                .sendRequest(member._id)
+                .then(() => toast.success(`Friend request sent to ${shown.displayName}`))
+                .catch((err) => toast.error(err?.response?.data?.error || "Couldn't send the request.")),
+          },
+        !isSelf && {
+          label: blocked ? 'Unblock' : 'Block',
+          icon: Ban,
+          onSelect: () =>
+            (blocked ? safetyApi.unblock(member._id) : safetyApi.block(member._id))
+              .then(() => toast.success(blocked ? `Unblocked ${shown.displayName}` : `Blocked ${shown.displayName}`))
+              .catch(() => toast.error("Couldn't change that. Try again.")),
+        },
+        canModerateThem && perms.canManageRoles && 'separator',
+        canModerateThem && perms.canManageRoles && { section: 'Moderation' },
+        canModerateThem &&
+          perms.canManageRoles && {
+            label: 'Roles',
+            icon: Shield,
+            submenu: [
+              { section: 'Server role' },
+              ...roles
+                .filter((r) => r.isSystemRole && r.type !== 'member' && (isOwner || r.type !== 'admin'))
+                .map((r) => ({
+                  label: r.name,
+                  dot: r.color,
+                  checked: currentRole === r.type,
+                  disabled: currentRole === r.type,
+                  onSelect: () => handleAssignRole(member._id, r),
+                })),
+              roles.some((r) => !r.isSystemRole) && { section: 'Custom roles' },
+              ...roles
+                .filter((r) => !r.isSystemRole)
+                .map((r) => ({
+                  label: r.name,
+                  dot: r.color,
+                  checked: (serverMember?.customRoleIds ?? []).includes(r._id),
+                  onSelect: () => handleToggleCustomRole(member._id, r),
+                })),
+            ],
+          },
+        canModerateThem && canMute && 'separator',
+        canModerateThem &&
+          canMute && {
+            label: 'Mute',
+            icon: MicOff,
+            onSelect: () => setShowReasonModal({ action: 'mute', memberId: member._id, memberName: shown.displayName }),
+          },
+        canModerateThem &&
+          canMute &&
+          serverMember?.mutedUntil &&
+          new Date(serverMember.mutedUntil) > new Date() && {
+            label: 'Unmute',
+            icon: Mic,
+            onSelect: () => handleUnmute(member._id),
+          },
+        canModerateThem && (canKick || canBan) && 'separator',
+        canModerateThem &&
+          canKick && {
+            label: `Kick ${shown.displayName}`,
+            icon: DoorOpen,
+            danger: true,
+            onSelect: () => setShowReasonModal({ action: 'kick', memberId: member._id, memberName: shown.displayName }),
+          },
+        canModerateThem &&
+          canBan && {
+            label: `Ban ${shown.displayName}`,
+            icon: Gavel,
+            danger: true,
+            onSelect: () => setShowReasonModal({ action: 'ban', memberId: member._id, memberName: shown.displayName }),
+          },
+        { label: 'Copy user ID', icon: Fingerprint, dev: true, onSelect: () => copyText(member._id, 'User ID') },
+      ],
+    };
+  };
+
   const renderMember = (member: (typeof members)[0]) => {
     const isSelf = member._id === user?._id;
     const effectiveMember =
@@ -294,6 +453,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
       <div
         key={member._id}
         data-profile-anchor
+        onContextMenu={(e) => openContextMenu(e, memberMenu(member, effectiveMember, e, isServerOwner))}
         className={`flex items-center gap-2.5 px-2 h-[42px] mx-1 rounded-lg hover:bg-surface-2 transition-colors group/member relative cursor-default`}
       >
         <button
@@ -329,7 +489,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
               className="text-[14px] truncate font-semibold text-left hover:underline underline-offset-2 cursor-pointer"
               style={{ color: nameColor }}
             >
-              {effectiveMember.displayName}
+              {nameOf(effectiveMember)}
             </button>
             {isServerOwner && <Crown aria-label="Server owner" className="w-3.5 h-3.5 text-unread shrink-0" />}
           </div>
@@ -399,7 +559,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
         }}
       >
         <div className="px-3 py-1.5 border-b border-line mb-1">
-          <p className="text-fg text-xs font-semibold truncate">{member.displayName}</p>
+          <p className="text-fg text-xs font-semibold truncate">{nameOf(member)}</p>
           <p className="text-fg-4 text-2xs capitalize">Current role: {memberCurrentRole}</p>
         </div>
 

@@ -7,12 +7,16 @@ import cookieParser from 'cookie-parser';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { env } from './config/env';
 import { initCloudinary } from './config/cloudinary';
+import { initPush } from './services/push';
 import routes from './routes';
 import { errorHandler, notFound } from './middleware/error.middleware';
 import { healthReport, parseTrustProxy } from './utils/lifecycle';
 import { verifyAccessToken } from './utils/jwt';
+import path from 'path';
+import { INLINE_EXT, UPLOAD_DIR, UPLOAD_URL_PREFIX } from './services/storage';
 
 initCloudinary();
+initPush();
 
 const app = express();
 
@@ -30,6 +34,29 @@ app.get('/api/health', (_req, res) => {
 // Gzip responses: message and member lists are large JSON that compresses well
 app.use(compression());
 app.use(helmet());
+
+// Uploads stored on this server (no Cloudinary). Before the API rate limit: a channel full of
+// images shouldn't spend it. Names are random and never reused, so they cache for good; anything
+// that isn't an image or video downloads instead of opening, and nothing here may run scripts.
+app.use(
+  UPLOAD_URL_PREFIX,
+  express.static(UPLOAD_DIR, {
+    index: false,
+    dotfiles: 'deny',
+    immutable: true,
+    maxAge: '365d',
+    setHeaders: (res, filePath) => {
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      if (!INLINE_EXT.has(path.extname(filePath).toLowerCase())) {
+        res.setHeader('Content-Disposition', 'attachment');
+      }
+    },
+  })
+);
+app.use(UPLOAD_URL_PREFIX, (_req, res) => {
+  res.status(404).end();
+});
 app.use(
   cors({
     origin: env.CLIENT_URL,

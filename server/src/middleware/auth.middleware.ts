@@ -7,6 +7,8 @@ declare global {
       user?: {
         userId: string;
         email: string;
+        /** This device's session id, when the token has one. */
+        sid?: string;
       };
     }
   }

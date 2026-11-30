@@ -1,3 +1,4 @@
+import { validateIds } from '../middleware/validateIds';
 import { Router } from 'express';
 import { authenticate } from '../middleware/auth.middleware';
 import {
@@ -7,7 +8,7 @@ import {
   markAllNotificationsRead,
 } from '../controllers/notification.controller';
 
-const router = Router();
+const router = validateIds(Router());
 
 router.use(authenticate);
 

@@ -23,8 +23,15 @@ export interface MemberAccess {
   roleIds: string[];
   /** The server's Member role, which plays Discord's @everyone in channel overrides. */
   everyoneRoleId: string | null;
+  /** Set while a moderator has muted (timed out) this member */
+  mutedUntil?: Date | null;
   can: (perm: number) => boolean;
 }
+
+/** What a mute takes away, in every channel: talking, reacting and speaking in voice. */
+export const MUTED_DENY = Permissions.SEND_MESSAGES | Permissions.ADD_REACTIONS | Permissions.SPEAK_VOICE;
+export const isMuted = (access: Pick<MemberAccess, 'mutedUntil'>) =>
+  !!access.mutedUntil && access.mutedUntil.getTime() > Date.now();
 
 const loadRoles = (serverId: unknown) =>
   Role.find({ serverId: String(serverId) })
@@ -44,11 +51,21 @@ function accessFrom(server: IServer, roles: LeanRole[], userId: string): MemberA
       rank: Infinity,
       roleIds: roles.map((r) => String(r._id)),
       everyoneRoleId,
+      mutedUntil: null,
       can: () => true,
     };
   }
   if (!member) {
-    return { isOwner, isMember: false, perms: 0, rank: 0, roleIds: [], everyoneRoleId, can: () => false };
+    return {
+      isOwner,
+      isMember: false,
+      perms: 0,
+      rank: 0,
+      roleIds: [],
+      everyoneRoleId,
+      mutedUntil: null,
+      can: () => false,
+    };
   }
   const custom = (member.customRoleIds ?? []).map(String);
   const held = roles.filter((r) =>
@@ -62,6 +79,7 @@ function accessFrom(server: IServer, roles: LeanRole[], userId: string): MemberA
     rank: ROLE_RANK[member.role] ?? 1,
     roleIds: held.map((r) => String(r._id)),
     everyoneRoleId,
+    mutedUntil: member.mutedUntil ? new Date(member.mutedUntil) : null,
     can: (perm: number) => hasPermission(perms, perm),
   };
 }
@@ -96,6 +114,7 @@ export function channelPermsFor(access: MemberAccess, channel: Pick<IChannel, 'p
     deny |= o.deny;
   }
   perms = (perms & ~deny) | allow;
+  if (isMuted(access)) perms &= ~MUTED_DENY;
   return perms & VIEW_CHANNEL ? perms : 0;
 }
 
@@ -135,6 +154,9 @@ export function notifyPermissionsChanged(serverId: unknown, channelId?: string):
   const io = getIO();
   if (!io) return;
   io.to(`server:${String(serverId)}`).emit('permissionsChanged', { serverId: String(serverId), channelId });
+  void import('../socket/handlers/voice.handler')
+    .then(({ refreshVoiceSpeak }) => refreshVoiceSpeak(io, String(serverId)))
+    .catch((err) => console.error('Voice speak refresh error:', err));
   void (async () => {
     const { Server } = await import('../models/Server');
     const { Channel } = await import('../models/Channel');
@@ -152,4 +174,38 @@ export function notifyPermissionsChanged(serverId: unknown, channelId?: string):
       }
     }
   })().catch((err) => console.error('Permission refresh error:', err));
+}
+
+export type RemovalReason = 'left' | 'kicked' | 'banned' | 'deleted';
+
+/**
+ * Someone is no longer in a server: take their open sockets out of the server's room and every
+ * channel room in it (so no more live messages or events reach them), then tell them why so the
+ * client can drop the server. Fire-and-forget.
+ */
+export function removeFromServerRooms(
+  serverId: unknown,
+  userIds: unknown[],
+  reason: RemovalReason,
+  serverName = ''
+): void {
+  if (reason !== 'deleted' && userIds.length) {
+    void import('./cleanup').then(({ purgeMembership }) => purgeMembership(String(serverId), userIds.map(String)));
+  }
+  const io = getIO();
+  if (!io || userIds.length === 0) return;
+  const sid = String(serverId);
+  void (async () => {
+    const { Channel } = await import('../models/Channel');
+    const channelRooms = (await Channel.find({ serverId: sid }).select('_id').lean()).map(
+      (c) => `channel:${String(c._id)}`
+    );
+    for (const uid of userIds.map(String)) {
+      for (const sock of await io.in(`user:${uid}`).fetchSockets()) {
+        sock.leave(`server:${sid}`);
+        for (const room of channelRooms) sock.leave(room);
+      }
+      io.to(`user:${uid}`).emit('removedFromServer', { serverId: sid, reason, serverName });
+    }
+  })().catch((err) => console.error('Room cleanup error:', err));
 }
