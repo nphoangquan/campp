@@ -18,6 +18,13 @@ const envSchema = z.object({
   CLOUDINARY_CLOUD_NAME: z.string().optional(),
   CLOUDINARY_API_KEY: z.string().optional(),
   CLOUDINARY_API_SECRET: z.string().optional(),
+  /** Without Cloudinary, uploads are stored here (default ./uploads) and served at /api/uploads. */
+  UPLOAD_DIR: z.string().optional(),
+  /** Web push (mentions and DMs on closed tabs). Generate with `npx web-push generate-vapid-keys`. */
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  /** mailto: or https: contact the push services can reach; defaults to CLIENT_URL when https. */
+  VAPID_SUBJECT: z.string().optional(),
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.string().optional(),
   SMTP_SECURE: z.string().optional(),

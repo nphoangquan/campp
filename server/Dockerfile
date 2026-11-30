@@ -41,6 +41,9 @@ RUN npm ci --omit=dev
 # Copy kết quả build từ stage 1
 COPY --from=build /app/dist ./dist
 
+# Uploads stored on the server when Cloudinary isn't configured (mount a volume here)
+RUN mkdir -p /app/uploads
+
 # Port server lắng nghe (metadata — cần -p khi docker run để map)
 EXPOSE 5000
 

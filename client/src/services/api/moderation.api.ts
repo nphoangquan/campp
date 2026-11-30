@@ -63,8 +63,8 @@ export const moderationApi = {
     const res = await apiClient.get(`/moderation/${serverId}/bans`);
     return res.data;
   },
-  getAuditLog: async (serverId: string): Promise<{ logs: AuditLogEntry[] }> => {
-    const res = await apiClient.get(`/moderation/${serverId}/audit-log`);
+  getAuditLog: async (serverId: string, before?: string): Promise<{ logs: AuditLogEntry[]; hasMore?: boolean }> => {
+    const res = await apiClient.get(`/moderation/${serverId}/audit-log`, { params: before ? { before } : {} });
     return res.data;
   },
 };

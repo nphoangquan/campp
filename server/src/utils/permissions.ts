@@ -14,6 +14,10 @@ export const Permissions = {
   CONNECT_VOICE: 1 << 12, // 4096
   SPEAK_VOICE: 1 << 13, // 8192
   VIDEO_VOICE: 1 << 14, // 16384
+  /** @everyone and @here actually notify people (otherwise they're plain text). */
+  MENTION_EVERYONE: 1 << 15, // 32768
+  /** Schedule, edit and cancel server events. */
+  MANAGE_EVENTS: 1 << 16, // 65536
 } as const;
 
 export const ALL_PERMISSIONS = Object.values(Permissions).reduce((a, b) => a | b, 0);
@@ -24,6 +28,8 @@ export const ADMIN_PERMISSIONS = ALL_PERMISSIONS;
 // Moderator: manage messages, kick, ban, mute + basic permissions
 export const MODERATOR_PERMISSIONS =
   Permissions.MANAGE_MESSAGES |
+  Permissions.MENTION_EVERYONE |
+  Permissions.MANAGE_EVENTS |
   Permissions.KICK_MEMBERS |
   Permissions.BAN_MEMBERS |
   Permissions.MUTE_MEMBERS |

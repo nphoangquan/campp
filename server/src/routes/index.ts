@@ -1,3 +1,4 @@
+import { validateIds } from '../middleware/validateIds';
 import { Router } from 'express';
 import authRoutes from './auth.routes';
 import userRoutes from './user.routes';
@@ -11,10 +12,14 @@ import dmRoutes from './dm.routes';
 import notificationRoutes from './notification.routes';
 import linkPreviewRoutes from './linkPreview.routes';
 import inviteRoutes from './invite.routes';
+import pushRoutes from './push.routes';
+import { createReport, listReports, openReportCount, updateReport } from '../controllers/report.controller';
+import { browse, joinFromDiscovery, listCategories, recommended } from '../controllers/discovery.controller';
+import { cancelEvent, createEvent, listEvents, setInterest, updateEvent } from '../controllers/event.controller';
 import { authenticate } from '../middleware/auth.middleware';
 import { searchMessages } from '../controllers/search.controller';
 
-const router = Router();
+const router = validateIds(Router());
 
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
@@ -28,7 +33,22 @@ router.use('/moderation', moderationRoutes);
 router.use('/friends', friendRoutes);
 router.use('/dm', dmRoutes);
 router.use('/notifications', notificationRoutes);
+router.use('/push', pushRoutes);
 
 router.get('/search/:serverId', authenticate, searchMessages);
+router.get('/discover/categories', authenticate, listCategories);
+router.get('/discover/recommended', authenticate, recommended);
+router.get('/discover', authenticate, browse);
+router.post('/discover/:serverId/join', authenticate, joinFromDiscovery);
+router.post('/reports', authenticate, createReport);
+router.get('/servers/:serverId/reports', authenticate, listReports);
+router.get('/servers/:serverId/reports/open-count', authenticate, openReportCount);
+router.patch('/reports/:reportId', authenticate, updateReport);
+router.get('/servers/:serverId/events', authenticate, listEvents);
+router.post('/servers/:serverId/events', authenticate, createEvent);
+router.patch('/events/:eventId', authenticate, updateEvent);
+router.delete('/events/:eventId', authenticate, cancelEvent);
+router.put('/events/:eventId/interest', authenticate, setInterest);
+router.delete('/events/:eventId/interest', authenticate, setInterest);
 
 export default router;

@@ -6,6 +6,10 @@ import { Channel } from '../models/Channel';
 import { usersWhoCanView } from '../utils/memberPermissions';
 import { Role } from '../models/Role';
 import { parseMentions } from '../utils/mentionParser';
+import { previewText, sendPush } from './push';
+import { getMemberChannelPermissions, hasChannelPermission } from '../utils/channelPermission';
+import { Permissions } from '../utils/permissions';
+import type { IChannel } from '../models/Channel';
 
 export interface ResolvedMentions {
   mentionIds: mongoose.Types.ObjectId[];
@@ -94,14 +98,22 @@ export async function createMentionNotifications(
 
   const [mServer, mChannel] = await Promise.all([
     ServerModel.findById(serverId),
-    Channel.findById(channelId).select('permissionOverrides'),
+    Channel.findById(channelId).select('permissionOverrides name serverId'),
   ]);
   const all = [...resolved.mentionIds, ...resolved.everyoneIds, ...resolved.hereIds].map(String);
   const viewers = mServer && mChannel ? await usersWhoCanView(mServer, mChannel, [...new Set(all)]) : new Set<string>();
   const canSee = (id: mongoose.Types.ObjectId) => viewers.has(String(id));
+  // @everyone / @here only notify when the author may use them here (else they're just text)
+  const mayPingAll =
+    mServer && mChannel
+      ? hasChannelPermission(
+          await getMemberChannelPermissions(authorId, mChannel as unknown as IChannel, mServer),
+          Permissions.MENTION_EVERYONE
+        )
+      : false;
   const mentionIds = resolved.mentionIds.filter(canSee);
-  const everyoneIds = resolved.everyoneIds.filter(canSee);
-  const hereIds = resolved.hereIds.filter(canSee);
+  const everyoneIds = mayPingAll ? resolved.everyoneIds.filter(canSee) : [];
+  const hereIds = mayPingAll ? resolved.hereIds.filter(canSee) : [];
 
   const mutedUserIds = await User.find({ mutedServers: serverId }, { _id: 1 }).then(
     (users) => new Set(users.map((u) => u._id.toString()))
@@ -136,5 +148,17 @@ export async function createMentionNotifications(
       authorId: authorObjId,
       read: false,
     }))
+  );
+
+  // Devices with push on, for people who don't have Camp open right now
+  const author = await User.findById(authorId).select('displayName username').lean();
+  await sendPush(
+    notifications.map((n) => String(n.userId)),
+    {
+      title: `${author?.displayName || author?.username || 'Someone'} in #${mChannel?.name ?? 'a channel'}${mServer ? ` · ${mServer.name}` : ''}`,
+      body: previewText(content),
+      url: `/channels/${serverId}/${channelId}?m=${messageId}`,
+      tag: `channel:${channelId}`,
+    }
   );
 }

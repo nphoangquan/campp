@@ -106,6 +106,7 @@ export function as(world: World, who: Who) {
     post: (url: string, body: object = {}) => auth(request(app).post(url).send(body)),
     patch: (url: string, body: object = {}) => auth(request(app).patch(url).send(body)),
     delete: (url: string) => auth(request(app).delete(url)),
+    put: (url: string, body: object = {}) => auth(request(app).put(url).send(body)),
   };
 }
 

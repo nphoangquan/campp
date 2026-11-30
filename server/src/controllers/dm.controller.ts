@@ -1,8 +1,12 @@
+import { dmMessageSchema } from '../validators/server.validator';
 import mongoose from 'mongoose';
 import { Request, Response } from 'express';
 import { Conversation } from '../models/Conversation';
 import { DirectMessage } from '../models/DirectMessage';
 import { User } from '../models/User';
+import { getIO } from '../socket';
+import { previewText, sendPush } from '../services/push';
+import { dmRefusal } from '../utils/privacy';
 
 function mapInvisibleToOffline<T extends { _id?: unknown; status?: string }>(userId: string, arr: T[]): T[] {
   return arr.map((u) => {
@@ -28,8 +32,23 @@ export async function getConversations(req: Request, res: Response): Promise<voi
       .sort({ updatedAt: -1 })
       .lean();
 
+    // Messages from the other person you haven't read yet, per conversation
+    const counts = await DirectMessage.aggregate<{ _id: mongoose.Types.ObjectId; n: number }>([
+      {
+        $match: {
+          conversationId: { $in: conversations.map((c) => c._id) },
+          authorId: { $ne: new mongoose.Types.ObjectId(userId) },
+          readBy: { $ne: new mongoose.Types.ObjectId(userId) },
+          deleted: { $ne: true },
+        },
+      },
+      { $group: { _id: '$conversationId', n: { $sum: 1 } } },
+    ]);
+    const unread = new Map(counts.map((c) => [String(c._id), c.n]));
+
     const mapped = conversations.map((c) => ({
       ...c,
+      unreadCount: unread.get(String(c._id)) ?? 0,
       participants: mapInvisibleToOffline(
         userId,
         (c as { participants: Array<{ _id?: unknown; status?: string }> }).participants
@@ -54,12 +73,6 @@ export async function getOrCreateConversation(req: Request, res: Response): Prom
       return;
     }
 
-    // Privacy check: does target allow DMs?
-    if (targetUser.allowDMs === false) {
-      res.status(403).json({ error: 'This user has disabled direct messages' });
-      return;
-    }
-
     let conversation = await Conversation.findOne({
       participants: { $all: [userId, targetId], $size: 2 },
     })
@@ -67,6 +80,12 @@ export async function getOrCreateConversation(req: Request, res: Response): Prom
       .lean();
 
     if (!conversation) {
+      // An existing conversation stays readable; starting a new one follows their privacy and blocks
+      const refusal = await dmRefusal(userId, targetId);
+      if (refusal) {
+        res.status(403).json({ error: refusal });
+        return;
+      }
       const created = await Conversation.create({ participants: [userId, targetId] });
       conversation = await Conversation.findById(created._id)
         .populate('participants', 'username displayName avatar banner status')
@@ -141,7 +160,12 @@ export async function getDirectMessages(req: Request, res: Response): Promise<vo
 export async function sendDirectMessage(req: Request, res: Response): Promise<void> {
   const userId = req.user!.userId;
   const { conversationId } = req.params as Record<string, string>;
-  const { content, attachments } = req.body;
+  const parsed = dmMessageSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0].message });
+    return;
+  }
+  const { content, attachments } = parsed.data;
 
   try {
     const conversation = await Conversation.findById(conversationId);
@@ -160,6 +184,12 @@ export async function sendDirectMessage(req: Request, res: Response): Promise<vo
     const hasAttachments = attachments && attachments.length > 0;
     if (!hasContent && !hasAttachments) {
       res.status(400).json({ error: 'Message content or attachments required' });
+      return;
+    }
+    const other = conversation.participants.map(String).find((p) => p !== userId);
+    const refusal = other ? await dmRefusal(userId, other) : null;
+    if (refusal) {
+      res.status(403).json({ error: refusal });
       return;
     }
 
@@ -181,6 +211,21 @@ export async function sendDirectMessage(req: Request, res: Response): Promise<vo
     const populated = await DirectMessage.findById(message._id).populate(
       'authorId',
       'username displayName avatar banner status'
+    );
+
+    // Same as sending over the socket: the open chat updates live, and closed devices get a push
+    getIO()?.to(`dm:${conversationId}`).emit('dmReceived', populated);
+
+    // The other side gets a push on devices where they turned it on, if Camp isn't open
+    const author = populated?.authorId as unknown as { displayName?: string; username?: string } | undefined;
+    void sendPush(
+      conversation.participants.map(String).filter((id) => id !== userId),
+      {
+        title: author?.displayName || author?.username || 'New message',
+        body: previewText(message.content),
+        url: `/channels/@me/${conversation._id}`,
+        tag: `dm:${conversation._id}`,
+      }
     );
 
     res.status(201).json({ message: populated });

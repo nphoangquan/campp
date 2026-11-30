@@ -4,6 +4,7 @@ import { Channel } from '../models/Channel';
 import { Server } from '../models/Server';
 import { getMemberChannelPermissions, hasChannelPermission } from '../utils/channelPermission';
 import { Permissions } from '../utils/permissions';
+import { LIMITS } from '../utils/limits';
 
 export async function toggleReaction(req: Request, res: Response): Promise<void> {
   const { messageId } = req.params;
@@ -45,6 +46,10 @@ export async function toggleReaction(req: Request, res: Response): Promise<void>
         existingReaction.users.push(userId as any);
       }
     } else {
+      if (message.reactions.length >= LIMITS.REACTIONS_PER_MESSAGE) {
+        res.status(400).json({ error: 'This message has too many different reactions' });
+        return;
+      }
       message.reactions.push({ emoji, users: [userId as any] });
     }
 

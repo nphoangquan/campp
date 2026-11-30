@@ -1,0 +1,82 @@
+import webpush from 'web-push';
+import { env } from '../config/env';
+import { PushSubscription } from '../models/PushSubscription';
+import { getIO } from '../socket';
+
+/**
+ * Web push for mentions and DMs, to devices that turned it on. Only sent to people with no Camp
+ * tab connected: an open tab already shows its own notifications. Needs VAPID_PUBLIC_KEY and
+ * VAPID_PRIVATE_KEY (generate with `npx web-push generate-vapid-keys`); without them push is off.
+ */
+let configured = false;
+export function initPush(): void {
+  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
+    console.warn('Web push is off: set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY to turn it on.');
+    return;
+  }
+  const subject =
+    env.VAPID_SUBJECT || (env.CLIENT_URL.startsWith('https://') ? env.CLIENT_URL : 'mailto:admin@camp.local');
+  try {
+    webpush.setVapidDetails(subject, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY);
+    configured = true;
+  } catch (error) {
+    console.error('Web push keys are invalid, push stays off:', (error as Error).message);
+  }
+}
+
+export const pushEnabled = (): boolean => configured;
+export const pushPublicKey = (): string | null => (configured ? env.VAPID_PUBLIC_KEY! : null);
+
+export interface PushPayload {
+  title: string;
+  body: string;
+  /** Where clicking the notification goes, e.g. /channels/@me/<conversationId> */
+  url: string;
+  /** Same tag replaces an earlier notification instead of stacking (one per channel / DM). */
+  tag: string;
+}
+
+/** Readable one-line preview: mentions and custom emoji tokens become words, long text is cut. */
+export function previewText(content: string, fallback = 'Sent an attachment'): string {
+  const text = content
+    .replace(/<@!?[0-9a-f]{24}>/gi, '@someone')
+    .replace(/<@&[0-9a-f]{24}>/gi, '@role')
+    .replace(/<a?:(\w+):[0-9a-f]{24}>/gi, ':$1:')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return fallback;
+  return text.length > 140 ? `${text.slice(0, 139)}…` : text;
+}
+
+async function isConnected(userId: string): Promise<boolean> {
+  const io = getIO();
+  if (!io) return false;
+  const sockets = await io.in(`user:${userId}`).fetchSockets();
+  return sockets.length > 0;
+}
+
+/** Sends to every device of these users who isn't currently connected. Never throws. */
+export async function sendPush(userIds: string[], payload: PushPayload): Promise<void> {
+  if (!configured || userIds.length === 0) return;
+  try {
+    const away: string[] = [];
+    for (const id of new Set(userIds)) if (!(await isConnected(id))) away.push(id);
+    if (!away.length) return;
+    const subs = await PushSubscription.find({ userId: { $in: away } }).lean();
+    const body = JSON.stringify(payload);
+    await Promise.all(
+      subs.map((s) =>
+        webpush
+          .sendNotification({ endpoint: s.endpoint, keys: s.keys }, body, { TTL: 60 * 60 })
+          .catch(async (err: { statusCode?: number }) => {
+            // Gone or expired at the push service: forget this device
+            if (err?.statusCode === 404 || err?.statusCode === 410) {
+              await PushSubscription.deleteOne({ _id: s._id }).catch(() => null);
+            }
+          })
+      )
+    );
+  } catch (error) {
+    console.error('Push send error:', error);
+  }
+}

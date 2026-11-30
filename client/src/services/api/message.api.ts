@@ -28,6 +28,24 @@ export const messageApi = {
     return res.data;
   },
 
+  createPoll: async (
+    channelId: string,
+    data: { question: string; options: string[]; allowMultiple: boolean; durationHours: number }
+  ): Promise<{ message: Message }> => (await apiClient.post(`/channels/${channelId}/polls`, data)).data,
+
+  /** Replaces your vote; an empty list removes it. */
+  votePoll: async (messageId: string, optionIds: string[]): Promise<{ message: Message }> =>
+    (await apiClient.post(`/channels/messages/${messageId}/poll/vote`, { optionIds })).data,
+
+  endPoll: async (messageId: string): Promise<{ message: Message }> =>
+    (await apiClient.post(`/channels/messages/${messageId}/poll/end`)).data,
+
+  /** Earlier versions (oldest first), then the current text. */
+  getEditHistory: async (
+    messageId: string
+  ): Promise<{ versions: { content: string; editedAt: string; current?: boolean }[] }> =>
+    (await apiClient.get(`/channels/messages/${messageId}/edits`)).data,
+
   deleteMessage: async (messageId: string): Promise<void> => {
     await apiClient.delete(`/channels/messages/${messageId}`);
   },
@@ -50,10 +68,12 @@ export const messageApi = {
   searchMessages: async (
     serverId: string,
     query: string,
-    channelId?: string
+    channelId?: string,
+    before?: string
   ): Promise<{ messages: Message[]; query: string }> => {
     const params: Record<string, string> = { q: query };
     if (channelId) params.channelId = channelId;
+    if (before) params.before = before;
     const res = await apiClient.get(`/search/${serverId}`, { params });
     return res.data;
   },
@@ -74,9 +94,6 @@ export const messageApi = {
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       const msg = (err as { error?: string })?.error;
-      if (res.status === 503 && msg?.includes('not configured')) {
-        throw new Error('File upload is not configured. Set CLOUDINARY_* in server .env.');
-      }
       if (res.status === 400 && msg?.includes('No files provided')) {
         throw new Error(
           'Upload failed. Set VITE_API_URL=http://localhost:5000/api in client .env to fix proxy issues.'

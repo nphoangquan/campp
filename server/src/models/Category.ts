@@ -5,6 +5,10 @@ export interface ICategory extends Document {
   serverId: mongoose.Types.ObjectId;
   position: number;
   channels: mongoose.Types.ObjectId[];
+  /** A single emoji shown before the name (optional). */
+  emoji: string;
+  /** Role overrides; channels whose overrides match are "synced" and follow changes here. */
+  permissionOverrides: { roleId: mongoose.Types.ObjectId; allow: number; deny: number }[];
   createdAt: Date;
 }
 
@@ -26,6 +30,15 @@ const categorySchema = new Schema<ICategory>(
       default: 0,
     },
     channels: [{ type: Schema.Types.ObjectId, ref: 'Channel' }],
+    emoji: { type: String, default: '', maxlength: 16 },
+    permissionOverrides: [
+      {
+        _id: false,
+        roleId: { type: Schema.Types.ObjectId, ref: 'Role', required: true },
+        allow: { type: Number, default: 0 },
+        deny: { type: Number, default: 0 },
+      },
+    ],
   },
   { timestamps: true }
 );

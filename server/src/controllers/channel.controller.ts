@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { copyOverrides } from '../utils/overrides';
 import { Server } from '../models/Server';
 import { Category } from '../models/Category';
 import { Channel } from '../models/Channel';
@@ -7,6 +8,8 @@ import { canViewChannel, getMemberAccess, notifyPermissionsChanged } from '../ut
 import { Role } from '../models/Role';
 import { ALL_PERMISSIONS, Permissions } from '../utils/permissions';
 import { createChannelSchema, updateChannelSchema } from '../validators/server.validator';
+import { purgeChannels } from '../utils/cleanup';
+import { LIMITS } from '../utils/limits';
 
 export async function createChannel(req: Request, res: Response): Promise<void> {
   const { serverId } = req.params as Record<string, string>;
@@ -24,15 +27,20 @@ export async function createChannel(req: Request, res: Response): Promise<void> 
       res.status(404).json({ error: 'Server not found' });
       return;
     }
-    if (server.ownerId.toString() !== userId) {
-      res.status(403).json({ error: 'Only the server owner can create channels' });
+    if (!(await getMemberAccess(server, userId)).can(Permissions.MANAGE_CHANNELS)) {
+      res.status(403).json({ error: 'You need Manage Channels to create channels' });
+      return;
+    }
+    if (server.channels.length >= LIMITS.CHANNELS_PER_SERVER) {
+      res.status(400).json({ error: `A server can have up to ${LIMITS.CHANNELS_PER_SERVER} channels.` });
       return;
     }
 
     const { name, type, categoryId } = result.data;
 
+    let category = null;
     if (categoryId) {
-      const category = await Category.findById(categoryId);
+      category = await Category.findById(categoryId);
       if (!category || category.serverId.toString() !== serverId) {
         res.status(400).json({ error: 'Invalid category' });
         return;
@@ -45,6 +53,8 @@ export async function createChannel(req: Request, res: Response): Promise<void> 
       serverId,
       categoryId: categoryId || null,
       position: server.channels.length,
+      // a new channel in a category starts synced with it (private category -> private channel)
+      permissionOverrides: copyOverrides(category?.permissionOverrides),
     });
 
     server.channels.push(channel._id as any);
@@ -81,14 +91,19 @@ export async function updateChannel(req: Request, res: Response): Promise<void> 
     }
 
     const server = await Server.findById(channel.serverId);
-    if (!server || server.ownerId.toString() !== userId) {
-      res.status(403).json({ error: 'Only the server owner can update channels' });
+    if (!server) {
+      res.status(404).json({ error: 'Server not found' });
+      return;
+    }
+    if (!(await getMemberAccess(server, userId)).can(Permissions.MANAGE_CHANNELS)) {
+      res.status(403).json({ error: 'You need Manage Channels to update channels' });
       return;
     }
 
     const updates: Record<string, unknown> = {};
     if (result.data.name !== undefined) updates.name = result.data.name;
     if (result.data.topic !== undefined) updates.topic = result.data.topic;
+    if (result.data.slowModeSeconds !== undefined) updates.slowModeSeconds = result.data.slowModeSeconds;
 
     const updated = await Channel.findByIdAndUpdate(channelId, updates, { returnDocument: 'after' });
     res.json({ channel: updated });
@@ -110,8 +125,12 @@ export async function deleteChannel(req: Request, res: Response): Promise<void> 
     }
 
     const server = await Server.findById(channel.serverId);
-    if (!server || server.ownerId.toString() !== userId) {
-      res.status(403).json({ error: 'Only the server owner can delete channels' });
+    if (!server) {
+      res.status(404).json({ error: 'Server not found' });
+      return;
+    }
+    if (!(await getMemberAccess(server, userId)).can(Permissions.MANAGE_CHANNELS)) {
+      res.status(403).json({ error: 'You need Manage Channels to delete channels' });
       return;
     }
 
@@ -125,6 +144,10 @@ export async function deleteChannel(req: Request, res: Response): Promise<void> 
     }
 
     await Channel.findByIdAndDelete(channelId);
+    // Its threads go with it
+    const threadIds = (await Channel.find({ parentId: channelId }).select('_id').lean()).map((t) => t._id);
+    await Channel.deleteMany({ _id: { $in: threadIds } });
+    void purgeChannels([channelId, ...threadIds]);
     res.json({ message: 'Channel deleted' });
   } catch (error) {
     console.error('Delete channel error:', error);
@@ -149,7 +172,9 @@ export async function getServerChannels(req: Request, res: Response): Promise<vo
     }
 
     const categories = await Category.find({ serverId }).sort('position').populate('channels').lean();
-    const uncategorized = await Channel.find({ serverId, categoryId: null }).sort('position').lean();
+    const uncategorized = await Channel.find({ serverId, categoryId: null, type: { $ne: 'thread' } })
+      .sort('position')
+      .lean();
 
     // Channels you can't view are left out; a category whose channels are all hidden goes too.
     const access = await getMemberAccess(server, userId);
@@ -224,6 +249,8 @@ export async function updateChannelPermissions(req: Request, res: Response): Pro
 
     channel.permissionOverrides = clean as unknown as IChannel['permissionOverrides'];
     await channel.save();
+    // Threads follow their channel's permissions
+    await Channel.updateMany({ parentId: channel._id }, { permissionOverrides: channel.permissionOverrides });
 
     notifyPermissionsChanged(server._id, channelId);
 
@@ -234,13 +261,18 @@ export async function updateChannelPermissions(req: Request, res: Response): Pro
   }
 }
 
+/**
+ * Set the channel order of one category. Body: { categoryId: string | null, order: string[] }:
+ * the full, ordered list of channels that should sit in that category (null = no category).
+ * Channels listed here that were elsewhere move in. Every id must belong to this server.
+ */
 export async function reorderChannels(req: Request, res: Response): Promise<void> {
   const { serverId } = req.params as Record<string, string>;
   const userId = req.user!.userId;
-  const { order } = req.body;
+  const { order, categoryId } = req.body ?? {};
 
-  if (!Array.isArray(order)) {
-    res.status(400).json({ error: 'Order must be an array of channel IDs' });
+  if (!Array.isArray(order) || order.length > 500 || !('categoryId' in (req.body ?? {}))) {
+    res.status(400).json({ error: 'Send { categoryId, order } where order is a list of channel ids' });
     return;
   }
 
@@ -250,21 +282,43 @@ export async function reorderChannels(req: Request, res: Response): Promise<void
       res.status(404).json({ error: 'Server not found' });
       return;
     }
-    if (server.ownerId.toString() !== userId) {
-      res.status(403).json({ error: 'Only the server owner can reorder channels' });
+    if (!(await getMemberAccess(server, userId)).can(Permissions.MANAGE_CHANNELS)) {
+      res.status(403).json({ error: 'You need Manage Channels to reorder channels' });
       return;
     }
 
-    const bulkOps = order.map((channelId: string, i: number) => ({
-      updateOne: {
-        filter: { _id: channelId },
-        update: { $set: { position: i } },
-      },
-    }));
-    if (bulkOps.length > 0) {
-      await Channel.bulkWrite(bulkOps);
+    const ids = order.map(String);
+    if (new Set(ids).size !== ids.length) {
+      res.status(400).json({ error: 'A channel appears twice in the order' });
+      return;
+    }
+    const owned = await Channel.countDocuments({ _id: { $in: ids }, serverId: server._id });
+    if (owned !== ids.length) {
+      res.status(400).json({ error: 'Every channel must belong to this server' });
+      return;
+    }
+    const target = categoryId ? String(categoryId) : null;
+    if (target && !(await Category.exists({ _id: target, serverId: server._id }))) {
+      res.status(400).json({ error: 'That category is not in this server' });
+      return;
     }
 
+    if (ids.length > 0) {
+      await Channel.bulkWrite(
+        ids.map((id, i) => ({
+          updateOne: {
+            filter: { _id: id, serverId: server._id },
+            update: { $set: { position: i, categoryId: target } },
+          },
+        }))
+      );
+      // A category lists its channels in array order: take the moved ones out of every
+      // category, then give the target category exactly this list.
+      await Category.updateMany({ serverId: server._id }, { $pull: { channels: { $in: ids } } });
+    }
+    if (target) await Category.updateOne({ _id: target }, { $set: { channels: ids } });
+
+    notifyPermissionsChanged(server._id);
     res.json({ message: 'Channels reordered' });
   } catch (error) {
     console.error('Reorder channels error:', error);

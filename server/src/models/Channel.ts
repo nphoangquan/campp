@@ -1,6 +1,6 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
-export type ChannelType = 'text' | 'voice';
+export type ChannelType = 'text' | 'voice' | 'thread';
 
 export interface IPermissionOverride {
   roleId: mongoose.Types.ObjectId;
@@ -14,6 +14,14 @@ export interface IChannel extends Document {
   serverId: mongoose.Types.ObjectId;
   categoryId: mongoose.Types.ObjectId | null;
   topic: string;
+  /** Seconds between one person's messages (0 = off); see utils/slowMode.ts. */
+  slowModeSeconds: number;
+  /** Threads only (controllers/thread.controller.ts). */
+  parentId?: mongoose.Types.ObjectId | null;
+  starterMessageId?: mongoose.Types.ObjectId | null;
+  messageCount?: number;
+  lastMessageAt?: Date | null;
+  createdBy?: mongoose.Types.ObjectId | null;
   position: number;
   permissionOverrides: IPermissionOverride[];
   createdAt: Date;
@@ -30,7 +38,7 @@ const channelSchema = new Schema<IChannel>(
     },
     type: {
       type: String,
-      enum: ['text', 'voice'],
+      enum: ['text', 'voice', 'thread'],
       default: 'text',
     },
     serverId: {
@@ -38,6 +46,12 @@ const channelSchema = new Schema<IChannel>(
       ref: 'Server',
       required: true,
     },
+    slowModeSeconds: { type: Number, default: 0, min: 0, max: 21600 },
+    parentId: { type: Schema.Types.ObjectId, ref: 'Channel', default: null },
+    starterMessageId: { type: Schema.Types.ObjectId, ref: 'Message', default: null },
+    messageCount: { type: Number, default: 0 },
+    lastMessageAt: { type: Date, default: null },
+    createdBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     categoryId: {
       type: Schema.Types.ObjectId,
       ref: 'Category',
@@ -64,5 +78,7 @@ const channelSchema = new Schema<IChannel>(
 );
 
 channelSchema.index({ serverId: 1, position: 1 });
+
+channelSchema.index({ parentId: 1, lastMessageAt: -1 });
 
 export const Channel = mongoose.model<IChannel>('Channel', channelSchema);

@@ -1,5 +1,16 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Paperclip, X, FileText, Menu, Check, CheckCheck, Smile, ArrowUp, UserRound, SmilePlus } from '../ui/icons';
+import {
+  Paperclip,
+  X,
+  FileText,
+  ChevronLeft,
+  Check,
+  CheckCheck,
+  Smile,
+  ArrowUp,
+  UserRound,
+  SmilePlus,
+} from '../ui/icons';
 import EmojiPicker from '../emoji/EmojiPicker';
 import EmojiAutocomplete from '../emoji/EmojiAutocomplete';
 import ReactionChips from '../emoji/ReactionChips';
@@ -21,6 +32,9 @@ import MessageSkeleton from '../ui/MessageSkeleton';
 import StatusDot from '../ui/StatusDot';
 import UserProfilePopup, { profileAnchor, type ProfileAnchor } from '../ui/UserProfilePopup';
 import { extractUrls } from '../../utils/extractUrls';
+
+const DM_TYPING_TIMEOUT_MS = 5000;
+import CharCounter, { MESSAGE_MAX } from '../ui/CharCounter';
 import { avatarStyle, nameStyle } from '../../utils/identity';
 
 /** The same clock as the header time without AM/PM, so it fits the gutter on one line (the full time is in its title). */
@@ -118,6 +132,9 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
   const placeCaret = usePendingCaret(inputRef, input);
 
   const otherUser = currentConversation?.participants.find((p) => p._id !== user?._id);
+  const [otherTyping, setOtherTyping] = useState(false);
+  const typingTimer = useRef<number | undefined>(undefined);
+  const lastTypingSent = useRef(0);
   const otherStatus = otherUser?.status === 'invisible' ? 'offline' : otherUser?.status || 'offline';
 
   const loadMessages = useCallback(async () => {
@@ -139,6 +156,7 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
     // joined again automatically after a reconnect
     const leaveRoom = stayInRoom('joinDM', conversationId);
     getSocket()?.emit('markDMRead', conversationId);
+    useDMStore.getState().setUnread(conversationId, 0);
     return () => {
       leaveRoom();
       getSocket()?.emit('leaveDM', conversationId);
@@ -185,11 +203,31 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
       }
     };
 
+    // The other person typing: shown for a few seconds after each signal, cleared when their message lands.
+    const handleTyping = (data: { conversationId: string; userId: string }) => {
+      if (data.conversationId !== conversationId || data.userId === user?._id) return;
+      setOtherTyping(true);
+      window.clearTimeout(typingTimer.current);
+      typingTimer.current = window.setTimeout(() => setOtherTyping(false), DM_TYPING_TIMEOUT_MS);
+    };
+    const stopTypingOnMessage = (m: DirectMessage) => {
+      if (m.conversationId === conversationId && m.authorId?._id !== user?._id) {
+        window.clearTimeout(typingTimer.current);
+        setOtherTyping(false);
+      }
+    };
+
     socket.on('dmReceived', handleDM);
+    socket.on('dmReceived', stopTypingOnMessage);
     socket.on('dmRead', handleDMRead);
+    socket.on('dmTypingStart', handleTyping);
     return () => {
       socket.off('dmReceived', handleDM);
+      socket.off('dmReceived', stopTypingOnMessage);
       socket.off('dmRead', handleDMRead);
+      socket.off('dmTypingStart', handleTyping);
+      window.clearTimeout(typingTimer.current);
+      setOtherTyping(false);
     };
   }, [conversationId, addMessage, updateConversationLastMessage, user?._id]);
 
@@ -197,7 +235,7 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  const canSend = !!input.trim() || pendingAttachments.length > 0;
+  const canSend = (!!input.trim() || pendingAttachments.length > 0) && input.length <= MESSAGE_MAX;
 
   const handleSend = async () => {
     const content = encodeShortcodes(input.trim(), (n) => findCustomEmoji(n));
@@ -275,8 +313,8 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
       {/* Header */}
       <div className="h-12 px-4 flex items-center gap-2.5 bg-surface shadow-[0_1px_0_var(--line)] relative z-[1] shrink-0">
         {showMenuButton && onOpenDMSidebar && (
-          <button onClick={onOpenDMSidebar} className={`${headerBtn} -ml-2`} aria-label="Open direct messages">
-            <Menu className="w-5 h-5" />
+          <button onClick={onOpenDMSidebar} className={`${headerBtn} -ml-2`} aria-label="Back to messages">
+            <ChevronLeft className="w-5 h-5" />
           </button>
         )}
         {otherUser ? (
@@ -487,6 +525,25 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
         <div ref={messagesEndRef} />
       </div>
 
+      <div aria-live="polite" className="h-5 px-5 text-xs text-fg-3 flex items-center gap-1.5">
+        {otherTyping && otherUser && (
+          <>
+            <span className="flex gap-0.5" aria-hidden="true">
+              {[0, 1, 2].map((i) => (
+                <span
+                  key={i}
+                  className="w-1 h-1 rounded-full bg-fg-3 animate-bounce motion-reduce:animate-none"
+                  style={{ animationDelay: `${i * 120}ms` }}
+                />
+              ))}
+            </span>
+            <span>
+              <span className="font-semibold text-fg-2">{otherUser.displayName}</span> is typing…
+            </span>
+          </>
+        )}
+      </div>
+
       {/* Pending attachments */}
       {pendingAttachments.length > 0 && (
         <div className="px-4 pt-2 flex flex-wrap gap-3">
@@ -545,7 +602,15 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
             ref={inputRef}
             type="text"
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              setInput(e.target.value);
+              // tell the other person, at most every 2 s
+              const now = Date.now();
+              if (e.target.value && now - lastTypingSent.current > 2000) {
+                lastTypingSent.current = now;
+                getSocket()?.emit('dmTypingStart', conversationId);
+              }
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
@@ -556,6 +621,7 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
             placeholder={`Message @${otherUser?.displayName || '…'}`}
           />
           <EmojiAutocomplete inputRef={inputRef} value={input} onChange={setInput} />
+          <CharCounter length={input.length} />
           <button
             type="button"
             onClick={(e) => setEmojiAt(emojiAt ? null : (e.currentTarget as HTMLElement).getBoundingClientRect())}

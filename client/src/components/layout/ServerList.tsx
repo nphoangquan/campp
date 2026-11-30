@@ -1,14 +1,23 @@
-import { useState, useEffect } from 'react';
-import { createPortal } from 'react-dom';
-import { Plus, ChevronLeft, X } from '../ui/icons';
+import { useState } from 'react';
+import { Plus, Compass, CheckCheck, UserPlus, Bell, BellOff, Settings, LogOut, Fingerprint } from '../ui/icons';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useServerStore } from '../../stores/useServerStore';
-import { serverApi, type ServerTemplate } from '../../services/api/server.api';
+import { serverApi } from '../../services/api/server.api';
+import CreateServerDialog from './CreateServerDialog';
 import { getSocket } from '../../services/socket/socketService';
 import { toast } from 'sonner';
 import WelcomeScreen from './WelcomeScreen';
 import { useServerSignals } from '../../hooks/useServerSignals';
 import type { ServerData } from '../../types';
+import { useDMStore } from '../../stores/useDMStore';
 import { initials } from '../../utils/identity';
+import { copyText, openContextMenu, type MenuSpec } from '../ui/CampMenu';
+import { useAuthStore } from '../../stores/useAuthStore';
+import { userApi } from '../../services/api/user.api';
+import { SIGNALS_REFRESH_EVENT } from '../../hooks/useServerSignals';
+import { INBOX_REFRESH_EVENT } from '../ui/InboxButton';
+import { inviteUrl } from './InviteDialog';
+import { LEAVE_SERVER_EVENT, OPEN_SERVER_SETTINGS_EVENT } from './ChannelSidebar';
 
 interface Props {
   onSelectServer: (serverId: string) => void;
@@ -17,49 +26,11 @@ interface Props {
 
 export default function ServerList({ onSelectServer, isHome }: Props) {
   const { servers, currentServer, addServer } = useServerStore();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [showModal, setShowModal] = useState(false);
-  const [createStep, setCreateStep] = useState<'template' | 'name'>('template');
-  const [templates, setTemplates] = useState<ServerTemplate[]>([]);
-  const [selectedTemplate, setSelectedTemplate] = useState<ServerTemplate | null>(null);
-  const [serverName, setServerName] = useState('');
-  const [inviteCode, setInviteCode] = useState('');
-  const [isCreating, setIsCreating] = useState(false);
   const [welcomeServer, setWelcomeServer] = useState<ServerData | null>(null);
   const signals = useServerSignals(currentServer?._id);
-
-  useEffect(() => {
-    if (showModal && createStep === 'template') {
-      serverApi
-        .getTemplates()
-        .then(({ templates: t }) => setTemplates(t))
-        .catch(() => setTemplates([]));
-    }
-  }, [showModal, createStep]);
-
-  const handleSelectTemplate = (t: ServerTemplate) => {
-    setSelectedTemplate(t);
-    setCreateStep('name');
-  };
-
-  const handleCreate = async () => {
-    if (!serverName.trim()) return;
-    setIsCreating(true);
-    try {
-      const { server } = await serverApi.createServer(serverName.trim(), selectedTemplate?.id);
-      addServer(server);
-      getSocket()?.emit('joinServer', server._id);
-      onSelectServer(server._id);
-      setShowModal(false);
-      setServerName('');
-      setSelectedTemplate(null);
-      setCreateStep('template');
-      toast.success('Server created. Invite people from its menu.');
-    } catch {
-      toast.error("Couldn't create the server. Try again.");
-    } finally {
-      setIsCreating(false);
-    }
-  };
 
   const extractInviteCode = (input: string): string => {
     const trimmed = input.trim();
@@ -70,20 +41,18 @@ export default function ServerList({ onSelectServer, isHome }: Props) {
     return trimmed;
   };
 
-  const handleJoin = async () => {
-    if (!inviteCode.trim()) return;
-    const code = extractInviteCode(inviteCode);
+  const handleJoin = async (input: string) => {
+    if (!input.trim()) return;
+    const code = extractInviteCode(input);
     if (!code) {
       toast.error('Paste an invite code or link first.');
       return;
     }
-    setIsCreating(true);
     try {
       const { server, alreadyMember } = await serverApi.joinByInvite(code);
       if (alreadyMember) {
         onSelectServer(server._id);
         setShowModal(false);
-        setInviteCode('');
         toast.info('You are already a member of this server');
         return;
       }
@@ -91,15 +60,91 @@ export default function ServerList({ onSelectServer, isHome }: Props) {
       getSocket()?.emit('joinServer', server._id);
       onSelectServer(server._id);
       setShowModal(false);
-      setInviteCode('');
       setWelcomeServer(server);
       toast.success('You joined the server');
     } catch {
       toast.error("That invite doesn't work. It may have expired; ask for a new one.");
-    } finally {
-      setIsCreating(false);
     }
   };
+
+  // Right-click a server on the rail
+  const authUser = useAuthStore((s) => s.user);
+  const setAuthUser = useAuthStore((s) => s.setUser);
+  const serverMenu = (server: ServerData): MenuSpec => {
+    const muted = !!authUser?.mutedServers?.includes(server._id);
+    const isOwner = server.ownerId === authUser?._id;
+    // Opens the server if needed; the sidebar acts only once this server is the open one
+    const goThen = (eventName: string) => {
+      if (currentServer?._id !== server._id) onSelectServer(server._id);
+      window.dispatchEvent(new CustomEvent(eventName, { detail: { serverId: server._id } }));
+    };
+    const markRead = async () => {
+      try {
+        await serverApi.markServerRead(server._id);
+        if (currentServer?._id === server._id) useServerStore.getState().setUnreadCounts({});
+        window.dispatchEvent(new Event(SIGNALS_REFRESH_EVENT));
+        window.dispatchEvent(new Event(INBOX_REFRESH_EVENT));
+        toast.success(`${server.name} is all read`);
+      } catch {
+        toast.error("Couldn't mark it read. Try again.");
+      }
+    };
+    const toggleMute = async () => {
+      try {
+        const { mutedServers } = await userApi.toggleMuteServer(server._id);
+        if (authUser) setAuthUser({ ...authUser, mutedServers });
+        toast.success(mutedServers.includes(server._id) ? `Muted ${server.name}` : `Unmuted ${server.name}`);
+      } catch {
+        toast.error("Couldn't change that. Try again.");
+      }
+    };
+    const copyInvite = async () => {
+      try {
+        const { invite } = await serverApi.createInvite(server._id, 604800, 0);
+        await copyText(inviteUrl(invite.code), 'Invite link');
+      } catch {
+        toast.error("Couldn't make an invite. Try again.");
+      }
+    };
+    return {
+      target: {
+        title: server.name,
+        subtitle: `${server.members?.length ?? 0} members${muted ? ' · muted' : ''}`,
+        visual: (
+          <span className="w-8 h-8 rounded-lg bg-surface overflow-hidden flex items-center justify-center text-[12px] font-semibold">
+            {server.icon ? (
+              <img src={server.icon} alt="" className="w-full h-full object-cover" />
+            ) : (
+              initials(server.name)
+            )}
+          </span>
+        ),
+      },
+      quick: [
+        { label: 'Mark as read', icon: CheckCheck, onSelect: markRead },
+        { label: 'Copy invite link', icon: UserPlus, onSelect: copyInvite },
+        {
+          label: muted ? 'Unmute server' : 'Mute server',
+          icon: muted ? Bell : BellOff,
+          active: muted,
+          onSelect: toggleMute,
+        },
+      ],
+      items: [
+        { label: 'Mark as read', icon: CheckCheck, onSelect: markRead },
+        { label: 'Copy invite link', icon: UserPlus, onSelect: copyInvite },
+        { label: muted ? 'Unmute server' : 'Mute server', icon: muted ? Bell : BellOff, onSelect: toggleMute },
+        'separator',
+        { label: 'Server settings', icon: Settings, onSelect: () => goThen(OPEN_SERVER_SETTINGS_EVENT) },
+        'separator',
+        !isOwner && { label: 'Leave server', icon: LogOut, danger: true, onSelect: () => goThen(LEAVE_SERVER_EVENT) },
+        { label: 'Copy server ID', icon: Fingerprint, dev: true, onSelect: () => copyText(server._id, 'Server ID') },
+      ],
+    };
+  };
+
+  // Unread DMs across conversations: the red count on the Direct messages button
+  const dmUnread = useDMStore((st) => st.conversations.reduce((n, c) => n + (c.unreadCount ?? 0), 0));
 
   return (
     <>
@@ -107,7 +152,7 @@ export default function ServerList({ onSelectServer, isHome }: Props) {
         aria-label="Servers"
         className="w-[72px] shrink-0 bg-rail flex flex-col items-center pt-3 pb-3 gap-2 overflow-y-auto"
       >
-        <RailItem label="Direct messages" active={!!isHome} onClick={() => onSelectServer('')}>
+        <RailItem label="Direct messages" active={!!isHome} mentions={dmUnread} onClick={() => onSelectServer('')}>
           <span className="font-bold text-[18px] leading-none">C</span>
         </RailItem>
 
@@ -124,6 +169,7 @@ export default function ServerList({ onSelectServer, isHome }: Props) {
               unread={!!sig?.unread}
               mentions={sig?.mentions ?? 0}
               onClick={() => onSelectServer(server._id)}
+              onContextMenu={(e) => openContextMenu(e, serverMenu(server))}
             >
               {server.icon ? (
                 <img src={server.icon} alt="" className="w-full h-full object-cover" />
@@ -137,162 +183,29 @@ export default function ServerList({ onSelectServer, isHome }: Props) {
         <RailItem label="Create or join a server" onClick={() => setShowModal(true)} dashed>
           <Plus className="w-5 h-5" strokeWidth={1.75} />
         </RailItem>
+        <RailItem
+          label="Discover servers"
+          active={location.pathname.startsWith('/channels/@discover')}
+          onClick={() => navigate('/channels/@discover')}
+          dashed
+        >
+          <Compass className="w-5 h-5" />
+        </RailItem>
       </nav>
 
-      {/* Create/Join Modal */}
-      {showModal &&
-        createPortal(
-          <div
-            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 px-4"
-            onKeyDown={(e) => {
-              if (e.key !== 'Escape') return;
-              setShowModal(false);
-              setCreateStep('template');
-              setSelectedTemplate(null);
-              setServerName('');
-            }}
-            onClick={() => {
-              setShowModal(false);
-              setCreateStep('template');
-              setSelectedTemplate(null);
-              setServerName('');
-            }}
-          >
-            <div
-              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] p-6 w-full max-w-lg max-h-[85vh] overflow-y-auto animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {createStep === 'template' ? (
-                <>
-                  <div className="flex items-center justify-between mb-1">
-                    <h2 className="text-[20px] font-bold tracking-[-0.01em] text-fg">Create a server</h2>
-                    <button
-                      onClick={() => {
-                        setShowModal(false);
-                        setCreateStep('template');
-                        setSelectedTemplate(null);
-                        setServerName('');
-                      }}
-                      aria-label="Close"
-                      className="w-8 h-8 -mr-1.5 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <p className="text-fg-3 text-sm mb-4">
-                    Start from a template. You can rename and add channels later.
-                  </p>
-                  <div className="grid grid-cols-2 gap-3 mb-6">
-                    {templates.length === 0 ? (
-                      <button
-                        onClick={() =>
-                          handleSelectTemplate({
-                            id: 'default',
-                            name: 'Start from scratch',
-                            description: 'Basic server with general text and voice channels',
-                            categories: [
-                              { name: 'Text Channels', channels: [{ name: 'general', type: 'text' }] },
-                              { name: 'Voice Channels', channels: [{ name: 'General', type: 'voice' }] },
-                            ],
-                          })
-                        }
-                        className="text-left p-4 rounded-xl bg-surface-2 hover:bg-raised transition-colors"
-                      >
-                        <div className="font-medium text-fg text-sm">Start from scratch</div>
-                        <div className="text-fg-3 text-xs">Basic server with general channels</div>
-                      </button>
-                    ) : (
-                      templates.map((t) => (
-                        <button
-                          key={t.id}
-                          onClick={() => handleSelectTemplate(t)}
-                          className="text-left p-4 rounded-xl bg-surface-2 hover:bg-raised transition-colors"
-                        >
-                          <div className="font-medium text-fg text-sm mb-1">{t.name}</div>
-                          <div className="text-fg-3 text-xs line-clamp-2">{t.description}</div>
-                          <div className="mt-2 flex flex-wrap gap-1">
-                            {t.categories.slice(0, 2).map((c) => (
-                              <span key={c.name} className="text-fg-4 text-[11px]">
-                                {c.name}:{' '}
-                                {c.channels.map((ch) => `${ch.type === 'text' ? '#' : ''}${ch.name}`).join(', ')}
-                              </span>
-                            ))}
-                          </div>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <button
-                    onClick={() => setCreateStep('template')}
-                    className="flex items-center gap-1 h-8 -ml-2 px-2 rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 text-sm mb-3 cursor-pointer"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                    Back
-                  </button>
-                  <h2 className="text-[20px] font-bold tracking-[-0.01em] text-fg mb-2">Name your server</h2>
-                  <p className="text-fg-3 text-sm mb-4">
-                    {selectedTemplate ? `Creating from "${selectedTemplate.name}" template` : 'Create a new server'}
-                  </p>
-                  <div className="flex gap-2 mb-6">
-                    <input
-                      type="text"
-                      value={serverName}
-                      onChange={(e) => setServerName(e.target.value)}
-                      className="input flex-1"
-                      placeholder="Server name"
-                      maxLength={100}
-                      onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
-                    />
-                    <button onClick={handleCreate} disabled={isCreating || !serverName.trim()} className="btn-primary">
-                      {isCreating ? 'Creating…' : 'Create'}
-                    </button>
-                  </div>
-                </>
-              )}
-
-              <div className="flex items-center gap-3 mb-6">
-                <div className="flex-1 h-px bg-line" />
-                <span className="text-fg-3 text-[11px] font-semibold uppercase tracking-[0.08em]">or</span>
-                <div className="flex-1 h-px bg-line" />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">
-                  Join with an invite code
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={inviteCode}
-                    onChange={(e) => setInviteCode(e.target.value)}
-                    className="input flex-1"
-                    placeholder="e.g. hbts-2026"
-                    onKeyDown={(e) => e.key === 'Enter' && handleJoin()}
-                  />
-                  <button onClick={handleJoin} disabled={isCreating || !inviteCode.trim()} className="btn-secondary">
-                    Join
-                  </button>
-                </div>
-              </div>
-
-              <button
-                onClick={() => {
-                  setShowModal(false);
-                  setCreateStep('template');
-                  setSelectedTemplate(null);
-                  setServerName('');
-                }}
-                className="btn-ghost w-full mt-4 h-9 py-0"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>,
-          document.body
-        )}
+      {showModal && (
+        <CreateServerDialog
+          onClose={() => setShowModal(false)}
+          onCreated={(server) => {
+            addServer(server);
+            getSocket()?.emit('joinServer', server._id);
+            onSelectServer(server._id);
+            setShowModal(false);
+            toast.success(`${server.name} is ready. Invite people from its menu.`);
+          }}
+          onJoin={handleJoin}
+        />
+      )}
 
       {welcomeServer && <WelcomeScreen server={welcomeServer} onClose={() => setWelcomeServer(null)} />}
     </>
@@ -306,6 +219,7 @@ interface RailItemProps {
   mentions?: number;
   dashed?: boolean;
   onClick: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
   children: React.ReactNode;
 }
 
@@ -314,7 +228,7 @@ interface RailItemProps {
  * a short notch for unread, a tall one for the open server. Mentions add a
  * red count chip.
  */
-function RailItem({ label, active, unread, mentions = 0, dashed, onClick, children }: RailItemProps) {
+function RailItem({ label, active, unread, mentions = 0, dashed, onClick, onContextMenu, children }: RailItemProps) {
   return (
     <div className="group relative w-full flex justify-center">
       <span
@@ -330,6 +244,7 @@ function RailItem({ label, active, unread, mentions = 0, dashed, onClick, childr
       <button
         type="button"
         onClick={onClick}
+        onContextMenu={onContextMenu}
         aria-label={
           label +
           (mentions ? `, ${mentions} ${mentions === 1 ? 'mention' : 'mentions'}` : unread ? ', unread messages' : '')

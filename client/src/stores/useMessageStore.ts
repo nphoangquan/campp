@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import type { Message, Reaction } from '../types';
 
+/** How many channels keep their messages in memory, and how many each keeps once you leave it. */
+const CACHED_CHANNELS = 15;
+const KEEP_PER_CHANNEL = 100;
+
 interface ChannelCache {
   messages: Message[];
   hasMore: boolean;
@@ -8,6 +12,8 @@ interface ChannelCache {
 
 interface MessageState {
   messageCache: Record<string, ChannelCache>;
+  /** Most recently opened first; decides which channel caches survive. */
+  recentChannels: string[];
   currentChannelId: string | null;
   isLoading: boolean;
   setCurrentChannelId: (channelId: string | null) => void;
@@ -50,10 +56,26 @@ const updateMessageInCache = (
 
 export const useMessageStore = create<MessageState>((set, get) => ({
   messageCache: {},
+  recentChannels: [],
   currentChannelId: null,
   isLoading: false,
 
-  setCurrentChannelId: (channelId) => set({ currentChannelId: channelId }),
+  // Switching channels also bounds memory: channels you left keep only their newest messages
+  // (scrolling back reloads older ones) and only the most recently opened channels stay cached.
+  setCurrentChannelId: (channelId) =>
+    set((s) => {
+      const recent = [channelId, ...s.recentChannels.filter((c) => c !== channelId)].filter((c): c is string => !!c);
+      const keep = new Set(recent.slice(0, CACHED_CHANNELS));
+      const messageCache: typeof s.messageCache = {};
+      for (const [cid, data] of Object.entries(s.messageCache)) {
+        if (!keep.has(cid)) continue;
+        messageCache[cid] =
+          cid !== channelId && data.messages.length > KEEP_PER_CHANNEL
+            ? { messages: data.messages.slice(-KEEP_PER_CHANNEL), hasMore: true }
+            : data;
+      }
+      return { currentChannelId: channelId, messageCache, recentChannels: recent.slice(0, CACHED_CHANNELS) };
+    }),
 
   setMessages: (channelId, messages, hasMore) =>
     set((s) => ({

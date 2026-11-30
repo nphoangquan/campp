@@ -1,5 +1,5 @@
 import apiClient from './client';
-import type { AuthResponse, User } from '../../types';
+import type { AuthResponse, TwoFactorChallenge, User } from '../../types';
 
 export const authApi = {
   register: async (data: {
@@ -22,10 +22,14 @@ export const authApi = {
     return res.data;
   },
 
-  login: async (data: { email: string; password: string }): Promise<AuthResponse> => {
-    const res = await apiClient.post<AuthResponse>('/auth/login', data);
+  login: async (data: { email: string; password: string }): Promise<AuthResponse | TwoFactorChallenge> => {
+    const res = await apiClient.post<AuthResponse | TwoFactorChallenge>('/auth/login', data);
     return res.data;
   },
+
+  /** Second half of a two-factor sign-in: the ticket from login plus an app or backup code. */
+  loginTwoFactor: async (ticket: string, code: string): Promise<AuthResponse> =>
+    (await apiClient.post<AuthResponse>('/auth/2fa/login', { ticket, code })).data,
 
   logout: async (): Promise<void> => {
     await apiClient.post('/auth/logout');

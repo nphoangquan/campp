@@ -4,6 +4,8 @@ import { User } from '../../models/User';
 export function registerPresenceHandlers(io: Server, socket: Socket, userId: string): void {
   // Typing indicators
   socket.on('typingStart', (channelId: string) => {
+    // only from people who can see the channel (they're in its room after the joinChannel check)
+    if (!socket.rooms.has(`channel:${channelId}`)) return;
     socket.to(`channel:${channelId}`).emit('typingStart', { channelId, userId });
   });
 
@@ -21,11 +23,6 @@ export function registerPresenceHandlers(io: Server, socket: Socket, userId: str
       io.emit('userStatusChanged', { userId, status });
       socket.emit('initialStatus', { status });
     }
-  });
-
-  // Friend request notifications
-  socket.on('friendRequestSent', (targetUserId: string) => {
-    io.emit('friendRequestUpdate', { targetUserId, fromUserId: userId, type: 'sent' });
   });
 }
 

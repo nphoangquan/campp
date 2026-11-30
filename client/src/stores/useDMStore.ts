@@ -23,6 +23,8 @@ interface DMState {
   updateConversationLastMessage: (conversationId: string, message: DirectMessage) => void;
   updateParticipantStatus: (userId: string, status: string) => void;
   updateReactions: (messageId: string, reactions: { emoji: string; users: string[] }[]) => void;
+  /** Set (n) or add one (undefined) to a conversation's unread count. */
+  setUnread: (conversationId: string, n?: number) => void;
 }
 
 export const useDMStore = create<DMState>((set) => ({
@@ -49,6 +51,12 @@ export const useDMStore = create<DMState>((set) => ({
   setLoading: (loading) => set({ loading }),
   setHasMore: (hasMore) => set({ hasMore }),
   clearMessages: () => set({ messages: [], hasMore: false }),
+  setUnread: (conversationId, n) =>
+    set((s) => ({
+      conversations: s.conversations.map((c) =>
+        c._id === conversationId ? { ...c, unreadCount: n ?? (c.unreadCount ?? 0) + 1 } : c
+      ),
+    })),
   updateReactions: (messageId, reactions) =>
     set((s) => ({
       messages: s.messages.map((m) => (m._id === messageId ? { ...m, reactions } : m)),
@@ -78,6 +86,7 @@ export const useDMStore = create<DMState>((set) => ({
       const mapPart = (p: User) => (String(p._id) === userId ? { ...p, status: status as UserStatus } : p);
       return {
         conversations: s.conversations.map((c) => ({ ...c, participants: c.participants.map(mapPart) })),
+        friends: s.friends.map(mapPart),
         currentConversation: s.currentConversation
           ? { ...s.currentConversation, participants: s.currentConversation.participants.map(mapPart) }
           : s.currentConversation,

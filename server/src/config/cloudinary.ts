@@ -3,7 +3,7 @@ import { env } from './env';
 
 export function initCloudinary(): void {
   if (!env.CLOUDINARY_CLOUD_NAME || !env.CLOUDINARY_API_KEY || !env.CLOUDINARY_API_SECRET) {
-    console.warn('Cloudinary is not configured. File uploads will be disabled.');
+    console.warn('Cloudinary is not configured. Uploads are stored on this server (UPLOAD_DIR, default ./uploads).');
     return;
   }
 

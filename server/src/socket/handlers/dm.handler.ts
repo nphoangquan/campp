@@ -1,6 +1,9 @@
+import { dmMessageSchema } from '../../validators/server.validator';
 import { Server, Socket } from 'socket.io';
 import { Conversation } from '../../models/Conversation';
 import { DirectMessage } from '../../models/DirectMessage';
+import { previewText, sendPush } from '../../services/push';
+import { dmRefusal } from '../../utils/privacy';
 
 const MESSAGE_RATE_LIMIT = 5;
 const MESSAGE_RATE_WINDOW_MS = 5000;
@@ -100,6 +103,12 @@ export function registerDMHandlers(io: Server, socket: Socket, userId: string): 
           callback?.({ success: false, error: 'Rate limit exceeded. Please slow down.' });
           return;
         }
+        const parsed = dmMessageSchema.safeParse(data);
+        if (!parsed.success) {
+          callback?.({ success: false, error: parsed.error.issues[0].message });
+          return;
+        }
+        data = { ...data, ...parsed.data };
 
         const conversation = await Conversation.findById(data.conversationId);
         if (!conversation) {
@@ -117,6 +126,12 @@ export function registerDMHandlers(io: Server, socket: Socket, userId: string): 
         const hasAttachments = data.attachments && data.attachments.length > 0;
         if (!hasContent && !hasAttachments) {
           callback?.({ success: false, error: 'Message content or attachments required' });
+          return;
+        }
+        const other = conversation.participants.map(String).find((p) => p !== userId);
+        const refusal = other ? await dmRefusal(userId, other) : null;
+        if (refusal) {
+          callback?.({ success: false, error: refusal });
           return;
         }
 
@@ -138,6 +153,18 @@ export function registerDMHandlers(io: Server, socket: Socket, userId: string): 
 
         io.to(`dm:${data.conversationId}`).emit('dmReceived', populated);
         callback?.({ success: true, message: populated });
+
+        // The other side gets a push on devices where they turned it on, if Camp isn't open
+        const author = populated?.authorId as unknown as { displayName?: string; username?: string } | undefined;
+        void sendPush(
+          conversation.participants.map(String).filter((id) => id !== userId),
+          {
+            title: author?.displayName || author?.username || 'New message',
+            body: previewText(message.content),
+            url: `/channels/@me/${conversation._id}`,
+            tag: `dm:${conversation._id}`,
+          }
+        );
       } catch (error) {
         console.error('Socket sendDM error:', error);
         callback?.({ success: false, error: 'Failed to send DM' });
@@ -146,11 +173,18 @@ export function registerDMHandlers(io: Server, socket: Socket, userId: string): 
   );
 
   socket.on('dmTypingStart', (conversationId: string) => {
-    socket.to(`dm:${conversationId}`).emit('dmTypingStart', { conversationId, userId });
+    const room = `dm:${conversationId}`;
+    if (socket.rooms.has(room)) socket.to(room).emit('dmTypingStart', { conversationId, userId });
   });
 
   socket.on('markDMRead', async (conversationId: string) => {
     try {
+      // only for people in the conversation; the room check is quick, the lookup covers a
+      // markDMRead that arrives before the joinDM that precedes it has finished
+      if (!socket.rooms.has(`dm:${conversationId}`)) {
+        const conv = await Conversation.findById(conversationId).select('participants');
+        if (!conv?.participants.some((p) => p.toString() === userId)) return;
+      }
       await DirectMessage.updateMany(
         {
           conversationId,

@@ -6,6 +6,9 @@ export interface ServerSignal {
   mentions: number;
 }
 
+/** Ask the rail to recount (after marking things read). */
+export const SIGNALS_REFRESH_EVENT = 'camp:signals-refresh';
+
 const idOf = (v: string | { _id: string } | undefined) => (typeof v === 'string' ? v : v?._id);
 
 /**
@@ -45,9 +48,11 @@ export function useServerSignals(activeServerId?: string | null) {
   useEffect(() => {
     const t = setInterval(refresh, 30000);
     window.addEventListener('focus', refresh);
+    window.addEventListener(SIGNALS_REFRESH_EVENT, refresh);
     return () => {
       clearInterval(t);
       window.removeEventListener('focus', refresh);
+      window.removeEventListener(SIGNALS_REFRESH_EVENT, refresh);
     };
   }, [refresh]);
 

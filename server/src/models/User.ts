@@ -20,6 +20,8 @@ export interface IUser extends Document {
   };
   servers: mongoose.Types.ObjectId[];
   mutedServers: mongoose.Types.ObjectId[];
+  /** People this user blocked (no DMs or friend requests from them; their messages are hidden). */
+  blockedUsers: mongoose.Types.ObjectId[];
   // Privacy settings
   allowDMs: boolean;
   allowFriendRequests: 'everyone' | 'friends_of_friends' | 'none';
@@ -28,6 +30,12 @@ export interface IUser extends Document {
   desktopNotifications: boolean;
   emailVerified: boolean;
   tokenVersion: number;
+  /** Two-factor sign-in (utils/twoFactor.ts); the secret fields are never selected by default. */
+  twoFactorEnabled: boolean;
+  twoFactorSecret?: string;
+  twoFactorPendingSecret?: string;
+  twoFactorBackupCodes?: string[];
+  twoFactorLastStep?: number;
   createdAt: Date;
   updatedAt: Date;
   comparePassword(password: string): Promise<boolean>;
@@ -51,6 +59,12 @@ const userSchema = new Schema<IUser>(
     },
     servers: [{ type: Schema.Types.ObjectId, ref: 'Server' }],
     mutedServers: { type: [Schema.Types.ObjectId], ref: 'Server', default: [] },
+    blockedUsers: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
+    twoFactorEnabled: { type: Boolean, default: false },
+    twoFactorSecret: { type: String, select: false },
+    twoFactorPendingSecret: { type: String, select: false },
+    twoFactorBackupCodes: { type: [String], select: false, default: undefined },
+    twoFactorLastStep: { type: Number, select: false },
     // Privacy
     allowDMs: { type: Boolean, default: true },
     allowFriendRequests: { type: String, enum: ['everyone', 'friends_of_friends', 'none'], default: 'everyone' },

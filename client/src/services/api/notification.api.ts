@@ -23,11 +23,16 @@ export interface UnreadItem {
 
 export const notificationApi = {
   getNotifications: (
-    tab: 'for-you' | 'unreads' | 'mentions'
+    tab: 'for-you' | 'unreads' | 'mentions',
+    before?: string
   ): Promise<{
     notifications?: NotificationItem[];
     unreads?: UnreadItem[];
-  }> => dedupe(`notifications:${tab}`, async () => (await apiClient.get(`/notifications?tab=${tab}`)).data),
+  }> =>
+    dedupe(
+      `notifications:${tab}:${before ?? ''}`,
+      async () => (await apiClient.get('/notifications', { params: { tab, ...(before ? { before } : {}) } })).data
+    ),
 
   getUnreadCount: (): Promise<{ count: number }> =>
     dedupe('notifications:unread-count', async () => (await apiClient.get('/notifications/unread-count')).data),
