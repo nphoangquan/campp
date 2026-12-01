@@ -1,4 +1,6 @@
 import { Request, Response } from 'express';
+import { checkRaid, joinsPausedUntil, pausedMessage } from '../utils/safety';
+import { announceJoin } from './community.controller';
 import mongoose from 'mongoose';
 import { Server } from '../models/Server';
 import { User } from '../models/User';
@@ -103,6 +105,11 @@ export async function joinFromDiscovery(req: Request, res: Response): Promise<vo
       res.status(403).json({ error: 'You are banned from this server' });
       return;
     }
+    const paused = joinsPausedUntil(server);
+    if (paused) {
+      res.status(403).json({ error: pausedMessage(paused), paused: true });
+      return;
+    }
     if (((await User.findById(userId).select('servers').lean())?.servers.length ?? 0) >= LIMITS.SERVERS_PER_USER) {
       res
         .status(400)
@@ -114,12 +121,24 @@ export async function joinFromDiscovery(req: Request, res: Response): Promise<vo
       { _id: server._id, 'members.userId': { $ne: userId } },
       {
         $push: {
-          members: { userId, role: 'member', customRoleIds: [], joinedAt: new Date(), nickname: '', mutedUntil: null },
+          members: {
+            userId,
+            role: 'member',
+            customRoleIds: [],
+            joinedAt: new Date(),
+            nickname: '',
+            mutedUntil: null,
+            joinedVia: { kind: 'discover' },
+          },
         },
       },
       { returnDocument: 'after' }
     );
-    if (updated) await User.findByIdAndUpdate(userId, { $addToSet: { servers: server._id } });
+    if (updated) {
+      await User.findByIdAndUpdate(userId, { $addToSet: { servers: server._id } });
+      void announceJoin(server._id, userId);
+      void checkRaid(server._id);
+    }
     forgetRecommendations(userId);
     res.json({ server: updated ?? server, alreadyMember: !updated });
   } catch (error) {

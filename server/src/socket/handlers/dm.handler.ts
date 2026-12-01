@@ -1,24 +1,10 @@
 import { dmMessageSchema } from '../../validators/server.validator';
+import { sendWait, slowDownMessage } from '../../utils/sendRate';
 import { Server, Socket } from 'socket.io';
 import { Conversation } from '../../models/Conversation';
 import { DirectMessage } from '../../models/DirectMessage';
 import { previewText, sendPush } from '../../services/push';
 import { dmRefusal } from '../../utils/privacy';
-
-const MESSAGE_RATE_LIMIT = 5;
-const MESSAGE_RATE_WINDOW_MS = 5000;
-const dmRateMap = new Map<string, { count: number; resetAt: number }>();
-
-function checkDMRateLimit(userId: string): boolean {
-  const now = Date.now();
-  const entry = dmRateMap.get(userId);
-  if (!entry || now >= entry.resetAt) {
-    dmRateMap.set(userId, { count: 1, resetAt: now + MESSAGE_RATE_WINDOW_MS });
-    return true;
-  }
-  entry.count++;
-  return entry.count <= MESSAGE_RATE_LIMIT;
-}
 
 export function registerDMHandlers(io: Server, socket: Socket, userId: string): void {
   // Only the two people in a conversation get its live messages.
@@ -99,8 +85,9 @@ export function registerDMHandlers(io: Server, socket: Socket, userId: string): 
       callback?: (res: { success: boolean; message?: unknown; error?: string }) => void
     ) => {
       try {
-        if (!checkDMRateLimit(userId)) {
-          callback?.({ success: false, error: 'Rate limit exceeded. Please slow down.' });
+        const tooFast = sendWait(`dm:${userId}`);
+        if (tooFast) {
+          callback?.({ success: false, error: slowDownMessage(tooFast), retryAfter: tooFast, tooFast: true } as never);
           return;
         }
         const parsed = dmMessageSchema.safeParse(data);

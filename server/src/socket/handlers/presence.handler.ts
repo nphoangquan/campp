@@ -49,6 +49,8 @@ export async function handlePresenceConnect(io: Server, socket: Socket, userId: 
 }
 
 export async function handlePresenceDisconnect(io: Server, socket: Socket, userId: string): Promise<void> {
+  // still connected elsewhere (another tab, or a reload that reconnected first): stay as you are
+  if ((await io.in(`user:${userId}`).fetchSockets()).length) return;
   await User.findByIdAndUpdate(userId, { status: 'offline' }).catch(() => null);
   socket.broadcast.emit('userStatusChanged', { userId, status: 'offline' });
 }

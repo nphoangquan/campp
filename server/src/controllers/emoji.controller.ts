@@ -1,7 +1,9 @@
 import { Request, Response } from 'express';
+import { sniff } from '../utils/sniff';
+import { MediaError, processFile } from '../services/media';
+import { UPLOAD_KINDS } from '../config/uploadKinds';
 import { Server } from '../models/Server';
 import { Emoji } from '../models/Emoji';
-import { storeFile } from '../services/storage';
 import { getIO } from '../socket';
 import { getMemberAccess, Permissions } from '../utils/memberPermissions';
 
@@ -95,8 +97,22 @@ export async function createEmoji(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    // Stored as a file (Cloudinary or this server), not as a data URL inside every emoji list
-    const url = await storeFile(bytes, `image/${match[1]}`, 'emoji');
+    // Stored as a file, not as a data URL inside every emoji list; the real bytes decide the type
+    const sniffed = sniff(bytes, `image/${match[1]}`);
+    if (!sniffed || sniffed.kind !== 'image') {
+      res.status(400).json({ error: 'Use a PNG, GIF, WebP or JPEG image.' });
+      return;
+    }
+    let url: string;
+    try {
+      url = (await processFile(bytes, UPLOAD_KINDS.emoji, sniffed, `${name}${sniffed.ext}`)).url;
+    } catch (err) {
+      if (err instanceof MediaError) {
+        res.status(400).json({ error: err.message });
+        return;
+      }
+      throw err;
+    }
 
     const emoji = await Emoji.create({ serverId, name, url, animated: match[1] === 'gif', createdBy: userId });
     broadcast(serverId);

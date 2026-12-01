@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { usePicturePicker } from '../ui/PicturePicker';
+import { toolsApi, type TemplateInfo } from '../../services/api/community.api';
+import { TemplateOutline } from '../settings/TemplatePage';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import {
@@ -40,7 +43,6 @@ import {
   type BlueprintModule,
   type BlueprintRole,
 } from '../../services/api/server.api';
-import { messageApi } from '../../services/api/message.api';
 import { useServerStore } from '../../stores/useServerStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { initials } from '../../utils/identity';
@@ -215,16 +217,35 @@ export default function CreateServerDialog({
   } | null>(null);
   const [group, setGroup] = useState('');
   const [step, setStep] = useState<
-    { kind: 'pick' } | { kind: 'customize'; bp: Blueprint } | { kind: 'remix'; serverId: string }
+    | { kind: 'pick' }
+    | { kind: 'customize'; bp: Blueprint }
+    | { kind: 'remix'; serverId: string }
+    | { kind: 'template'; code: string; info: TemplateInfo }
   >({ kind: 'pick' });
   const [name, setName] = useState('');
   const [icon, setIcon] = useState('');
-  const [uploading, setUploading] = useState(false);
+  const iconPicker = usePicturePicker('server_icon', (url) => setIcon(url));
   const [on, setOn] = useState<string[]>([]);
   const [fresh, setFresh] = useState<string | null>(null);
   const [invite, setInvite] = useState('');
+  const [templateCode, setTemplateCode] = useState('');
+  const openTemplate = async () => {
+    const code = templateCode.trim().replace(/^.*\//, ''); // a pasted link works too
+    if (!code) return;
+    setBusy(true);
+    try {
+      const info = await toolsApi.previewTemplate(code);
+      setStep({ kind: 'template', code, info });
+      setName(info.name.slice(0, 100));
+    } catch (err) {
+      toast.error(
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error || "Couldn't find that template."
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
   const [busy, setBusy] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     serverApi
@@ -268,18 +289,6 @@ export default function CreateServerDialog({
     }
   };
 
-  const uploadIcon = async (file: File) => {
-    setUploading(true);
-    try {
-      const { attachments } = await messageApi.uploadFiles([file]);
-      setIcon(attachments[0].url);
-    } catch (err) {
-      toast.error((err as Error).message || "Couldn't upload the icon.");
-    } finally {
-      setUploading(false);
-    }
-  };
-
   const create = async () => {
     if (!name.trim() || step.kind === 'pick') return;
     setBusy(true);
@@ -287,7 +296,9 @@ export default function CreateServerDialog({
       const { server } = await serverApi.createServer(
         step.kind === 'customize'
           ? { name: name.trim(), templateId: step.bp.id, modules: on, icon: icon || undefined }
-          : { name: name.trim(), remixFrom: step.serverId, icon: icon || undefined }
+          : step.kind === 'template'
+            ? { name: name.trim(), fromTemplate: step.code, icon: icon || undefined }
+            : { name: name.trim(), remixFrom: step.serverId, icon: icon || undefined }
       );
       onCreated(server);
     } catch (err) {
@@ -305,20 +316,14 @@ export default function CreateServerDialog({
     <div className="flex items-end gap-3">
       <button
         type="button"
-        onClick={() => fileRef.current?.click()}
-        disabled={uploading}
+        onClick={iconPicker.open}
+        disabled={iconPicker.busy}
         aria-label={icon ? 'Change the server icon' : 'Add a server icon'}
         className="w-16 h-16 rounded-2xl bg-surface-2 hover:bg-raised overflow-hidden flex items-center justify-center text-fg-3 shrink-0 cursor-pointer disabled:opacity-60"
       >
         {icon ? <img src={icon} alt="" className="w-full h-full object-cover" /> : <ImagePlus className="w-6 h-6" />}
       </button>
-      <input
-        ref={fileRef}
-        type="file"
-        accept="image/png,image/jpeg,image/gif,image/webp"
-        className="hidden"
-        onChange={(e) => e.target.files?.[0] && uploadIcon(e.target.files[0])}
-      />
+      {iconPicker.ui}
       <div className="flex-1 min-w-0">
         <label htmlFor="srv-name" className={label}>
           Server name
@@ -359,14 +364,22 @@ export default function CreateServerDialog({
           )}
           <div className="flex-1 min-w-0">
             <h2 id="create-server-title" className="text-[20px] font-bold tracking-[-0.01em] text-fg">
-              {step.kind === 'pick' ? 'Start a server' : step.kind === 'remix' ? 'Remix a server' : step.bp.name}
+              {step.kind === 'pick'
+                ? 'Start a server'
+                : step.kind === 'remix'
+                  ? 'Remix a server'
+                  : step.kind === 'template'
+                    ? step.info.name
+                    : step.bp.name}
             </h2>
             <p className="text-fg-3 text-sm mt-0.5">
               {step.kind === 'pick'
                 ? 'Pick a blueprint: channels, rules and roles, ready to use. Add modules on the next step.'
                 : step.kind === 'remix'
                   ? 'Copies the categories, channels, roles and permissions. Members and messages stay behind.'
-                  : step.bp.tagline}
+                  : step.kind === 'template'
+                    ? 'A shared setup: its channels, roles and permissions. You start with an empty server.'
+                    : step.bp.tagline}
             </p>
           </div>
           <button
@@ -481,6 +494,32 @@ export default function CreateServerDialog({
               </section>
             )}
 
+            <section className="mt-6">
+              <h3 className="text-sm font-semibold text-fg">Use a template code</h3>
+              <form
+                className="mt-2 flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void openTemplate();
+                }}
+              >
+                <input
+                  value={templateCode}
+                  onChange={(e) => setTemplateCode(e.target.value)}
+                  placeholder="Code someone shared with you"
+                  aria-label="Template code"
+                  className="flex-1 min-w-0 input text-sm px-3 h-10"
+                />
+                <button
+                  type="submit"
+                  disabled={!templateCode.trim() || busy}
+                  className="btn-secondary text-sm disabled:opacity-40"
+                >
+                  Preview
+                </button>
+              </form>
+            </section>
+
             <div className="mt-6 flex items-center gap-3">
               <div className="flex-1 h-px bg-line" />
               <span className="text-fg-4 text-xs font-semibold uppercase tracking-[0.08em]">or join one</span>
@@ -553,6 +592,18 @@ export default function CreateServerDialog({
           </div>
         )}
 
+        {step.kind === 'template' && (
+          <div className="px-6 pb-4 space-y-4 overflow-y-auto">
+            {nameAndIcon}
+            <p className="text-[13px] text-fg-3">
+              Shared by {step.info.creatorName ?? 'someone'}
+              {step.info.description ? `: ${step.info.description}` : ''}. Used {step.info.uses} time
+              {step.info.uses === 1 ? '' : 's'}.
+            </p>
+            <TemplateOutline preview={step.info.preview} />
+          </div>
+        )}
+
         {step.kind === 'remix' && (
           <div className="px-6 pb-4 space-y-4 overflow-y-auto">
             {nameAndIcon}
@@ -576,7 +627,7 @@ export default function CreateServerDialog({
             <button
               type="button"
               onClick={create}
-              disabled={!name.trim() || busy || uploading}
+              disabled={!name.trim() || busy || iconPicker.busy}
               className="btn-primary text-sm disabled:opacity-40"
             >
               {busy ? 'Building…' : 'Create server'}

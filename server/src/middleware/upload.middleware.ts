@@ -8,33 +8,24 @@ export class UnsupportedFileTypeError extends Error {
   }
 }
 
-const storage = multer.memoryStorage();
+// Never trusted: SVG/HTML can carry scripts. Everything else is decided by the file's real bytes
+// in the controller (utils/sniff.ts), not by the type the browser claims.
+const REFUSED = new Set([
+  'image/svg+xml',
+  'text/html',
+  'application/xhtml+xml',
+  'application/javascript',
+  'text/javascript',
+]);
 
 export const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: {
-    fileSize: 10 * 1024 * 1024, // 10MB
+    fileSize: 25 * 1024 * 1024, // the attachment limit for pictures and files; larger videos use /api/media
     files: 5,
   },
   fileFilter: (_req, file, cb) => {
-    const allowedMimes = [
-      'image/jpeg',
-      'image/png',
-      'image/gif',
-      'image/webp',
-      // No SVG: it can carry scripts, and avatars, banners and emoji are all raster images.
-      'video/mp4',
-      'video/webm',
-      'application/pdf',
-      'text/plain',
-      'application/zip',
-      'application/x-rar-compressed',
-    ];
-
-    if (allowedMimes.includes(file.mimetype)) {
-      cb(null, true);
-    } else {
-      cb(new UnsupportedFileTypeError(file.mimetype));
-    }
+    if (REFUSED.has(file.mimetype)) cb(new UnsupportedFileTypeError(file.mimetype));
+    else cb(null, true);
   },
 });

@@ -1,6 +1,5 @@
 import apiClient from './client';
 import { dedupe } from './dedupe';
-import { useAuthStore } from '../../stores/useAuthStore';
 import type { Message, Attachment, Reaction } from '../../types';
 
 export const messageApi = {
@@ -76,31 +75,5 @@ export const messageApi = {
     if (before) params.before = before;
     const res = await apiClient.get(`/search/${serverId}`, { params });
     return res.data;
-  },
-
-  uploadFiles: async (files: File[]): Promise<{ attachments: Attachment[] }> => {
-    if (!files?.length) throw new Error('No files provided');
-    const formData = new FormData();
-    files.forEach((file) => formData.append('files', file, file.name));
-    const baseUrl = import.meta.env.VITE_API_URL || '/api';
-    const uploadUrl = `${baseUrl.replace(/\/$/, '')}/upload`;
-    const token = useAuthStore.getState().accessToken;
-    const res = await fetch(uploadUrl, {
-      method: 'POST',
-      body: formData,
-      credentials: 'include',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      const msg = (err as { error?: string })?.error;
-      if (res.status === 400 && msg?.includes('No files provided')) {
-        throw new Error(
-          'Upload failed. Set VITE_API_URL=http://localhost:5000/api in client .env to fix proxy issues.'
-        );
-      }
-      throw new Error(msg || 'Upload failed');
-    }
-    return res.json();
   },
 };

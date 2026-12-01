@@ -42,6 +42,9 @@ const directMessageSchema = new Schema<IDirectMessage>(
         type: { type: String, enum: ['image', 'video', 'file'], required: true },
         name: { type: String, required: true },
         size: { type: Number, required: true },
+        thumb: String,
+        width: Number,
+        height: Number,
       },
     ],
     readBy: [{ type: Schema.Types.ObjectId, ref: 'User' }],
@@ -59,6 +62,7 @@ const directMessageSchema = new Schema<IDirectMessage>(
 );
 
 directMessageSchema.index({ conversationId: 1, createdAt: -1 });
+directMessageSchema.index({ 'attachments.url': 1 }, { sparse: true });
 directMessageSchema.index({ conversationId: 1, _id: -1 });
 
 export const DirectMessage = mongoose.model<IDirectMessage>('DirectMessage', directMessageSchema);

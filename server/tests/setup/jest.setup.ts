@@ -14,4 +14,4 @@ jest.setTimeout(30000);
 
 // Uploads go to a throwaway folder per worker, never to Cloudinary or ./uploads
 process.env.UPLOAD_DIR = path.join(os.tmpdir(), `campp-test-uploads-${process.env.JEST_WORKER_ID || '1'}`);
-delete process.env.CLOUDINARY_CLOUD_NAME;
+process.env.STORAGE_DRIVER = 'local';

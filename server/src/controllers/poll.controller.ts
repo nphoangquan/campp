@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { enforceAutomod } from '../utils/automod';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { Message } from '../models/Message';
@@ -72,6 +73,11 @@ export async function createPoll(req: Request, res: Response): Promise<void> {
       return;
     }
     const { question, options, allowMultiple, durationHours } = parsed.data;
+    const blocked = await enforceAutomod(ctx.server, ctx.channel, userId, [question, ...options].join(' '));
+    if (blocked) {
+      res.status(422).json({ error: blocked, automod: true });
+      return;
+    }
     const message = await Message.create({
       content: question, // keeps search, previews and notifications meaningful
       authorId: userId,

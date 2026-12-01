@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
+import { ACTIONS, comboKeys, matches, useKeybinds } from '../../utils/keybinds';
 import { createPortal } from 'react-dom';
 import { X } from './icons';
-
-const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
-const MOD = isMac ? '⌘' : 'Ctrl';
 
 /** Only shortcuts that exist in the app today. */
 const GROUPS: { title: string; items: { keys: string[]; label: string }[] }[] = [
@@ -11,9 +9,6 @@ const GROUPS: { title: string; items: { keys: string[]; label: string }[] }[] = 
     title: 'Chat',
     items: [
       { keys: ['Enter'], label: 'Send the message' },
-      { keys: ['Alt', '↑'], label: 'Previous text channel' },
-      { keys: ['Alt', '↓'], label: 'Next text channel' },
-      { keys: [MOD, 'K'], label: 'Search this channel' },
       { keys: ['Esc'], label: 'Cancel a reply or close a panel' },
     ],
   },
@@ -29,7 +24,6 @@ const GROUPS: { title: string; items: { keys: string[]; label: string }[] }[] = 
     title: 'Anywhere',
     items: [
       { keys: ['?'], label: 'Show this list' },
-      { keys: [MOD, '/'], label: 'Show this list, even while typing' },
       { keys: ['Esc'], label: 'Close dialogs, menus and settings' },
     ],
   },
@@ -48,12 +42,13 @@ function Kbd({ children }: { children: string }) {
 /** Keyboard shortcut sheet: "?" (outside text fields) or Ctrl/⌘ + / anywhere, or the user menu. */
 export default function ShortcutSheet() {
   const [open, setOpen] = useState(false);
+  const keymap = useKeybinds((s) => s.map);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
-      if ((e.ctrlKey || e.metaKey) && e.key === '/') {
+      if (matches(e, 'shortcuts')) {
         e.preventDefault();
         setOpen((o) => !o);
       } else if (e.key === '?' && !typing && !e.ctrlKey && !e.metaKey) {
@@ -100,7 +95,16 @@ export default function ShortcutSheet() {
           </button>
         </div>
         <div className="px-6 pb-6 space-y-5">
-          {GROUPS.map((g) => (
+          {[
+            {
+              title: 'Your shortcuts',
+              items: ACTIONS.filter((a) => keymap[a.id]).map((a) => ({
+                label: a.label,
+                keys: comboKeys(keymap[a.id]),
+              })),
+            },
+            ...GROUPS,
+          ].map((g) => (
             <section key={g.title}>
               <h3 className="text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mb-1.5">{g.title}</h3>
               <ul className="divide-y divide-line">
@@ -117,6 +121,7 @@ export default function ShortcutSheet() {
               </ul>
             </section>
           ))}
+          <p className="text-xs text-fg-3">Change your shortcuts in User Settings › Keybinds.</p>
         </div>
       </div>
     </div>,

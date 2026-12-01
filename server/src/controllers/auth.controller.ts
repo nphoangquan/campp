@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { releaseUploads } from '../services/media';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { User } from '../models/User';
@@ -102,7 +103,7 @@ export async function verifyRegistration(req: Request, res: Response): Promise<v
 
   let attempt = otpAttemptStore.get(otpKey);
   if (attempt?.lockedUntil != null && attempt.lockedUntil > now) {
-    res.status(429).json({ error: 'Too many failed attempts. Try again later.' });
+    res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
     return;
   }
   if (attempt?.lockedUntil != null && attempt.lockedUntil <= now) {
@@ -125,7 +126,7 @@ export async function verifyRegistration(req: Request, res: Response): Promise<v
     const next = (attempt?.attempts ?? 0) + 1;
     if (next >= OTP_MAX_ATTEMPTS) {
       otpAttemptStore.set(otpKey, { attempts: next, lockedUntil: now + OTP_LOCKOUT_MS });
-      res.status(429).json({ error: 'Too many failed attempts. Try again later.' });
+      res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
     } else {
       otpAttemptStore.set(otpKey, { attempts: next });
       res.status(400).json({ error: 'Invalid code' });
@@ -368,7 +369,7 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
   const now = Date.now();
   let attempt = otpAttemptStore.get(key);
   if (attempt?.lockedUntil != null && attempt.lockedUntil > now) {
-    res.status(429).json({ error: 'Too many failed attempts. Try again later.' });
+    res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
     return;
   }
   if (attempt?.lockedUntil != null && attempt.lockedUntil <= now) {
@@ -389,7 +390,7 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
     const next = (attempt?.attempts ?? 0) + 1;
     if (next >= OTP_MAX_ATTEMPTS) {
       otpAttemptStore.set(key, { attempts: next, lockedUntil: now + OTP_LOCKOUT_MS });
-      res.status(429).json({ error: 'Too many failed attempts. Try again later.' });
+      res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
     } else {
       otpAttemptStore.set(key, { attempts: next });
       res.status(400).json({ error: 'Invalid code' });
@@ -488,7 +489,7 @@ export async function confirmDeleteAccount(req: Request, res: Response): Promise
 
     let attempt = otpAttemptStore.get(key);
     if (attempt?.lockedUntil != null && attempt.lockedUntil > now) {
-      res.status(429).json({ error: 'Too many failed attempts. Try again later.' });
+      res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
       return;
     }
     if (attempt?.lockedUntil != null && attempt.lockedUntil <= now) {
@@ -506,7 +507,7 @@ export async function confirmDeleteAccount(req: Request, res: Response): Promise
       const next = (attempt?.attempts ?? 0) + 1;
       if (next >= OTP_MAX_ATTEMPTS) {
         otpAttemptStore.set(key, { attempts: next, lockedUntil: now + OTP_LOCKOUT_MS });
-        res.status(429).json({ error: 'Too many failed attempts. Try again later.' });
+        res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
       } else {
         otpAttemptStore.set(key, { attempts: next });
         res.status(400).json({ error: 'Invalid code' });
@@ -517,7 +518,8 @@ export async function confirmDeleteAccount(req: Request, res: Response): Promise
     otpStore.delete(key);
     otpAttemptStore.delete(key);
 
-    await User.findByIdAndDelete(userId);
+    const gone = await User.findByIdAndDelete(userId);
+    await releaseUploads([gone?.avatar ?? '', gone?.banner ?? '']);
     await endSessions(userId);
     res.clearCookie(REFRESH_TOKEN_COOKIE);
     res.json({ message: 'Account deleted successfully' });

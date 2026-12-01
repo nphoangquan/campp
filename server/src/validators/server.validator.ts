@@ -1,6 +1,6 @@
 import { DISCOVERY_CATEGORIES } from '../services/discovery';
 import { SLOW_MODE_STEPS } from '../utils/slowMode';
-import { UPLOAD_URL_PREFIX } from '../services/storage';
+import { storagePublicBase, UPLOAD_URL_PREFIX } from '../services/storage';
 import { z } from 'zod';
 
 export const createServerSchema = z.object({
@@ -10,19 +10,20 @@ export const createServerSchema = z.object({
   modules: z.array(z.string()).max(20).optional(),
   /** Copy the structure of a server you manage instead of using a blueprint. */
   remixFrom: z.string().optional(),
-  icon: z
-    .string()
-    .max(2048)
-    .refine((v) => v === '' || v.startsWith('/api/uploads/') || v.startsWith('https://'), 'Invalid icon')
-    .optional(),
+  /** Start from a template code someone shared */
+  fromTemplate: z.string().trim().max(32).optional(),
+  /** '' or an uploaded server_icon (checked in the controller) */
+  icon: z.string().max(500).optional(),
   description: z.string().trim().max(500).optional(),
 });
 
 export const updateServerSchema = z.object({
   name: z.string().min(1, 'Server name is required').max(100, 'Server name must not exceed 100 characters').optional(),
   description: z.string().max(500).optional(),
-  icon: z.string().optional(),
-  banner: z.string().optional(),
+  /** '' or an uploaded server_icon (checked in the controller) */
+  icon: z.string().max(500).optional(),
+  /** '', a #rrggbb colour, or an uploaded server_banner (checked in the controller) */
+  banner: z.string().max(500).optional(),
   discoverable: z.boolean().optional(),
   category: z.enum(DISCOVERY_CATEGORIES).optional(),
   tags: z
@@ -82,8 +83,16 @@ export const updateChannelSchema = z.object({
 });
 
 /** Only files our own upload endpoint stored (local /api/uploads or Cloudinary), never any URL. */
-export const isStoredUrl = (url: string) =>
-  (url.startsWith(`${UPLOAD_URL_PREFIX}/`) && !url.includes('..') && !url.includes('//', 1)) ||
+/** A file Camp stored: the current store (R2/S3 public URL or /api/uploads), or an older link. */
+export const isStoredUrl = (url: string) => {
+  if (url.includes('..') || /[\s"'<>\\]/.test(url)) return false;
+  const base = storagePublicBase();
+  if (base.startsWith('https://') && url.startsWith(`${base}/`) && !url.slice(base.length + 1).includes('//'))
+    return true;
+  return isLegacyStoredUrl(url);
+};
+const isLegacyStoredUrl = (url: string) =>
+  (url.startsWith(`${UPLOAD_URL_PREFIX}/`) && !url.includes('//', 1)) ||
   /^https:\/\/res\.cloudinary\.com\/[\w-]+\/(image|video|raw)\/upload\//.test(url);
 
 const attachmentSchema = z.object({
@@ -92,6 +101,10 @@ const attachmentSchema = z.object({
   name: z.string().min(1).max(255),
   size: z.number().int().nonnegative(),
   spoiler: z.boolean().optional(),
+  /** smaller copy for the chat (pictures); the full file opens on click */
+  thumb: z.string().max(500).refine(isStoredUrl, 'Attachments must be uploaded first').optional(),
+  width: z.number().int().min(1).max(100_000).optional(),
+  height: z.number().int().min(1).max(100_000).optional(),
 });
 
 export const sendMessageSchema = z.object({

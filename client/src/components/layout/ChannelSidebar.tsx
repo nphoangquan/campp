@@ -1,4 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
+import { isPictureValue } from '../../utils/picture';
+import { matches } from '../../utils/keybinds';
+import { MARK_SERVER_READ_EVENT } from './hotkeyEvents';
+import { channelNotifyItem } from '../../utils/notifyMenu';
 import { createPortal } from 'react-dom';
 import Select from '../ui/controls/Select';
 import {
@@ -147,10 +151,13 @@ export default function ChannelSidebar({
   const [newChannelName, setNewChannelName] = useState('');
   const [newChannelType, setNewChannelType] = useState<'text' | 'voice'>('text');
 
-  // Alt+↑ / Alt+↓ move between text channels, in sidebar order.
+  // Moving between text channels with the keyboard (Settings › Keybinds), in sidebar order:
+  // previous / next, or straight to the next one with unread messages.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      const dir = matches(e, 'nextChannel') ? 1 : matches(e, 'prevChannel') ? -1 : 0;
+      const unread = matches(e, 'nextUnread');
+      if (!dir && !unread) return;
       const st = useServerStore.getState();
       const ordered = [...st.uncategorizedChannels, ...st.categories.flatMap((c) => c.channels || [])].filter(
         (c) => c.type === 'text'
@@ -158,12 +165,26 @@ export default function ChannelSidebar({
       if (ordered.length === 0) return;
       e.preventDefault();
       const i = ordered.findIndex((c) => c._id === st.currentChannel?._id);
-      const next = e.key === 'ArrowDown' ? (i + 1) % ordered.length : (i - 1 + ordered.length) % ordered.length;
+      if (unread) {
+        for (let k = 1; k <= ordered.length; k++) {
+          const c = ordered[(Math.max(i, 0) + k) % ordered.length];
+          if ((st.unreadCounts[c._id] ?? 0) > 0) return st.setCurrentChannel(c);
+        }
+        toast('You’re all caught up here.', { id: 'caught-up' });
+        return;
+      }
+      const next = dir === 1 ? (i + 1) % ordered.length : (i - 1 + ordered.length) % ordered.length;
       st.setCurrentChannel(ordered[i === -1 ? 0 : next]);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+  // "Mark this server as read" from the keyboard
+  useEffect(() => {
+    const onMark = () => void markRead(allChannels());
+    window.addEventListener(MARK_SERVER_READ_EVENT, onMark);
+    return () => window.removeEventListener(MARK_SERVER_READ_EVENT, onMark);
+  });
 
   // Delete confirmation
   const [deleteConfirm, setDeleteConfirm] = useState<{ type: 'channel' | 'category'; id: string; name: string } | null>(
@@ -424,6 +445,7 @@ export default function ChannelSidebar({
             }
           : { label: 'Mark as read', icon: CheckCheck, disabled: !unread, onSelect: () => markRead([ch]) },
         { label: 'Copy link', icon: Link2, onSelect: () => copyText(channelLink(ch), 'Channel link') },
+        !isVoice && channelNotifyItem(ch._id, ch.serverId, ch.name),
         'separator',
         canManageChannels && { label: 'Edit channel', icon: Edit2, onSelect: () => openEditChannel(ch) },
         canEditChannelPerms && { label: 'Permissions', icon: Lock, onSelect: () => setPermTarget(ch) },
@@ -630,10 +652,12 @@ export default function ChannelSidebar({
   };
 
   const shown = (c: Channel) =>
-    !unreadOnly ||
-    c._id === currentChannel?._id ||
-    c._id === voiceChannelId ||
-    (c.type === 'text' ? (unreadCounts[c._id] ?? 0) > 0 : (voiceStates[c._id]?.length ?? 0) > 0);
+    // previewing as a role: only what that role can see
+    (!perms.previewing || perms.inChannel(c)(Permissions.READ_MESSAGES)) &&
+    (!unreadOnly ||
+      c._id === currentChannel?._id ||
+      c._id === voiceChannelId ||
+      (c.type === 'text' ? (unreadCounts[c._id] ?? 0) > 0 : (voiceStates[c._id]?.length ?? 0) > 0));
 
   const renderChannel = (channel: Channel, categoryId: string | null) => {
     const isVoice = channel.type === 'voice';
@@ -768,7 +792,7 @@ export default function ChannelSidebar({
 
   const bannerValue = currentServer?.banner || '';
   const hasBanner = !!bannerValue;
-  const isBannerImage = hasBanner && (bannerValue.startsWith('http://') || bannerValue.startsWith('https://'));
+  const isBannerImage = isPictureValue(bannerValue);
 
   return (
     <div
@@ -887,7 +911,7 @@ export default function ChannelSidebar({
               className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
             >
               <Pencil className="w-4 h-4" />
-              Change nickname
+              Edit server profile
             </button>
             {(canOpenSettings || canManageChannels) && <div className="mx-2.5 my-1 h-px bg-line" />}
             {canOpenSettings && (
@@ -1026,7 +1050,7 @@ export default function ChannelSidebar({
         {categories.map((cat) => {
           const collapsed = collapsedCategories.has(cat._id);
           const visibleChannels = cat.channels.filter(shown);
-          if (unreadOnly && !visibleChannels.length) return null;
+          if ((unreadOnly || perms.previewing) && !visibleChannels.length) return null;
           // A collapsed category still says what's going on inside it
           const unreadIn = cat.channels.reduce((n, c) => n + (c.type === 'text' ? (unreadCounts[c._id] ?? 0) : 0), 0);
           const voiceIn = cat.channels.reduce(

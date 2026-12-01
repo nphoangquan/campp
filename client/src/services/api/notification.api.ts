@@ -3,7 +3,7 @@ import { dedupe } from './dedupe';
 
 export interface NotificationItem {
   _id: string;
-  type: 'mention' | 'everyone' | 'here' | 'dm';
+  type: 'mention' | 'everyone' | 'here' | 'dm' | 'keyword';
   messageId: string;
   channelId: string | { _id: string; name: string };
   serverId?: string | { _id: string; name: string; icon?: string };

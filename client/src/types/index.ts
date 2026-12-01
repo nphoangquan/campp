@@ -5,6 +5,8 @@ export type FriendRequestLevel = 'everyone' | 'friends_of_friends' | 'none';
 export interface User {
   /** Nickname in the open server (member lists only); empty when not set. */
   nickname?: string;
+  /** Picture just for the open server (member lists only); empty = their account avatar. */
+  serverAvatar?: string;
   _id: string;
   username: string;
   email: string;
@@ -17,12 +19,44 @@ export interface User {
   /** People this user blocked; their messages are hidden behind a "Show". */
   blockedUsers?: string[];
   twoFactorEnabled?: boolean;
+  emailVerified?: boolean;
   allowDMs?: boolean;
   allowFriendRequests?: FriendRequestLevel;
   notificationSound?: boolean;
   desktopNotifications?: boolean;
+  notificationPrefs?: NotificationPrefs;
   createdAt: string;
   updatedAt: string;
+}
+
+export type NotifyLevel = 'all' | 'mentions' | 'nothing';
+export interface NotificationPrefs {
+  servers: { serverId: string; level: NotifyLevel; suppressEveryone: boolean }[];
+  channels: { channelId: string; level: NotifyLevel }[];
+  keywords: string[];
+  quietHours: { enabled: boolean; start: string; end: string; timeZone: string };
+}
+
+export type AutomodAction = 'block' | 'block_alert' | 'block_timeout';
+export interface AutomodSettings {
+  enabled: boolean;
+  blockedWords: string[];
+  blockLinks: boolean;
+  allowedDomains: string[];
+  blockInvites: boolean;
+  mentionLimit: number;
+  action: AutomodAction;
+  timeoutMinutes: number;
+  exemptRoleIds: string[];
+}
+
+export interface OnboardingSettings {
+  enabled: boolean;
+  welcomeTitle: string;
+  welcomeMessage: string;
+  rules: string[];
+  requireAgreement: boolean;
+  systemChannelId: string | null;
 }
 
 export interface AuthResponse {
@@ -51,6 +85,16 @@ export interface ServerData {
   discoverable?: boolean;
   category?: string;
   tags?: string[];
+  onboarding?: OnboardingSettings;
+  safety?: {
+    requireVerifiedEmail: boolean;
+    minAccountAgeMinutes: number;
+    minMemberAgeMinutes: number;
+    raidProtection: boolean;
+    raidJoinsPerMinute: number;
+    raidPauseMinutes: number;
+    joinsPausedUntil: string | null;
+  };
   createdAt: string;
   updatedAt: string;
 }
@@ -66,6 +110,7 @@ export interface ServerMember {
   joinedAt: string;
   nickname: string;
   mutedUntil: string | null;
+  rulesAcceptedAt?: string | null;
 }
 
 export interface Category {
@@ -127,6 +172,8 @@ export interface Message {
   mentions?: string[];
   pinned: boolean;
   editedAt: string | null;
+  /** Posted by a webhook: shown with its name and picture and an APP tag */
+  webhook?: { id: string; name: string; avatar: string };
   /** Set on poll messages. */
   poll?: Poll;
   /** Summary of the thread started from this message. */
@@ -155,6 +202,10 @@ export interface Attachment {
   name: string;
   size: number;
   spoiler?: boolean;
+  /** smaller copy shown in the chat (pictures); the full file opens on click */
+  thumb?: string;
+  width?: number;
+  height?: number;
 }
 
 export interface Reaction {
@@ -190,7 +241,8 @@ export interface AuditLogEntry {
   serverId: string;
   action: string;
   moderatorId: { _id: string; username: string; displayName: string };
-  targetId: { _id: string; username: string; displayName: string };
+  /** null for server-wide changes (AutoMod, onboarding settings) */
+  targetId: { _id: string; username: string; displayName: string } | null;
   reason: string;
   metadata: Record<string, unknown>;
   createdAt: string;

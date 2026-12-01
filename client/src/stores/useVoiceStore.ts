@@ -66,6 +66,8 @@ interface VoiceState {
   muted: boolean;
   /** No Speak permission in this channel (or muted by a moderator): mic held off */
   suppressed: boolean;
+  /** Push-to-talk key held right now */
+  pttActive: boolean;
   deafened: boolean;
   cameraEnabled: boolean;
   screenShareEnabled: boolean;
@@ -88,6 +90,7 @@ interface VoiceState {
   setDisconnected: () => void;
   setMuted: (muted: boolean) => void;
   setSuppressed: (suppressed: boolean) => void;
+  setPttActive: (pttActive: boolean) => void;
   setDeafened: (deafened: boolean) => void;
   setCameraEnabled: (enabled: boolean) => void;
   setScreenShareEnabled: (enabled: boolean) => void;
@@ -110,6 +113,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   serverId: null,
   muted: false,
   suppressed: false,
+  pttActive: false,
   deafened: false,
   cameraEnabled: false,
   screenShareEnabled: false,
@@ -154,6 +158,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
     }),
   setMuted: (muted) => set({ muted }),
   setSuppressed: (suppressed) => set({ suppressed }),
+  setPttActive: (pttActive) => set({ pttActive }),
   setDeafened: (deafened) => set({ deafened }),
   setCameraEnabled: (cameraEnabled) => set({ cameraEnabled }),
   setScreenShareEnabled: (screenShareEnabled) => set({ screenShareEnabled }),

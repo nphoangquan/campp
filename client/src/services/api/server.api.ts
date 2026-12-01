@@ -50,6 +50,8 @@ export interface CreateServerInput {
   templateId?: string;
   modules?: string[];
   remixFrom?: string;
+  /** A template code someone shared */
+  fromTemplate?: string;
   icon?: string;
 }
 
@@ -218,6 +220,10 @@ export const serverApi = {
   syncChannelPermissions: async (channelId: string): Promise<void> => {
     await apiClient.post(`/servers/channels/${channelId}/permissions/sync`);
   },
+
+  /** A picture for this server only ('' = back to the account picture) */
+  setServerAvatar: async (serverId: string, avatar: string): Promise<{ avatar: string }> =>
+    (await apiClient.patch(`/servers/${serverId}/members/me/avatar`, { avatar })).data,
 
   updateChannelPermissions: async (
     channelId: string,

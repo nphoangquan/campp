@@ -1,4 +1,5 @@
 import { Mic, MicOff, Headphones, HeadphoneOff, PhoneOff } from '../ui/icons';
+import { useVoiceSettings } from '../../services/voice/voiceSettings';
 import { useVoiceStore } from '../../stores/useVoiceStore';
 import { toggleMute, toggleDeafen, leaveVoiceChannel } from '../../services/voice/webrtcService';
 
@@ -7,7 +8,8 @@ import { toggleMute, toggleDeafen, leaveVoiceChannel } from '../../services/voic
  * Leave shows only while the call view is closed, so there is one Leave on screen at a time.
  */
 export default function VoicePanel({ callVisible = false, onOpen }: { callVisible?: boolean; onOpen?: () => void }) {
-  const { connected, channelName, muted, deafened } = useVoiceStore();
+  const { connected, channelName, muted, deafened, pttActive, suppressed } = useVoiceStore();
+  const { mode, pttKey } = useVoiceSettings();
   if (!connected) return null;
 
   const btn = (on: boolean) =>
@@ -29,7 +31,15 @@ export default function VoicePanel({ callVisible = false, onOpen }: { callVisibl
         className="flex-1 min-w-0 text-left px-1.5 py-1 rounded-lg enabled:hover:bg-raised enabled:cursor-pointer transition-colors"
       >
         <span className="block text-online text-[13px] font-semibold whitespace-nowrap truncate">In voice</span>
-        <span className="block text-fg-3 text-xs truncate">{channelName}</span>
+        <span className="block text-fg-3 text-xs truncate">
+          {channelName}
+          {mode === 'ptt' && !muted && !suppressed && (
+            <span className={pttActive ? 'text-online font-semibold' : ''}>
+              {' · '}
+              {pttActive ? 'Talking' : `Hold ${pttKey.label} to talk`}
+            </span>
+          )}
+        </span>
       </button>
       <button
         onClick={toggleMute}

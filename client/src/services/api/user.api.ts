@@ -1,6 +1,7 @@
 import apiClient from './client';
 import type { User } from '../../types';
 
+import type { NotificationPrefs, NotifyLevel } from '../../types';
 export const userApi = {
   updateProfile: async (data: {
     username?: string;
@@ -27,6 +28,17 @@ export const userApi = {
     const res = await apiClient.patch<{ muted: boolean; mutedServers: string[] }>(
       `/users/me/muted-servers/${serverId}`
     );
+    return res.data;
+  },
+
+  /** Levels per server / channel, keywords, quiet hours (send only what changes) */
+  updateNotificationPrefs: async (data: {
+    server?: { serverId: string; level?: NotifyLevel; suppressEveryone?: boolean };
+    channel?: { channelId: string; level: NotifyLevel | 'default' };
+    keywords?: string[];
+    quietHours?: NotificationPrefs['quietHours'];
+  }): Promise<{ notificationPrefs: NotificationPrefs; mutedServers: string[] }> => {
+    const res = await apiClient.patch('/users/me/notification-prefs', data);
     return res.data;
   },
 

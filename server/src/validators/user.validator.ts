@@ -12,8 +12,10 @@ export const updateProfileSchema = z.object({
     .min(1, 'Display name is required')
     .max(32, 'Display name must not exceed 32 characters')
     .optional(),
-  avatar: z.union([z.string().url(), z.literal('')]).optional(),
-  banner: z.union([z.string().url(), z.string().regex(/^#[0-9A-Fa-f]{6}$/), z.literal('')]).optional(),
+  /** '' or an uploaded picture (checked against the person's uploads in the controller) */
+  avatar: z.string().max(500).optional(),
+  /** '' , a #rrggbb colour, or an uploaded picture */
+  banner: z.string().max(500).optional(),
   activityStatus: z.string().max(128, 'Activity status must not exceed 128 characters').optional(),
 });
 

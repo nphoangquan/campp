@@ -330,8 +330,8 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
             style={avatarStyle(member._id)}
             className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center text-xs font-semibold"
           >
-            {shown.avatar ? (
-              <img src={shown.avatar} alt="" className="w-full h-full object-cover" />
+            {shown.serverAvatar || shown.avatar ? (
+              <img src={shown.serverAvatar || shown.avatar} alt="" className="w-full h-full object-cover" />
             ) : (
               shown.displayName.charAt(0).toUpperCase()
             )}
@@ -470,8 +470,12 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
             style={isOffline ? undefined : avatarStyle(member._id)}
             className={`w-8 h-8 rounded-full flex items-center justify-center overflow-hidden ${isOffline ? 'bg-raised text-fg-4 grayscale' : ''}`}
           >
-            {effectiveMember.avatar ? (
-              <img src={effectiveMember.avatar} alt="" className="w-full h-full object-cover" />
+            {effectiveMember.serverAvatar || effectiveMember.avatar ? (
+              <img
+                src={effectiveMember.serverAvatar || effectiveMember.avatar}
+                alt=""
+                className="w-full h-full object-cover"
+              />
             ) : (
               <span className="text-xs font-semibold">{effectiveMember.displayName.charAt(0).toUpperCase()}</span>
             )}

@@ -1,7 +1,15 @@
 import { useRef, useEffect, useState, useCallback, useLayoutEffect } from 'react';
+import { AttachmentTray, FileCard, pictureBox, useAttachmentUploads } from '../ui/AttachmentUploads';
+import ImageViewer, { type ViewerState } from '../ui/ImageViewer';
+import { matches } from '../../utils/keybinds';
+import StillGif from '../ui/StillGif';
+import { useChatPrefs } from '../../utils/chatPrefs';
+import { OPEN_WELCOME_EVENT } from './WelcomeDialog';
+import { formatClock, gutterClock, useAppearance } from '../../utils/appearance';
 import { createPortal } from 'react-dom';
 import {
   Lock,
+  ArrowRight,
   Hash,
   X,
   Reply,
@@ -9,11 +17,9 @@ import {
   Pin,
   Paperclip,
   Search,
-  FileText,
   Menu,
   Users,
   Eye,
-  EyeOff,
   Trash2,
   Pencil,
   ArrowUp,
@@ -32,7 +38,7 @@ import {
   Volume2,
 } from '../ui/icons';
 import { usePermissions, rolesFor } from '../../hooks/usePermissions';
-import { useServerNames } from '../../hooks/useServerNames';
+import { useServerAvatars, useServerNames } from '../../hooks/useServerNames';
 import { Permissions } from '../../types';
 import InboxButton from '../ui/InboxButton';
 import MentionAutocomplete from '../ui/MentionAutocomplete';
@@ -44,7 +50,7 @@ import { getSocket } from '../../services/socket/socketService';
 import { toast } from 'sonner';
 import { useLocation } from 'react-router-dom';
 import { speakMessage } from '../../services/speech';
-import type { Message, User, Role } from '../../types';
+import type { Attachment, Message, User, Role } from '../../types';
 
 const EMPTY_MESSAGES: Message[] = [];
 import EmojiPicker from '../emoji/EmojiPicker';
@@ -87,14 +93,7 @@ import { copyText, openContextMenu, type MenuSpec } from '../ui/CampMenu';
 import { serverApi } from '../../services/api/server.api';
 import { INSERT_MENTION_EVENT } from '../ui/CampMenu';
 
-/** The same clock as the header time without AM/PM, so it fits the gutter on one line (the full time is in its title). */
-const gutterTime = (d: string) =>
-  new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
-    .formatToParts(new Date(d))
-    .filter((p) => p.type !== 'dayPeriod')
-    .map((p) => p.value)
-    .join('')
-    .trim();
+const gutterTime = gutterClock;
 
 /** Empty states keep the pixel voice: a dithered field and a pixel heading. */
 function EmptyState({
@@ -145,7 +144,10 @@ export default function ChatArea({
 }: Props) {
   const { currentServer, currentChannel, members } = useServerStore();
   const nameOf = useServerNames();
+  const pictureOf = useServerAvatars();
   const perms = usePermissions();
+  const revealAllSpoilers = useChatPrefs((s) => s.revealSpoilers);
+  useAppearance((s) => s.clock); // times follow the 12/24-hour setting
   const currentChannelId = currentChannel?._id ?? null;
   const messages = useMessageStore((s) =>
     currentChannelId ? (s.messageCache[currentChannelId]?.messages ?? EMPTY_MESSAGES) : EMPTY_MESSAGES
@@ -177,7 +179,8 @@ export default function ChatArea({
   }, [currentChannel?._id]);
 
   // Slow mode: when this person may post again in a channel (ms), and a 1 s tick while waiting
-  const [cooldown, setCooldown] = useState<{ channelId: string; until: number } | null>(null);
+  // when this person may post again: slow mode, or "too fast" (5 messages in 5 seconds)
+  const [cooldown, setCooldown] = useState<{ channelId: string; until: number; tooFast?: boolean } | null>(null);
   const [, setTick] = useState(0);
   useEffect(() => {
     if (!cooldown || cooldown.until <= Date.now()) return;
@@ -217,7 +220,7 @@ export default function ChatArea({
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [input, setInput] = useState('');
-  const [isSending, setIsSending] = useState(false);
+  const [, setIsSending] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState('');
   const [shouldAutoScroll, setShouldAutoScroll] = useState(true);
@@ -237,11 +240,9 @@ export default function ChatArea({
   const [isSearching, setIsSearching] = useState(false);
   const [lastSearched, setLastSearched] = useState('');
   const [composerEmoji, setComposerEmoji] = useState<DOMRect | null>(null);
-  const [isUploading, setIsUploading] = useState(false);
-  const [pendingAttachments, setPendingAttachments] = useState<
-    { url: string; type: string; name: string; size: number; spoiler?: boolean }[]
-  >([]);
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [pendingAttachments, setPendingAttachments] = useState<Attachment[]>([]);
+  const uploads = useAttachmentUploads((a) => setPendingAttachments((prev) => [...prev, { ...a, spoiler: false }]));
+  const [viewer, setViewer] = useState<ViewerState | null>(null);
   const [profilePopup, setProfilePopup] = useState<{ user: User; position: ProfileAnchor } | null>(null);
   const [revealedSpoilers, setRevealedSpoilers] = useState<Set<string>>(new Set());
   const [roles, setRoles] = useState<Role[]>([]);
@@ -379,7 +380,7 @@ export default function ChatArea({
         }
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+      if (matches(e, 'search')) {
         e.preventDefault();
         if (currentChannel) {
           setShowSearch((s) => !s);
@@ -437,8 +438,11 @@ export default function ChatArea({
 
   // === Send ===
 
+  // Sends go out one after another in the order typed: Enter always works (the box clears at
+  // once), and a quick run of messages never arrives shuffled or glued together.
+  const sendChain = useRef<Promise<void>>(Promise.resolve());
   const handleSend = async () => {
-    if ((!input.trim() && pendingAttachments.length === 0) || !currentChannel || isSending || !user) return;
+    if ((!input.trim() && pendingAttachments.length === 0) || !currentChannel || !user) return;
     if (cooldownLeft > 0) return;
     if (input.length > MESSAGE_MAX) {
       toast.error(`Messages can be up to ${MESSAGE_MAX} characters. Shorten this one to send it.`);
@@ -476,37 +480,65 @@ export default function ChatArea({
 
     const socket = getSocket();
     if (socket) {
-      socket.emit(
-        'sendMessage',
-        {
-          channelId: currentChannel._id,
-          content,
-          replyTo: replyToMsg?._id,
-          attachments: attachmentsToSend?.map((a) => ({
-            url: a.url,
-            type: a.type,
-            name: a.name,
-            size: a.size,
-            spoiler: a.spoiler || false,
-          })),
-        },
-        (res: { success: boolean; message?: Message; error?: string; retryAfter?: number }) => {
-          if (!res.success) {
-            removeOptimisticMessage(tempId);
-            setInput(content);
-            setReplyingTo(replyToMsg);
-            setPendingAttachments(attachmentsToSend || []);
-            if (res.retryAfter) {
-              setCooldown({ channelId: currentChannel._id, until: Date.now() + res.retryAfter * 1000 });
-            } else if (res.error) toast.error(res.error);
-          } else if (res.message) {
-            replaceOptimisticMessage(tempId, res.message);
-            if (slowSeconds > 0 && !slowExempt) {
-              setCooldown({ channelId: currentChannel._id, until: Date.now() + slowSeconds * 1000 });
-            }
-          }
-          setIsSending(false);
-        }
+      sendChain.current = sendChain.current.then(
+        () =>
+          new Promise<void>((done) => {
+            const giveUp = setTimeout(done, 8000); // never let one lost reply hold the rest
+            socket.emit(
+              'sendMessage',
+              {
+                channelId: currentChannel._id,
+                content,
+                replyTo: replyToMsg?._id,
+                attachments: attachmentsToSend?.map((a) => ({
+                  url: a.url,
+                  type: a.type,
+                  name: a.name,
+                  size: a.size,
+                  spoiler: a.spoiler || false,
+                  thumb: a.thumb,
+                  width: a.width,
+                  height: a.height,
+                })),
+              },
+              (res: {
+                success: boolean;
+                message?: Message;
+                error?: string;
+                retryAfter?: number;
+                tooFast?: boolean;
+              }) => {
+                if (!res.success) {
+                  removeOptimisticMessage(tempId);
+                  setInput((now) => (now.trim() ? now : content));
+                  setReplyingTo(replyToMsg);
+                  setPendingAttachments(attachmentsToSend || []);
+                  if (res.retryAfter) {
+                    setCooldown({
+                      channelId: currentChannel._id,
+                      until: Date.now() + res.retryAfter * 1000,
+                      tooFast: res.tooFast,
+                    });
+                    if (res.tooFast) {
+                      // one gentle reminder, not a stack of errors
+                      toast.warning('Easy there!', {
+                        id: 'too-fast',
+                        description: `You're sending messages quickly. Your message is back in the box, send it again in ${res.retryAfter}s.`,
+                      });
+                    }
+                  } else if (res.error) toast.error(res.error);
+                } else if (res.message) {
+                  replaceOptimisticMessage(tempId, res.message);
+                  if (slowSeconds > 0 && !slowExempt) {
+                    setCooldown({ channelId: currentChannel._id, until: Date.now() + slowSeconds * 1000 });
+                  }
+                }
+                setIsSending(false);
+                clearTimeout(giveUp);
+                done();
+              }
+            );
+          })
       );
     } else {
       removeOptimisticMessage(tempId);
@@ -826,15 +858,7 @@ export default function ChatArea({
       return;
     }
     e.target.value = '';
-    setIsUploading(true);
-    try {
-      const { attachments } = await messageApi.uploadFiles(files);
-      setPendingAttachments((prev) => [...prev, ...attachments.map((a) => ({ ...a, spoiler: false }))]);
-    } catch {
-      toast.error("Couldn't upload that file. Try a smaller one.");
-    } finally {
-      setIsUploading(false);
-    }
+    uploads.add(files);
   };
 
   const removePendingAttachment = (index: number) => {
@@ -847,8 +871,7 @@ export default function ChatArea({
 
   // === Helpers ===
 
-  const formatTime = (dateStr: string) =>
-    new Date(dateStr).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const formatTime = (dateStr: string) => formatClock(dateStr);
 
   const formatDate = (dateStr: string) =>
     new Date(dateStr).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
@@ -956,7 +979,9 @@ export default function ChatArea({
         msg.thread
           ? { label: 'Open thread', icon: MessageSquare, onSelect: () => startThread(msg) }
           : canSendHere && { label: 'Create thread', icon: MessageSquare, onSelect: () => startThread(msg) },
-        own && !msg.poll && { label: 'Edit message', icon: Pencil, hint: 'E', onSelect: () => handleEdit(msg) },
+        own &&
+          !msg.poll &&
+          !msg.webhook && { label: 'Edit message', icon: Pencil, hint: 'E', onSelect: () => handleEdit(msg) },
         'separator',
         msg.content && { label: 'Copy text', icon: Copy, onSelect: () => copyText(msg.content, 'Message text') },
         { label: 'Copy message link', icon: Link2, onSelect: () => copyText(link, 'Message link') },
@@ -1000,7 +1025,8 @@ export default function ChatArea({
       (() => {
         const prev = list[idx - 1];
         if (prev.deleted) return true;
-        const sameAuthor = prev.authorId._id === msg.authorId._id;
+        // a webhook post never groups under its maker's messages (or another webhook's)
+        const sameAuthor = prev.authorId._id === msg.authorId._id && prev.webhook?.name === msg.webhook?.name;
         const timeDiff = new Date(msg.createdAt).getTime() - new Date(prev.createdAt).getTime();
         return !sameAuthor || timeDiff > 5 * 60 * 1000;
       })();
@@ -1032,6 +1058,40 @@ export default function ChatArea({
       );
     }
 
+    // A system line ("… joined the server"): one quiet row, no avatar or actions
+    if (msg.type === 'system') {
+      return (
+        <div
+          key={msg._id}
+          data-msg-id={msg._id}
+          className="msg-row mt-2 px-3 py-1 flex items-center gap-3 text-[13px] text-fg-3"
+        >
+          <span className="w-10 shrink-0 flex justify-center text-online" aria-hidden="true">
+            <ArrowRight className="w-4 h-4" />
+          </span>
+          <span className="min-w-0">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                const author = msg.authorId as User;
+                setProfilePopup({
+                  user: { ...author, status: (author.status || 'offline') as User['status'] },
+                  position: profileAnchor(e),
+                });
+              }}
+              style={nameStyle(msg.authorId._id)}
+              className="font-semibold hover:underline cursor-pointer"
+            >
+              {nameOf(msg.authorId)}
+            </button>{' '}
+            joined the server. Say hi!
+            <span className="ml-2 text-xs text-fg-4 tabular-nums">{formatTime(msg.createdAt)}</span>
+          </span>
+        </div>
+      );
+    }
+
     // Consecutive mentions in one group read as one tinted block: the corners between them
     // stay square, so two tinted rows never show as two separate boxes with a seam.
     const isContinuation = (i: number) => {
@@ -1054,7 +1114,7 @@ export default function ChatArea({
         key={msg._id}
         data-msg-id={msg._id}
         onContextMenu={(e) => !msg._id.startsWith('temp-') && openContextMenu(e, messageMenu(msg, e))}
-        className={`group/msg relative px-3 transition-colors duration-300 ${flashId === msg._id ? 'ring-2 ring-[var(--color-unread)] bg-[color-mix(in_oklab,var(--color-unread)_14%,transparent)]' : ''} ${showHeader ? 'mt-3 pt-1 pb-0.5' : 'py-0.5'} ${
+        className={`group/msg relative px-3 transition-colors duration-300 ${flashId === msg._id ? 'ring-2 ring-[var(--color-unread)] bg-[color-mix(in_oklab,var(--color-unread)_14%,transparent)]' : ''} msg-row ${showHeader ? 'msg-head mt-3 pt-1 pb-0.5' : 'py-0.5'} ${
           tinted
             ? `bg-[var(--mention-tint)] hover:bg-[var(--mention-tint)] ${joinsAbove ? '' : 'rounded-t-lg'} ${joinsBelow ? '' : 'rounded-b-lg'}`
             : 'rounded-lg hover:bg-surface/70'
@@ -1085,7 +1145,19 @@ export default function ChatArea({
         )}
 
         <div className="flex gap-3">
-          {showHeader ? (
+          {showHeader && msg.webhook ? (
+            <span
+              aria-hidden="true"
+              style={avatarStyle(msg.webhook.id)}
+              className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 overflow-hidden"
+            >
+              {msg.webhook.avatar ? (
+                <img src={msg.webhook.avatar} alt="" className="w-full h-full object-cover" />
+              ) : (
+                <span className="text-[15px] font-semibold">{msg.webhook.name.charAt(0).toUpperCase()}</span>
+              )}
+            </span>
+          ) : showHeader ? (
             <button
               type="button"
               onClick={(e) => {
@@ -1100,8 +1172,12 @@ export default function ChatArea({
               style={avatarStyle(msg.authorId._id)}
               className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 cursor-pointer hover:opacity-85 transition-opacity overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-link"
             >
-              {(msg.authorId as User).avatar ? (
-                <img src={(msg.authorId as User).avatar} alt="" className="w-full h-full object-cover" />
+              {pictureOf(msg.authorId._id, (msg.authorId as User).avatar) ? (
+                <img
+                  src={pictureOf(msg.authorId._id, (msg.authorId as User).avatar)}
+                  alt=""
+                  className="w-full h-full object-cover"
+                />
               ) : (
                 <span className="text-[15px] font-semibold">{msg.authorId.displayName?.charAt(0).toUpperCase()}</span>
               )}
@@ -1120,21 +1196,35 @@ export default function ChatArea({
           <div className="flex-1 min-w-0">
             {showHeader && (
               <div className="flex items-baseline gap-2 leading-tight">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const author = msg.authorId as User;
-                    setProfilePopup({
-                      user: { ...author, status: (author.status || 'offline') as User['status'] },
-                      position: profileAnchor(e),
-                    });
-                  }}
-                  style={nameStyle(msg.authorId._id)}
-                  className="font-semibold text-[15px] hover:underline underline-offset-2 cursor-pointer"
-                >
-                  {nameOf(msg.authorId)}
-                </button>
+                {msg.webhook ? (
+                  <span className="inline-flex items-baseline gap-1.5">
+                    <span style={nameStyle(msg.webhook.id)} className="font-semibold text-[15px]">
+                      {msg.webhook.name}
+                    </span>
+                    <span
+                      title="Posted by a webhook"
+                      className="self-center px-1 py-px rounded-[4px] bg-surface-2 text-fg-3 text-[10px] font-bold tracking-[0.06em]"
+                    >
+                      APP
+                    </span>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const author = msg.authorId as User;
+                      setProfilePopup({
+                        user: { ...author, status: (author.status || 'offline') as User['status'] },
+                        position: profileAnchor(e),
+                      });
+                    }}
+                    style={nameStyle(msg.authorId._id)}
+                    className="font-semibold text-[15px] hover:underline underline-offset-2 cursor-pointer"
+                  >
+                    {nameOf(msg.authorId)}
+                  </button>
+                )}
                 <span className="text-fg-4 text-xs tabular-nums">{formatTime(msg.createdAt)}</span>
                 {msg.editedAt && (
                   <button
@@ -1176,7 +1266,7 @@ export default function ChatArea({
                     canEnd={msg.authorId._id === user?._id || canManageMessages}
                   />
                 ) : (
-                  <div className="text-fg text-[15px] leading-[1.55] break-words [overflow-wrap:anywhere]">
+                  <div className="text-fg text-[length:var(--chat-font,15px)] leading-[1.55] break-words [overflow-wrap:anywhere]">
                     <MarkdownContent content={msg.content} />
                   </div>
                 )}
@@ -1217,22 +1307,29 @@ export default function ChatArea({
                 {msg.attachments.map((att, i) => {
                   const spoilerKey = `${msg._id}-${i}`;
                   const isRevealed = revealedSpoilers.has(spoilerKey);
-                  const isSpoiler = att.spoiler && !isRevealed;
+                  const isSpoiler = att.spoiler && !isRevealed && !revealAllSpoilers;
                   return (
                     <div key={i}>
                       {att.type === 'image' ? (
                         <div
+                          style={pictureBox(att, 550, 400)}
                           className={`relative max-w-[550px] max-h-[400px] rounded-xl overflow-hidden cursor-pointer ${isSpoiler ? 'select-none' : ''}`}
                           onClick={() => {
                             if (isSpoiler) {
                               setRevealedSpoilers((prev) => new Set(prev).add(spoilerKey));
                             } else {
-                              setLightboxUrl(att.url);
+                              const pics = msg.attachments.filter((a) => a.type === 'image');
+                              setViewer({
+                                items: pics,
+                                index: pics.indexOf(att),
+                                author: msg.authorId,
+                                sentAt: msg.createdAt,
+                              });
                             }
                           }}
                         >
-                          <img
-                            src={att.url}
+                          <StillGif
+                            src={att.thumb || att.url}
                             alt={att.name}
                             className={`w-full h-full object-contain transition-all ${isSpoiler ? 'blur-2xl pointer-events-none' : 'hover:brightness-110'}`}
                           />
@@ -1245,22 +1342,14 @@ export default function ChatArea({
                           )}
                         </div>
                       ) : att.type === 'video' ? (
-                        <video src={att.url} controls className="max-w-[550px] max-h-[400px] rounded-xl" />
+                        <video
+                          src={att.url}
+                          controls
+                          preload="metadata"
+                          className="max-w-[550px] max-h-[400px] rounded-xl"
+                        />
                       ) : (
-                        <a
-                          href={att.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-2.5 bg-surface px-3 py-2.5 rounded-xl shadow-[var(--shadow-soft)] hover:bg-surface-2 transition-colors"
-                        >
-                          <FileText className="w-5 h-5 text-fg-3" />
-                          <div className="min-w-0">
-                            <span className="text-link text-sm hover:underline block truncate max-w-[300px]">
-                              {att.name}
-                            </span>
-                            <span className="text-fg-4 text-xs">{(att.size / 1024).toFixed(0)} KB</span>
-                          </div>
-                        </a>
+                        <FileCard att={att} />
                       )}
                     </div>
                   );
@@ -1379,7 +1468,7 @@ export default function ChatArea({
                 <Reply className="w-[18px] h-[18px]" />
               </button>
             )}
-            {msg.authorId._id === user?._id && !msg.poll && (
+            {msg.authorId._id === user?._id && !msg.poll && !msg.webhook && (
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -1418,7 +1507,7 @@ export default function ChatArea({
               anchor={moreMenu.rect}
               pinned={!!msg.pinned}
               canPin={canManageMessages}
-              canEdit={msg.authorId._id === user?._id && !msg.poll}
+              canEdit={msg.authorId._id === user?._id && !msg.poll && !msg.webhook}
               canDelete={msg.authorId._id === user?._id || canManageMessages}
               canReport={msg.authorId._id !== user?._id}
               threadLabel={msg.thread ? 'Open thread' : canSendHere ? 'Create thread' : null}
@@ -1722,62 +1811,16 @@ export default function ChatArea({
             )}
           </div>
 
-          {pendingAttachments.length > 0 && (
-            <div className="px-4 pt-2 flex flex-wrap gap-3">
-              {pendingAttachments.map((att, i) => (
-                <div key={i} className="relative group">
-                  <div className="absolute -top-1 right-2 z-10 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <button
-                      onClick={() => togglePendingSpoiler(i)}
-                      className="w-7 h-7 rounded-lg bg-surface shadow-[var(--shadow-soft)] flex items-center justify-center text-fg-2 hover:text-fg cursor-pointer"
-                      title={att.spoiler ? 'Spoiler attachment' : 'Mark as spoiler'}
-                    >
-                      {att.spoiler ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                    <button
-                      onClick={() => removePendingAttachment(i)}
-                      className="w-7 h-7 rounded-lg bg-surface shadow-[var(--shadow-soft)] hover:bg-mention flex items-center justify-center text-fg-2 hover:text-white cursor-pointer"
-                      title="Remove attachment"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <div className="bg-surface rounded-xl overflow-hidden shadow-[var(--shadow-soft)] w-[200px]">
-                    {att.type === 'image' ? (
-                      <div className="relative">
-                        <img
-                          src={att.url}
-                          alt={att.name}
-                          onClick={() => setLightboxUrl(att.url)}
-                          className={`max-w-[200px] max-h-[150px] w-full object-cover cursor-pointer hover:brightness-110 transition-all ${att.spoiler ? 'blur-xl' : ''}`}
-                        />
-                        {att.spoiler && (
-                          <div className="absolute inset-0 flex items-center justify-center bg-black/40 pointer-events-none">
-                            <span className="px-3 py-1 bg-black/80 text-fg text-xs font-semibold rounded-full">
-                              SPOILER
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    ) : att.type === 'video' ? (
-                      <video src={att.url} className="max-w-[200px] max-h-[150px] rounded-lg" muted />
-                    ) : (
-                      <div className="w-[200px] h-[80px] flex items-center gap-3 px-3">
-                        <FileText className="w-8 h-8 text-fg-3 flex-shrink-0" />
-                        <div className="min-w-0">
-                          <span className="text-fg-2 text-sm block truncate">{att.name}</span>
-                          <span className="text-fg-4 text-xs">{(att.size / 1024).toFixed(0)} KB</span>
-                        </div>
-                      </div>
-                    )}
-                    <div className="px-2 py-1.5 border-t border-line">
-                      <span className="text-fg-3 text-xs truncate block">{att.name}</span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+          <AttachmentTray
+            uploading={uploads.items}
+            pending={pendingAttachments}
+            onRemove={removePendingAttachment}
+            onToggleSpoiler={togglePendingSpoiler}
+            onOpen={(i) => {
+              const pics = pendingAttachments.filter((a) => a.type === 'image');
+              setViewer({ items: pics, index: pics.indexOf(pendingAttachments[i]), author: user ?? undefined });
+            }}
+          />
 
           {/* Message input; a reply strip joins its top edge so the two read as one control */}
           <div className="px-4 pb-4 flex-shrink-0">
@@ -1788,23 +1831,53 @@ export default function ChatArea({
               >
                 <Lock aria-hidden="true" className="w-4 h-4 shrink-0" />
                 <span className="truncate">
-                  {perms.mutedUntil
-                    ? `A moderator muted you until ${perms.mutedUntil.toLocaleString(undefined, { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}. You can still read along.`
-                    : `You don't have permission to send messages in #${currentChannel.name}.`}
+                  {perms.pendingVerification ? (
+                    perms.pendingVerification.reason === 'email' ? (
+                      'This server asks members to verify their email before chatting. Check your inbox for the code.'
+                    ) : (
+                      `New here: you can chat ${formatDistanceToNowStrict(perms.pendingVerification.until!, { addSuffix: true })}. Read along until then.`
+                    )
+                  ) : perms.pendingRules ? (
+                    <>
+                      Agree to the server rules to start chatting.{' '}
+                      <button
+                        type="button"
+                        onClick={() => window.dispatchEvent(new Event(OPEN_WELCOME_EVENT))}
+                        className="font-semibold text-fg underline underline-offset-2 cursor-pointer"
+                      >
+                        Read the rules
+                      </button>
+                    </>
+                  ) : perms.mutedUntil ? (
+                    `A moderator muted you until ${perms.mutedUntil.toLocaleString(undefined, { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}. You can still read along.`
+                  ) : (
+                    `You don't have permission to send messages in #${currentChannel.name}.`
+                  )}
                 </span>
               </div>
             ) : (
               <>
-                {slowSeconds > 0 && !slowExempt && (
+                {cooldown?.tooFast && cooldownLeft > 0 && cooldown.channelId === currentChannel._id ? (
                   <p
                     role="status"
-                    className={`mb-1.5 px-1 flex items-center gap-1.5 text-xs tabular-nums ${cooldownLeft ? 'text-fg-2 font-medium' : 'text-fg-4'}`}
+                    className="mb-1.5 px-1 flex items-center gap-1.5 text-xs tabular-nums text-fg-2 font-medium"
                   >
                     <Clock aria-hidden="true" className="w-3.5 h-3.5" />
-                    {cooldownLeft
-                      ? `Slow mode: you can send again in ${formatWait(cooldownLeft)}`
-                      : `Slow mode is on: one message every ${formatWait(slowSeconds)}`}
+                    Sending quickly: you can send again in {formatWait(cooldownLeft)}
                   </p>
+                ) : (
+                  slowSeconds > 0 &&
+                  !slowExempt && (
+                    <p
+                      role="status"
+                      className={`mb-1.5 px-1 flex items-center gap-1.5 text-xs tabular-nums ${cooldownLeft ? 'text-fg-2 font-medium' : 'text-fg-4'}`}
+                    >
+                      <Clock aria-hidden="true" className="w-3.5 h-3.5" />
+                      {cooldownLeft
+                        ? `Slow mode: you can send again in ${formatWait(cooldownLeft)}`
+                        : `Slow mode is on: one message every ${formatWait(slowSeconds)}`}
+                    </p>
+                  )
                 )}
                 <div className="bg-surface shadow-[var(--shadow-soft)] ring-1 ring-line focus-within:ring-line-strong transition-shadow duration-150 rounded-xl">
                   {replyingTo && (
@@ -1832,16 +1905,11 @@ export default function ChatArea({
                     {canAttachHere && (
                       <button
                         onClick={() => fileInputRef.current?.click()}
-                        disabled={isUploading}
                         aria-label="Attach a file"
                         className="w-9 h-9 shrink-0 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-50"
                         title="Attach a file"
                       >
-                        {isUploading ? (
-                          <div className="w-5 h-5 border-2 border-fg-3 border-t-transparent rounded-full animate-spin" />
-                        ) : (
-                          <Paperclip className="w-5 h-5" />
-                        )}
+                        <Paperclip className="w-5 h-5" />
                       </button>
                     )}
                     <button
@@ -1858,7 +1926,7 @@ export default function ChatArea({
                       type="file"
                       multiple
                       className="hidden"
-                      accept="image/*,video/*,.pdf,.txt,.zip,.rar"
+                      accept="image/*,video/*,audio/*,.pdf,.txt,.md,.csv,.json,.zip,.rar,.7z,.docx,.xlsx,.pptx,.odt,.epub"
                       onChange={handleFileSelect}
                     />
                     <input
@@ -2150,34 +2218,7 @@ export default function ChatArea({
       )}
 
       {/* Image lightbox */}
-      {lightboxUrl && (
-        <div
-          className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 cursor-pointer"
-          onClick={() => setLightboxUrl(null)}
-        >
-          <button
-            className="absolute top-4 right-4 text-fg/70 hover:text-fg cursor-pointer"
-            onClick={() => setLightboxUrl(null)}
-          >
-            <X className="w-8 h-8" />
-          </button>
-          <img
-            src={lightboxUrl}
-            alt="Preview"
-            className="max-w-[90vw] max-h-[90vh] object-contain rounded-lg"
-            onClick={(e) => e.stopPropagation()}
-          />
-          <a
-            href={lightboxUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="absolute bottom-4 right-4 h-9 px-4 rounded-lg bg-white/10 text-white text-sm font-medium hover:bg-white/20 transition-colors"
-            onClick={(e) => e.stopPropagation()}
-          >
-            Open original
-          </a>
-        </div>
-      )}
+      {viewer && <ImageViewer state={viewer} onClose={() => setViewer(null)} />}
     </div>
   );
 }

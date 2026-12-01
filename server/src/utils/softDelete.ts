@@ -1,4 +1,5 @@
 import type { HydratedDocument } from 'mongoose';
+import { releaseUploads } from '../services/media';
 import type { IMessage } from '../models/Message';
 import { Notification } from '../models/Notification';
 import { getIO } from '../socket';
@@ -9,6 +10,7 @@ import { getIO } from '../socket';
  * that's gone). The record stays so replies can say "original message was deleted".
  */
 export async function softDeleteMessage(message: HydratedDocument<IMessage>): Promise<void> {
+  await releaseUploads(message.attachments.map((a) => a.url));
   message.deleted = true;
   message.content = '';
   message.set('attachments', []);

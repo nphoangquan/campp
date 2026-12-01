@@ -3,5 +3,5 @@ dist/
 .env
 *.log
 
-# Uploads stored locally when Cloudinary is not configured
+# Uploads stored locally (STORAGE_DRIVER=local)
 uploads/

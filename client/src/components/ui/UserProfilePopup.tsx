@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { isPictureValue } from '../../utils/picture';
 import { createPortal } from 'react-dom';
 import { MessageSquare, UserPlus, X, Pencil, Check, Crown, Ban } from './icons';
 import { useAuthStore } from '../../stores/useAuthStore';
@@ -30,7 +31,7 @@ const STATUS_LABEL: Record<string, string> = {
 
 function bannerStyle(user: User): React.CSSProperties {
   const b = user.banner;
-  if (b && (b.startsWith('http') || b.startsWith('data:'))) {
+  if (isPictureValue(b)) {
     return { backgroundImage: `url(${b})`, backgroundSize: 'cover', backgroundPosition: 'center' };
   }
   if (b) return { backgroundColor: b };

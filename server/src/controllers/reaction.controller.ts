@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { notifyReaction } from '../services/notification.service';
 import { Message } from '../models/Message';
 import { Channel } from '../models/Channel';
 import { Server } from '../models/Server';
@@ -33,6 +34,7 @@ export async function toggleReaction(req: Request, res: Response): Promise<void>
       }
     }
 
+    let added = false;
     const existingReaction = message.reactions.find((r) => r.emoji === emoji);
 
     if (existingReaction) {
@@ -44,6 +46,7 @@ export async function toggleReaction(req: Request, res: Response): Promise<void>
         }
       } else {
         existingReaction.users.push(userId as any);
+        added = true;
       }
     } else {
       if (message.reactions.length >= LIMITS.REACTIONS_PER_MESSAGE) {
@@ -51,9 +54,11 @@ export async function toggleReaction(req: Request, res: Response): Promise<void>
         return;
       }
       message.reactions.push({ emoji, users: [userId as any] });
+      added = true;
     }
 
     await message.save();
+    if (added) void notifyReaction(message, userId, emoji);
     res.json({ reactions: message.reactions, channelId: message.channelId });
   } catch (error) {
     console.error('Toggle reaction error:', error);

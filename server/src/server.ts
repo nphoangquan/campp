@@ -1,4 +1,5 @@
 import { createServer } from 'http';
+import { startUploadCleanup } from './services/media';
 import mongoose from 'mongoose';
 import { Server } from 'socket.io';
 import app from './app';
@@ -29,6 +30,8 @@ async function main() {
   const eventTimer = startEventNotices();
   // mutes in voice lift when they run out (text checks the date on every message)
   const voiceTimer = startVoiceSpeakSweep(io);
+  // uploads started but never finished
+  const uploadTimer = startUploadCleanup();
 
   httpServer.listen(Number(env.PORT), () => {
     console.log(`Server running on port ${env.PORT} (${env.NODE_ENV})`);
@@ -46,6 +49,7 @@ async function main() {
     markShuttingDown();
     clearInterval(eventTimer);
     clearInterval(voiceTimer);
+    clearInterval(uploadTimer);
     console.log(`${signal} received, shutting down…`);
 
     const force = setTimeout(() => {

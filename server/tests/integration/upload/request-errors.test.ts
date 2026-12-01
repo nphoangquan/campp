@@ -3,15 +3,19 @@
  * @description Integration test cho lỗi phía người dùng: upload sai loại / quá nhiều file, JSON hỏng.
  *
  * Trước đây các lỗi này rơi vào errorHandler chung và trả 500 "Internal server error".
- * Giờ phải trả đúng mã (415 / 400) kèm thông báo đọc được. Không cần MongoDB.
+ * Giờ phải trả đúng mã (415 / 400) kèm thông báo đọc được. Cần MongoDB (upload được ghi lại).
  */
 
+import { connectTestDb, disconnectTestDb } from '../../helpers/world';
 import request from 'supertest';
 import app from '../../../src/app';
 import { signAccessToken } from '../../../src/utils/jwt';
 
 const token = signAccessToken({ userId: '0123456789abcdef01234567', email: 'upload@test.local' });
 const auth = { Authorization: `Bearer ${token}` };
+
+beforeAll(connectTestDb);
+afterAll(disconnectTestDb);
 
 describe('upload errors', () => {
   it('refuses SVG files with 415', async () => {

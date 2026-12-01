@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { formatClock, useAppearance } from '../../utils/appearance';
 import { toast } from 'sonner';
 import { ArrowUp, MessageSquare, Trash2, X } from '../ui/icons';
 import MarkdownContent from '../ui/MarkdownContent';
@@ -10,7 +11,7 @@ import { useAuthStore } from '../../stores/useAuthStore';
 import { avatarStyle, nameStyle } from '../../utils/identity';
 import type { Message, ThreadInfo } from '../../types';
 
-const time = (d: string) => new Date(d).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+const time = (d: string) => formatClock(d);
 const day = (d: string) => new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 function Row({
@@ -59,7 +60,7 @@ function Row({
             </span>
           </p>
         )}
-        <div className="text-[14px] leading-[1.5] text-fg break-words [overflow-wrap:anywhere]">
+        <div className="text-[length:calc(var(--chat-font,15px)-1px)] leading-[1.5] text-fg break-words [overflow-wrap:anywhere]">
           <MarkdownContent content={msg.content} />
         </div>
       </div>
@@ -95,6 +96,7 @@ export default function ThreadPanel({
   onClose: () => void;
 }) {
   const me = useAuthStore((s) => s.user);
+  useAppearance((s) => s.clock); // times follow the 12/24-hour setting
   const [thread, setThread] = useState<ThreadInfo | null>(null);
   const [starter, setStarter] = useState<Message | null>(null);
   const [messages, setMessages] = useState<Message[] | null>(null);
@@ -178,6 +180,8 @@ export default function ThreadPanel({
     socket.emit('sendMessage', { channelId: threadId, content }, (res: { success: boolean; error?: string }) => {
       setSending(false);
       if (res.success) setInput('');
+      else if ((res as { tooFast?: boolean }).tooFast)
+        toast.warning('Easy there!', { id: 'too-fast', description: res.error });
       else toast.error(res.error || "Couldn't send. Try again.");
     });
   };

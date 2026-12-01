@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { enforceAutomod } from '../utils/automod';
 import { Request, Response } from 'express';
 import { Message } from '../models/Message';
 import { Channel } from '../models/Channel';
@@ -114,6 +115,11 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
       res.status(429).json({ error: slowModeMessage(wait), retryAfter: wait });
       return;
     }
+    const blocked = await enforceAutomod(server, channel, userId, result.data.content);
+    if (blocked) {
+      res.status(422).json({ error: blocked, automod: true });
+      return;
+    }
 
     // Same mention handling as the socket path, so REST-sent messages reach the inbox too.
     const content = result.data.content;
@@ -191,10 +197,15 @@ export async function editMessage(req: Request, res: Response): Promise<void> {
         res.status(403).json({ error: 'You do not have permission to send messages in this channel' });
         return;
       }
+      const blocked = await enforceAutomod(server, channel, userId, result.data.content);
+      if (blocked) {
+        res.status(422).json({ error: blocked, automod: true });
+        return;
+      }
     }
 
-    if (message.poll) {
-      res.status(400).json({ error: "Polls can't be edited" });
+    if (message.poll || message.webhook) {
+      res.status(400).json({ error: message.poll ? "Polls can't be edited" : "Webhook posts can't be edited" });
       return;
     }
     await applyEdit(message, result.data.content);

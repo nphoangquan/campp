@@ -94,7 +94,7 @@ export async function createReport(req: Request, res: Response): Promise<void> {
 }
 
 /** Members who handle reports (MOD_PERMS) and can read the channel; capped for huge servers. */
-async function moderatorsOf(server: IServer, channel: IChannel): Promise<string[]> {
+export async function moderatorsOf(server: IServer, channel: IChannel): Promise<string[]> {
   const candidates = server.members
     .filter(
       (m) => m.role !== 'member' || (m.customRoleIds?.length ?? 0) > 0 || String(m.userId) === String(server.ownerId)

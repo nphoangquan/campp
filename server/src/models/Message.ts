@@ -15,6 +15,9 @@ export interface IAttachment {
   type: 'image' | 'video' | 'file';
   name: string;
   size: number;
+  thumb?: string;
+  width?: number;
+  height?: number;
   spoiler?: boolean;
 }
 
@@ -41,6 +44,8 @@ export interface IMessage extends Document {
   poll?: IPoll;
   /** Earlier versions, oldest first (not loaded unless asked for). */
   editHistory?: { content: string; editedAt: Date }[];
+  /** Posted by a webhook: shown with its name and picture (authorId is whoever made the webhook) */
+  webhook?: { id: mongoose.Types.ObjectId; name: string; avatar: string };
   deleted: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -85,6 +90,9 @@ const messageSchema = new Schema<IMessage>(
         name: { type: String, required: true },
         size: { type: Number, required: true },
         spoiler: { type: Boolean, default: false },
+        thumb: String,
+        width: Number,
+        height: Number,
       },
     ],
     reactions: [
@@ -126,6 +134,13 @@ const messageSchema = new Schema<IMessage>(
       ),
       default: undefined,
     },
+    webhook: {
+      type: new Schema(
+        { id: { type: Schema.Types.ObjectId, ref: 'Webhook' }, name: String, avatar: String },
+        { _id: false }
+      ),
+      default: undefined,
+    },
     editHistory: {
       type: [{ _id: false, content: { type: String, default: '' }, editedAt: { type: Date, required: true } }],
       default: undefined,
@@ -137,6 +152,9 @@ const messageSchema = new Schema<IMessage>(
 );
 
 messageSchema.index({ channelId: 1, createdAt: -1 });
+// the unused-upload sweep looks files up by URL (services/media.ts)
+messageSchema.index({ 'attachments.url': 1 }, { sparse: true });
+messageSchema.index({ 'webhook.avatar': 1 }, { sparse: true });
 messageSchema.index({ channelId: 1, _id: -1 });
 messageSchema.index({ channelId: 1, deleted: 1, createdAt: -1 });
 messageSchema.index({ serverId: 1 });

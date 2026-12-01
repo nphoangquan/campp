@@ -1,6 +1,6 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
-export type NotificationType = 'mention' | 'everyone' | 'here' | 'dm';
+export type NotificationType = 'mention' | 'everyone' | 'here' | 'dm' | 'keyword';
 
 export interface INotification extends Document {
   userId: mongoose.Types.ObjectId;
@@ -17,7 +17,7 @@ export interface INotification extends Document {
 const notificationSchema = new Schema<INotification>(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
-    type: { type: String, enum: ['mention', 'everyone', 'here', 'dm'], required: true },
+    type: { type: String, enum: ['mention', 'everyone', 'here', 'dm', 'keyword'], required: true },
     messageId: { type: Schema.Types.ObjectId, ref: 'Message', required: true },
     channelId: { type: Schema.Types.ObjectId, ref: 'Channel', required: true },
     serverId: { type: Schema.Types.ObjectId, ref: 'Server', default: null },
