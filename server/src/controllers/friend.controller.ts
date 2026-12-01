@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { User } from '../models/User';
 import { Conversation } from '../models/Conversation';
 import { emitToUser } from '../socket';
+import { eitherBlocked, shareAFriend } from '../utils/privacy';
 
 function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -86,9 +87,13 @@ export async function sendFriendRequestByUsername(req: Request, res: Response): 
       return;
     }
 
-    // Privacy check: does target allow friend requests?
-    if (target.allowFriendRequests === 'none') {
-      res.status(403).json({ error: 'This user is not accepting friend requests' });
+    // Privacy: blocks (either way) and the target's request setting
+    if (
+      eitherBlocked(currentUser, target) ||
+      target.allowFriendRequests === 'none' ||
+      (target.allowFriendRequests === 'friends_of_friends' && !shareAFriend(currentUser, target))
+    ) {
+      res.status(403).json({ error: 'This user is not accepting friend requests from you' });
       return;
     }
 
@@ -136,9 +141,13 @@ export async function sendFriendRequest(req: Request, res: Response): Promise<vo
       return;
     }
 
-    // Privacy check: does target allow friend requests?
-    if (targetUser.allowFriendRequests === 'none') {
-      res.status(403).json({ error: 'This user is not accepting friend requests' });
+    // Privacy: blocks (either way) and the target's request setting
+    if (
+      eitherBlocked(currentUser, targetUser) ||
+      targetUser.allowFriendRequests === 'none' ||
+      (targetUser.allowFriendRequests === 'friends_of_friends' && !shareAFriend(currentUser, targetUser))
+    ) {
+      res.status(403).json({ error: 'This user is not accepting friend requests from you' });
       return;
     }
 

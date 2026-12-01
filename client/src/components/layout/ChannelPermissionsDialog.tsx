@@ -1,21 +1,29 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
-import { Check, Hash, Lock, Volume2, X } from '../ui/icons';
+import { Check, Folder, Hash, Lock, Volume2, X } from '../ui/icons';
 import { Switch } from '../settings/kit';
 import { rolesFor } from '../../hooks/usePermissions';
 import { serverApi } from '../../services/api/server.api';
-import { Permissions, PERMISSION_LABELS, type Channel, type PermissionOverride, type Role } from '../../types';
+import {
+  Permissions,
+  PERMISSION_LABELS,
+  type Category,
+  type Channel,
+  type PermissionOverride,
+  type Role,
+} from '../../types';
 
 const VIEW = Permissions.READ_MESSAGES;
 
 /** The permissions a channel can override, by channel type. */
-const CHANNEL_PERMS: Record<'text' | 'voice', { bit: number; hint: string }[]> = {
+const CHANNEL_PERMS: Record<'text' | 'voice' | 'category', { bit: number; hint: string }[]> = {
   text: [
     { bit: Permissions.READ_MESSAGES, hint: 'See the channel and read its messages.' },
     { bit: Permissions.SEND_MESSAGES, hint: 'Post messages here.' },
     { bit: Permissions.ATTACH_FILES, hint: 'Upload files and images here.' },
     { bit: Permissions.ADD_REACTIONS, hint: 'React to messages here.' },
+    { bit: Permissions.MENTION_EVERYONE, hint: 'Notify everyone with @everyone or @here.' },
     { bit: Permissions.MANAGE_MESSAGES, hint: "Delete and pin other people's messages here." },
   ],
   voice: [
@@ -24,7 +32,27 @@ const CHANNEL_PERMS: Record<'text' | 'voice', { bit: number; hint: string }[]> =
     { bit: Permissions.SPEAK_VOICE, hint: 'Talk once joined.' },
     { bit: Permissions.VIDEO_VOICE, hint: 'Turn on camera or share screen.' },
   ],
+  // A category can set anything its text and voice channels can
+  category: [
+    { bit: Permissions.READ_MESSAGES, hint: 'See the category and its channels.' },
+    { bit: Permissions.SEND_MESSAGES, hint: 'Post in its text channels.' },
+    { bit: Permissions.ATTACH_FILES, hint: 'Upload files in its text channels.' },
+    { bit: Permissions.ADD_REACTIONS, hint: 'React in its text channels.' },
+    { bit: Permissions.MENTION_EVERYONE, hint: 'Use @everyone and @here in it.' },
+    { bit: Permissions.MANAGE_MESSAGES, hint: "Delete and pin other people's messages in it." },
+    { bit: Permissions.CONNECT_VOICE, hint: 'Join its voice rooms.' },
+    { bit: Permissions.SPEAK_VOICE, hint: 'Talk in its voice rooms.' },
+    { bit: Permissions.VIDEO_VOICE, hint: 'Use camera or screen share in its voice rooms.' },
+  ],
 };
+
+/** Same overrides regardless of order: a channel "synced" with its category. */
+export function sameOverrides(a: PermissionOverride[] = [], b: PermissionOverride[] = []): boolean {
+  if (a.length !== b.length) return false;
+  const key = (o: PermissionOverride) => `${String(o.roleId)}:${o.allow}:${o.deny}`;
+  const set = new Set(a.map(key));
+  return b.every((o) => set.has(key(o)));
+}
 
 type State = 'deny' | 'inherit' | 'allow';
 type Draft = Record<string, { allow: number; deny: number }>;
@@ -57,7 +85,7 @@ export function useEveryoneRoleId(serverId: string | undefined): string | null {
   return id;
 }
 
-function toDraft(channel: Channel): Draft {
+function toDraft(channel: { permissionOverrides?: PermissionOverride[] }): Draft {
   const d: Draft = {};
   for (const o of channel.permissionOverrides ?? []) d[String(o.roleId)] = { allow: o.allow, deny: o.deny };
   return d;
@@ -93,13 +121,47 @@ const same = (a: Draft, b: Draft) => {
  * see it, and per-role deny / default / allow for what the channel can override.
  * Administrators and the owner always see every channel.
  */
-export default function ChannelPermissionsDialog({ channel, onClose }: { channel: Channel; onClose: () => void }) {
+export default function ChannelPermissionsDialog({
+  channel: channelProp,
+  category,
+  parentCategory,
+  onClose,
+}: {
+  channel?: Channel;
+  /** Edit a category's permissions instead of a channel's */
+  category?: Category;
+  /** The channel's category, for the "synced" note */
+  parentCategory?: Category | null;
+  onClose: () => void;
+}) {
+  // One shape for both: a category acts like a channel of type 'category'
+  const channel = (channelProp ?? {
+    _id: category!._id,
+    name: category!.name,
+    serverId: category!.serverId,
+    type: 'category',
+    permissionOverrides: category!.permissionOverrides ?? [],
+  }) as Channel & { type: Channel['type'] | 'category' };
+  const isCategory = !channelProp;
   const [roles, setRoles] = useState<Role[] | null>(null);
   const [draft, setDraft] = useState<Draft>(() => toDraft(channel));
   const [selected, setSelected] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const initial = useMemo(() => toDraft(channel), [channel]);
-  const kind = channel.type === 'voice' ? 'voice' : 'text';
+  const kind = isCategory ? 'category' : channel.type === 'voice' ? 'voice' : 'text';
+  const synced =
+    !isCategory && parentCategory
+      ? sameOverrides(channel.permissionOverrides, parentCategory.permissionOverrides)
+      : null;
+  const syncNow = async () => {
+    try {
+      await serverApi.syncChannelPermissions(channel._id);
+      toast.success(`#${channel.name} now follows ${parentCategory?.name}`);
+      onClose();
+    } catch {
+      toast.error("Couldn't sync. Try again.");
+    }
+  };
 
   useEffect(() => {
     rolesFor(channel.serverId)
@@ -136,8 +198,15 @@ export default function ChannelPermissionsDialog({ channel, onClose }: { channel
       const overrides: PermissionOverride[] = Object.entries(draft)
         .filter(([, o]) => o.allow || o.deny)
         .map(([roleId, o]) => ({ roleId, allow: o.allow, deny: o.deny }));
-      await serverApi.updateChannelPermissions(channel._id, overrides);
-      toast.success(`Saved permissions for ${channel.type === 'voice' ? '' : '#'}${channel.name}`);
+      if (isCategory) {
+        const r = await serverApi.updateCategoryPermissions(channel._id, overrides);
+        toast.success(
+          `Saved permissions for ${channel.name}${r.syncedChannels ? `; ${r.syncedChannels} synced channel${r.syncedChannels === 1 ? '' : 's'} followed` : ''}`
+        );
+      } else {
+        await serverApi.updateChannelPermissions(channel._id, overrides);
+        toast.success(`Saved permissions for ${channel.type === 'voice' ? '' : '#'}${channel.name}`);
+      }
       onClose();
     } catch (err) {
       toast.error(
@@ -148,7 +217,7 @@ export default function ChannelPermissionsDialog({ channel, onClose }: { channel
     }
   };
 
-  const ChannelIcon = channel.type === 'voice' ? Volume2 : Hash;
+  const ChannelIcon = isCategory ? Folder : channel.type === 'voice' ? Volume2 : Hash;
   const sel = roles?.find((r) => r._id === selected) ?? null;
 
   return createPortal(
@@ -167,7 +236,7 @@ export default function ChannelPermissionsDialog({ channel, onClose }: { channel
         <div className="flex items-start justify-between gap-3 pl-6 pr-4 pt-5 pb-3 shrink-0">
           <div className="min-w-0">
             <h2 id="chperm-title" className="text-fg font-bold text-[18px] tracking-[-0.01em]">
-              Channel permissions
+              {isCategory ? 'Category permissions' : 'Channel permissions'}
             </h2>
             <p className="text-fg-3 text-sm flex items-center gap-1 min-w-0">
               <ChannelIcon className="w-3.5 h-3.5 shrink-0" />
@@ -191,6 +260,33 @@ export default function ChannelPermissionsDialog({ channel, onClose }: { channel
             </div>
           ) : (
             <>
+              {synced !== null && parentCategory && (
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-surface-2 px-3 py-2 text-[13px] text-fg-2">
+                  {synced ? (
+                    <>
+                      <Check className="w-4 h-4 text-online shrink-0" />
+                      Synced with <strong className="text-fg">{parentCategory.name}</strong>: changes there apply here.
+                    </>
+                  ) : (
+                    <>
+                      Not synced with <strong className="text-fg">{parentCategory.name}</strong>.
+                      <button
+                        type="button"
+                        onClick={syncNow}
+                        className="ml-auto font-semibold text-fg hover:underline cursor-pointer"
+                      >
+                        Sync now
+                      </button>
+                    </>
+                  )}
+                </p>
+              )}
+              {isCategory && (
+                <p className="text-[13px] text-fg-3">
+                  Channels that match the category (synced) follow these changes; channels with their own permissions
+                  keep them.
+                </p>
+              )}
               {/* Private channel */}
               <section className="rounded-xl bg-surface-2 p-4">
                 <div className="flex items-start gap-3">
@@ -198,7 +294,9 @@ export default function ChannelPermissionsDialog({ channel, onClose }: { channel
                     <Lock className="w-4 h-4" />
                   </span>
                   <div className="flex-1 min-w-0">
-                    <p className="text-fg font-semibold text-sm">Private channel</p>
+                    <p className="text-fg font-semibold text-sm">
+                      {isCategory ? 'Private category' : 'Private channel'}
+                    </p>
                     <p className="text-fg-3 text-[13px]">
                       Only the roles you pick can see it. Admins and the owner always can.
                     </p>

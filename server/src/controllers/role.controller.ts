@@ -2,9 +2,21 @@ import { Request, Response } from 'express';
 import { Server } from '../models/Server';
 import { Role } from '../models/Role';
 import { AuditLog } from '../models/AuditLog';
-import { ADMIN_PERMISSIONS, MODERATOR_PERMISSIONS, MEMBER_PERMISSIONS } from '../utils/permissions';
+import {
+  ADMIN_PERMISSIONS,
+  ALL_PERMISSIONS,
+  MODERATOR_PERMISSIONS,
+  MEMBER_PERMISSIONS,
+  Permissions,
+} from '../utils/permissions';
 import type { MemberRole } from '../models/Server';
-import { notifyPermissionsChanged } from '../utils/memberPermissions';
+import { getMemberAccess, notifyPermissionsChanged, outranks, type MemberAccess } from '../utils/memberPermissions';
+import { LIMITS } from '../utils/limits';
+
+/** Permission bits this person may hand out: their own, never Administrator unless they own the server. */
+export function grantable(access: MemberAccess): number {
+  return access.isOwner ? ALL_PERMISSIONS : access.perms & ~Permissions.ADMINISTRATOR;
+}
 
 export async function getRoles(req: Request, res: Response): Promise<void> {
   const { serverId } = req.params;
@@ -51,19 +63,18 @@ export async function createRole(req: Request, res: Response): Promise<void> {
     }
 
     const sid = String(server._id);
-    const isOwner = server.ownerId.toString() === userId;
-    const member = server.members.find((m) => String(m.userId) === userId);
-    const isModerator = member?.role === 'moderator' || member?.role === 'admin';
-
-    if (!isOwner && !isModerator) {
-      res.status(403).json({ error: 'Only owner or moderator can create roles' });
+    const access = await getMemberAccess(server, userId);
+    if (!access.can(Permissions.MANAGE_ROLES)) {
+      res.status(403).json({ error: 'You need Manage Roles to create roles' });
+      return;
+    }
+    if ((await Role.countDocuments({ serverId: sid })) >= LIMITS.ROLES_PER_SERVER) {
+      res.status(400).json({ error: `A server can have up to ${LIMITS.ROLES_PER_SERVER} roles.` });
       return;
     }
 
-    // Owner: any permissions. Moderator: only moderation and below (no Administrator).
-    const rolePerms = isOwner
-      ? (permissions ?? MEMBER_PERMISSIONS)
-      : (permissions ?? MEMBER_PERMISSIONS) & MODERATOR_PERMISSIONS;
+    // Nobody can grant a permission they don't hold, and only the owner can grant Administrator.
+    const rolePerms = (permissions ?? MEMBER_PERMISSIONS) & grantable(access);
 
     const maxPos = await Role.findOne({ serverId: sid }).sort('-position');
     const position = (maxPos?.position ?? 0) + 1;
@@ -110,31 +121,22 @@ export async function updateRole(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const isOwner = server.ownerId.toString() === userId;
-    const member = server.members.find((m) => m.userId.toString() === userId);
-    const isModerator = member?.role === 'moderator' || member?.role === 'admin';
-
-    if (!isOwner && !isModerator) {
-      res.status(403).json({ error: 'Insufficient permissions' });
+    const access = await getMemberAccess(server, userId);
+    if (!access.can(Permissions.MANAGE_ROLES)) {
+      res.status(403).json({ error: 'You need Manage Roles to edit roles' });
       return;
     }
-
-    // Moderators cannot edit admin-type roles
-    if (!isOwner && role.type === 'admin') {
-      res.status(403).json({ error: 'Moderators cannot edit admin roles' });
+    if (!access.isOwner && role.type === 'admin') {
+      res.status(403).json({ error: 'Only the server owner can edit the Admin role' });
       return;
     }
 
     if (name !== undefined) role.name = name.trim();
     if (color !== undefined) role.color = color;
     if (permissions !== undefined) {
-      // Moderators cannot grant admin permissions
-      if (!isOwner) {
-        const safePerms = permissions & MODERATOR_PERMISSIONS;
-        role.permissions = safePerms;
-      } else {
-        role.permissions = permissions;
-      }
+      // Change only the bits this person may grant; bits they can't grant stay as they were.
+      const can = grantable(access);
+      role.permissions = (role.permissions & ~can) | (Number(permissions) & can);
     }
     await role.save();
     notifyPermissionsChanged(role.serverId);
@@ -162,8 +164,17 @@ export async function deleteRole(req: Request, res: Response): Promise<void> {
     }
 
     const server = await Server.findById(role.serverId);
-    if (!server || server.ownerId.toString() !== userId) {
-      res.status(403).json({ error: 'Only the server owner can delete roles' });
+    if (!server) {
+      res.status(404).json({ error: 'Server not found' });
+      return;
+    }
+    const access = await getMemberAccess(server, userId);
+    if (!access.can(Permissions.MANAGE_ROLES)) {
+      res.status(403).json({ error: 'You need Manage Roles to delete roles' });
+      return;
+    }
+    if ((role.permissions & ~grantable(access)) !== 0) {
+      res.status(403).json({ error: "You can't delete a role with permissions you don't have" });
       return;
     }
 
@@ -205,16 +216,17 @@ export async function assignRole(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const isOwner = server.ownerId.toString() === userId;
-    const actor = server.members.find((m) => String(m.userId) === userId);
-    const isModerator = actor?.role === 'moderator' || actor?.role === 'admin';
-
-    if (!isOwner && !isModerator) {
-      res.status(403).json({ error: 'Only owner or moderator can assign roles' });
+    const access = await getMemberAccess(server, userId);
+    if (!access.can(Permissions.MANAGE_ROLES)) {
+      res.status(403).json({ error: 'You need Manage Roles to change roles' });
       return;
     }
-    if (!isOwner && role === 'admin') {
+    if (!access.isOwner && role === 'admin') {
       res.status(403).json({ error: 'Only the server owner can assign the admin role' });
+      return;
+    }
+    if (!outranks(access, server, memberIdStr)) {
+      res.status(403).json({ error: 'You can only change the role of members ranked below you' });
       return;
     }
 
@@ -269,11 +281,18 @@ export async function addCustomRoleToMember(req: Request, res: Response): Promis
       res.status(404).json({ error: 'Server not found' });
       return;
     }
-    const isOwner = server.ownerId.toString() === userId;
-    const actor = server.members.find((m) => String(m.userId) === userId);
-    const isModerator = actor?.role === 'moderator' || actor?.role === 'admin';
-    if (!isOwner && !isModerator) {
-      res.status(403).json({ error: 'Only owner or moderator can assign custom roles' });
+    const access = await getMemberAccess(server, userId);
+    if (!access.can(Permissions.MANAGE_ROLES)) {
+      res.status(403).json({ error: 'You need Manage Roles to change roles' });
+      return;
+    }
+    if (!outranks(access, server, memberIdStr)) {
+      res.status(403).json({ error: 'You can only change the roles of members ranked below you' });
+      return;
+    }
+    // Handing out a role is granting its permissions: only ones you hold yourself.
+    if ((role.permissions & ~grantable(access)) !== 0) {
+      res.status(403).json({ error: "You can't hand out a role with permissions you don't have" });
       return;
     }
 
@@ -322,11 +341,18 @@ export async function removeCustomRoleFromMember(req: Request, res: Response): P
       res.status(404).json({ error: 'Server not found' });
       return;
     }
-    const isOwner = server.ownerId.toString() === userId;
-    const actor = server.members.find((m) => String(m.userId) === userId);
-    const isModerator = actor?.role === 'moderator' || actor?.role === 'admin';
-    if (!isOwner && !isModerator) {
-      res.status(403).json({ error: 'Only owner or moderator can remove custom roles' });
+    const access = await getMemberAccess(server, userId);
+    if (!access.can(Permissions.MANAGE_ROLES)) {
+      res.status(403).json({ error: 'You need Manage Roles to change roles' });
+      return;
+    }
+    if (!outranks(access, server, memberIdStr)) {
+      res.status(403).json({ error: 'You can only change the roles of members ranked below you' });
+      return;
+    }
+    // Handing out a role is granting its permissions: only ones you hold yourself.
+    if ((role.permissions & ~grantable(access)) !== 0) {
+      res.status(403).json({ error: "You can't hand out a role with permissions you don't have" });
       return;
     }
 
@@ -350,68 +376,6 @@ export async function removeCustomRoleFromMember(req: Request, res: Response): P
   } catch (error) {
     console.error('Remove custom role from member error:', error);
     res.status(500).json({ error: 'Failed to remove role from member' });
-  }
-}
-
-export async function toggleBooster(req: Request, res: Response): Promise<void> {
-  const { serverId, memberId } = req.params;
-  const userId = req.user!.userId;
-
-  try {
-    const server = await Server.findById(serverId);
-    if (!server) {
-      res.status(404).json({ error: 'Server not found' });
-      return;
-    }
-    if (server.ownerId.toString() !== userId) {
-      res.status(403).json({ error: 'Only the server owner can toggle booster' });
-      return;
-    }
-
-    const member = server.members.find((m) => m.userId.toString() === memberId);
-    if (!member) {
-      res.status(404).json({ error: 'Member not found' });
-      return;
-    }
-
-    member.isBooster = !member.isBooster;
-    await server.save();
-
-    res.json({ message: `Booster ${member.isBooster ? 'enabled' : 'disabled'}`, member });
-  } catch (error) {
-    console.error('Toggle booster error:', error);
-    res.status(500).json({ error: 'Failed to toggle booster' });
-  }
-}
-
-export async function toggleVip(req: Request, res: Response): Promise<void> {
-  const { serverId, memberId } = req.params;
-  const userId = req.user!.userId;
-
-  try {
-    const server = await Server.findById(serverId);
-    if (!server) {
-      res.status(404).json({ error: 'Server not found' });
-      return;
-    }
-    if (server.ownerId.toString() !== userId) {
-      res.status(403).json({ error: 'Only the server owner can toggle VIP' });
-      return;
-    }
-
-    const member = server.members.find((m) => m.userId.toString() === memberId);
-    if (!member) {
-      res.status(404).json({ error: 'Member not found' });
-      return;
-    }
-
-    member.isVip = !member.isVip;
-    await server.save();
-
-    res.json({ message: `VIP ${member.isVip ? 'enabled' : 'disabled'}`, member });
-  } catch (error) {
-    console.error('Toggle VIP error:', error);
-    res.status(500).json({ error: 'Failed to toggle VIP' });
   }
 }
 

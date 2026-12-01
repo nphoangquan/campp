@@ -9,6 +9,9 @@ import { useUIStore } from '../../stores/useUIStore';
 import { formatDistanceToNow } from 'date-fns';
 import { toast } from 'sonner';
 
+/** The server's page size for the inbox: a full page means there may be more. */
+const PAGE = 50;
+
 type Tab = 'unreads' | 'mentions';
 
 interface Props {
@@ -23,6 +26,22 @@ export default function InboxPanel({ anchorRef, onClose }: Props) {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadMore = async () => {
+    const last = notifications[notifications.length - 1];
+    if (!last) return;
+    setLoadingMore(true);
+    try {
+      const { notifications: more = [] } = await notificationApi.getNotifications(tab, last._id);
+      setNotifications((prev) => [...prev, ...more.filter((m) => !prev.some((p) => p._id === m._id))]);
+      setHasMore(more.length >= PAGE);
+    } catch {
+      /* the button stays for another try */
+    } finally {
+      setLoadingMore(false);
+    }
+  };
   const panelRef = useRef<HTMLDivElement>(null);
 
   const loadData = async () => {
@@ -34,6 +53,7 @@ export default function InboxPanel({ anchorRef, onClose }: Props) {
       ]);
       setUnreadCount(countRes.count);
       setNotifications(dataRes.notifications ?? []);
+      setHasMore((dataRes.notifications?.length ?? 0) >= PAGE);
     } catch {
       setNotifications([]);
     } finally {
@@ -69,7 +89,9 @@ export default function InboxPanel({ anchorRef, onClose }: Props) {
     const serverId = typeof n.serverId === 'object' ? n.serverId?._id : n.serverId;
     const channelId = typeof n.channelId === 'object' ? n.channelId?._id : n.channelId;
     if (serverId && channelId) {
-      navigate(`/channels/${serverId}/${channelId}`);
+      // ?m= jumps to the message; a reply in a thread opens that thread on it
+      const messageId = n.messageId;
+      navigate(`/channels/${serverId}/${channelId}${messageId ? `?m=${messageId}` : ''}`);
       onClose();
     }
   };
@@ -258,6 +280,16 @@ export default function InboxPanel({ anchorRef, onClose }: Props) {
               );
             })}
           </ul>
+        )}
+        {hasMore && notifications.length > 0 && (
+          <button
+            type="button"
+            onClick={loadMore}
+            disabled={loadingMore}
+            className="w-full h-9 mt-1 rounded-lg text-[13px] font-semibold text-fg-2 hover:text-fg hover:bg-surface-2 cursor-pointer disabled:opacity-60"
+          >
+            {loadingMore ? 'Loading…' : 'Load older'}
+          </button>
         )}
       </div>
     </div>

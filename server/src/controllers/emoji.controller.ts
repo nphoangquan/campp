@@ -1,8 +1,9 @@
 import { Request, Response } from 'express';
+import { sniff } from '../utils/sniff';
+import { MediaError, processFile } from '../services/media';
+import { UPLOAD_KINDS } from '../config/uploadKinds';
 import { Server } from '../models/Server';
 import { Emoji } from '../models/Emoji';
-import { cloudinary } from '../config/cloudinary';
-import { env } from '../config/env';
 import { getIO } from '../socket';
 import { getMemberAccess, Permissions } from '../utils/memberPermissions';
 
@@ -96,16 +97,21 @@ export async function createEmoji(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    let url = image;
-    if (env.CLOUDINARY_CLOUD_NAME) {
-      url = await new Promise<string>((resolve, reject) => {
-        cloudinary.uploader
-          .upload_stream({ folder: 'camp/emoji', resource_type: 'image' }, (err, result) => {
-            if (err || !result) reject(err || new Error('Upload failed'));
-            else resolve(result.secure_url);
-          })
-          .end(bytes);
-      });
+    // Stored as a file, not as a data URL inside every emoji list; the real bytes decide the type
+    const sniffed = sniff(bytes, `image/${match[1]}`);
+    if (!sniffed || sniffed.kind !== 'image') {
+      res.status(400).json({ error: 'Use a PNG, GIF, WebP or JPEG image.' });
+      return;
+    }
+    let url: string;
+    try {
+      url = (await processFile(bytes, UPLOAD_KINDS.emoji, sniffed, `${name}${sniffed.ext}`)).url;
+    } catch (err) {
+      if (err instanceof MediaError) {
+        res.status(400).json({ error: err.message });
+        return;
+      }
+      throw err;
     }
 
     const emoji = await Emoji.create({ serverId, name, url, animated: match[1] === 'gif', createdBy: userId });

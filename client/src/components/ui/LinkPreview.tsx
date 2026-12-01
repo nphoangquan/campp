@@ -1,3 +1,4 @@
+import { useChatPrefs } from '../../utils/chatPrefs';
 import { useState, useEffect } from 'react';
 
 interface PreviewData {
@@ -24,7 +25,7 @@ interface Props {
   className?: string;
 }
 
-export default function LinkPreview({ url, className = '' }: Props) {
+function LinkPreviewCard({ url, className = '' }: Props) {
   const [preview, setPreview] = useState<PreviewData | null>(() => previewCache.get(url) ?? null);
   const [loading, setLoading] = useState(!previewCache.has(url));
   const [error, setError] = useState(false);
@@ -96,4 +97,10 @@ export default function LinkPreview({ url, className = '' }: Props) {
       </div>
     </a>
   );
+}
+
+/** Link card, unless link previews are turned off in Settings › Chat. */
+export default function LinkPreview(props: Props) {
+  const on = useChatPrefs((s) => s.linkPreviews);
+  return on ? <LinkPreviewCard {...props} /> : null;
 }

@@ -1,4 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { matches } from '../../utils/keybinds';
+import { MARK_SERVER_READ_EVENT } from './hotkeyEvents';
+import { showNotifyToast, type NotifyPayload } from '../ui/NotifyToast';
+import ViewAsBanner from './ViewAsBanner';
+import { formatClock } from '../../utils/appearance';
+import WelcomeDialog from './WelcomeDialog';
+import { inQuietHours } from '../../utils/quietHours';
+import { playPing } from '../../utils/sounds';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { Maximize2, Minimize2 } from '../ui/icons';
 import ConnectionStatus from '../ui/ConnectionStatus';
@@ -11,7 +19,8 @@ import { useEmojiStore } from '../../stores/useEmojiStore';
 import { useMessageStore } from '../../stores/useMessageStore';
 import { useDMStore } from '../../stores/useDMStore';
 import { useVoiceStore, type VoiceUser } from '../../stores/useVoiceStore';
-import { leaveVoiceChannel } from '../../services/voice/webrtcService';
+import { leaveVoiceChannel, toggleDeafen, toggleMute } from '../../services/voice/webrtcService';
+import { useUIStore } from '../../stores/useUIStore';
 import { serverApi } from '../../services/api/server.api';
 import { messageApi } from '../../services/api/message.api';
 import { dmApi } from '../../services/api/dm.api';
@@ -37,11 +46,19 @@ import InboxButton from '../ui/InboxButton';
 import VoiceCallView from '@/components/voice/VoiceCallView';
 import type { Channel, Message, DirectMessage } from '../../types';
 
-type AppView = 'server' | 'dm';
+type AppView = 'server' | 'dm' | 'discover';
 type DMSubView = 'friends' | 'conversation';
 
 import AmbientField from '../firstrun/AmbientField';
 import { useActivityStore } from '../../stores/useActivityStore';
+import { disablePush } from '../../services/push';
+import { useThreadStore } from '../../stores/useThreadStore';
+import { OPEN_EVENTS_EVENT } from '../../services/api/event.api';
+import { threadApi } from '../../services/api/thread.api';
+import DiscoverPage from './DiscoverPage';
+import { CampMenuHost } from '../ui/CampMenu';
+import { resyncPush } from '../../services/push';
+import { OPEN_SERVER_SETTINGS_EVENT } from './ChannelSidebar';
 
 export default function AppLayout() {
   const {
@@ -92,7 +109,8 @@ export default function AppLayout() {
   const [urlRestored, setUrlRestored] = useState(false);
   const [channelSidebarOpen, setChannelSidebarOpen] = useState(false);
   const [memberListOpen, setMemberListOpen] = useState(false);
-  const [dmSidebarOpen, setDmSidebarOpen] = useState(false);
+  // Phones: Friends is a screen of its own on top of the Messages home
+  const [mobileFriends, setMobileFriends] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   type VoicePanelMode = 'center' | 'dock' | 'bubble';
   const [voicePanelMode, setVoicePanelMode] = useState<VoicePanelMode>('bubble');
@@ -171,11 +189,19 @@ export default function AppLayout() {
   // sign-in and tears down only on sign-out or unmount. (The access token itself changes every
   // ~15 minutes; the socket reads the fresh one on each reconnect.)
   const signedIn = !!accessToken;
+
+  // a device with push on re-registers with the server on each sign-in (and renews on key change)
+  useEffect(() => {
+    if (signedIn) void resyncPush();
+  }, [signedIn]);
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
   useEffect(() => {
     if (!signedIn) return;
     const socket = connectSocket();
 
     socket.on('messageReceived', (message: Message) => {
+      if (message.channelId === useThreadStore.getState().open?.id) return; // ThreadPanel shows it
       const serverStore = useServerStore.getState();
       const authStore = useAuthStore.getState();
       if (message.channelId === serverStore.currentChannel?._id) {
@@ -203,32 +229,31 @@ export default function AppLayout() {
             place: where.name,
           });
         }
-        const meId = authStore.user?._id;
-        const isMentioned = (message.mentions ?? []).some(
-          (id) => id === meId || (typeof id === 'object' && (id as { _id?: string })?._id === meId)
-        );
-        if (message.authorId._id !== meId && isMentioned) {
-          // The server writes the notification right after the message; give it a beat, then recount.
-          setTimeout(() => window.dispatchEvent(new Event(INBOX_REFRESH_EVENT)), 600);
-          const who = (message.authorId as { displayName?: string }).displayName || 'Someone';
-          offerNotificationsRef.current(`${who} mentioned you.`);
-        }
-        if (message.authorId._id !== meId && isMentioned && document.visibilityState === 'hidden') {
-          const author = (message.authorId as { displayName?: string }).displayName || 'Someone';
-          const allChannels = [
-            ...serverStore.uncategorizedChannels,
-            ...serverStore.categories.flatMap((c) => c.channels || []),
-          ];
-          const ch = allChannels.find((c) => c._id === message.channelId);
-          const channelName = ch?.name ?? 'channel';
-          const body = message.content
-            ? message.content.length > 80
-              ? `${message.content.slice(0, 77)}...`
-              : message.content
-            : 'Sent an attachment';
-          showNotification(`${author} mentioned you in #${channelName}`, { body });
-        }
       }
+    });
+
+    // The server decided I should hear about a message (mention, @everyone, keyword, or "all
+    // messages" on this channel), already honouring my levels; this tab picks how to tell me.
+    socket.on('notify', (n: NotifyPayload & { quiet: boolean; channelId: string }) => {
+      if (n.kind !== 'all') window.dispatchEvent(new Event(INBOX_REFRESH_EVENT));
+      if (n.quiet) return; // quiet hours: the inbox has it, nothing pops or pings
+      const looking =
+        document.visibilityState === 'visible' &&
+        document.hasFocus() &&
+        useServerStore.getState().currentChannel?._id === n.channelId;
+      if (looking) return;
+      if (useAuthStore.getState().user?.notificationSound !== false && n.kind !== 'reaction') playPing(n.kind);
+      if (document.visibilityState === 'hidden') {
+        showNotification(n.title, {
+          body: n.body,
+          tag: `camp:${n.channelId}`,
+          onClick: () => navigateRef.current(n.url),
+        });
+      } else {
+        // faces and places, and the whole card jumps there
+        showNotifyToast(n, (url) => navigateRef.current(url));
+      }
+      if (n.kind === 'mention') offerNotificationsRef.current('Someone mentioned you.');
     });
 
     socket.on('messageUpdated', (message: Message) => {
@@ -278,8 +303,40 @@ export default function AppLayout() {
       }
       if (message.conversationId === dmStore.currentConversation?._id) {
         dmStore.addMessage(message);
+      } else if (sender?._id && sender._id !== useAuthStore.getState().user?._id) {
+        dmStore.setUnread(message.conversationId);
       }
       dmStore.updateConversationLastMessage(message.conversationId, message);
+      // a DM from someone else that I'm not looking at: ping, and a desktop pop-up if Camp is hidden
+      const me = useAuthStore.getState().user;
+      const looking =
+        document.visibilityState === 'visible' &&
+        document.hasFocus() &&
+        message.conversationId === dmStore.currentConversation?._id;
+      if (sender?._id && sender._id !== me?._id && !looking && !inQuietHours(me?.notificationPrefs)) {
+        if (me?.notificationSound !== false) playPing('dm');
+        const url = `/channels/@me/${message.conversationId}`;
+        const body = message.content ? message.content.slice(0, 140) : 'Sent an attachment';
+        if (document.visibilityState === 'hidden') {
+          showNotification(sender.displayName || 'New message', {
+            body,
+            tag: `camp:dm:${message.conversationId}`,
+            onClick: () => navigateRef.current(url),
+          });
+        } else {
+          showNotifyToast(
+            {
+              kind: 'dm',
+              title: `${sender.displayName} sent you a message`,
+              body,
+              url,
+              author: { id: sender._id, name: sender.displayName || sender.username, avatar: sender.avatar ?? '' },
+              server: null,
+            },
+            (u) => navigateRef.current(u)
+          );
+        }
+      }
     });
 
     socket.on('voiceStateUpdate', (data: { channelId: string; users: VoiceUser[] }) => {
@@ -315,6 +372,118 @@ export default function AppLayout() {
 
     // Roles or channel overrides changed: reload roles, membership and the channel list;
     // if the open channel is now hidden, step out of it.
+    // Someone added, renamed, moved or deleted a channel or category in a server you're looking at
+    socket.on('channelsChanged', ({ serverId }: { serverId: string }) => {
+      if (useServerStore.getState().currentServer?._id !== serverId) return;
+      serverApi
+        .getChannels(serverId)
+        .then(({ categories: cats, uncategorized }) => {
+          const st = useServerStore.getState();
+          if (st.currentServer?._id !== serverId) return;
+          st.setChannelData(cats, uncategorized);
+          const all = [...uncategorized, ...cats.flatMap((c) => c.channels || [])];
+          const cur = st.currentChannel;
+          if (!cur) return;
+          const fresh = all.find((c) => c._id === cur._id);
+          if (fresh) st.setCurrentChannel(fresh);
+          else {
+            st.setCurrentChannel(null);
+            toast(`#${cur.name} was deleted`);
+          }
+        })
+        .catch(() => {
+          /* the next change or a reload picks it up */
+        });
+    });
+    // An event you marked Interested is starting
+    socket.on(
+      'eventStarting',
+      ({ title, serverId, serverName }: { title: string; serverId: string; serverName: string }) => {
+        toast(`Starting now: ${title}`, {
+          description: serverName ? `In ${serverName}` : undefined,
+          action: {
+            label: 'View',
+            onClick: () => {
+              if (useServerStore.getState().currentServer?._id !== serverId) navigate(`/channels/${serverId}`);
+              setTimeout(() => window.dispatchEvent(new Event(OPEN_EVENTS_EVENT)), 300);
+            },
+          },
+        });
+      }
+    );
+
+    // A member reported a message in a server you moderate
+    socket.on('reportCreated', (p: { serverId: string; serverName: string; channelName: string; reason: string }) => {
+      toast(`New report in ${p.serverName}`, {
+        description: `#${p.channelName} · ${p.reason}`,
+        duration: 10000,
+        action: {
+          label: 'Review',
+          onClick: () => {
+            if (useServerStore.getState().currentServer?._id !== p.serverId) navigate(`/channels/${p.serverId}`);
+            window.dispatchEvent(
+              new CustomEvent(OPEN_SERVER_SETTINGS_EVENT, { detail: { serverId: p.serverId, page: 'reports' } })
+            );
+          },
+        },
+      });
+    });
+    // AutoMod stopped a message here (moderators who can see that channel)
+    socket.on(
+      'automodAlert',
+      (p: {
+        serverId: string;
+        serverName: string;
+        channelName: string;
+        authorName: string;
+        rule: string;
+        muted: boolean;
+      }) => {
+        toast(`AutoMod stopped ${p.authorName} in #${p.channelName}`, {
+          description: `${p.rule}${p.muted ? ' · muted' : ''} · ${p.serverName}`,
+          action: {
+            label: 'Audit log',
+            onClick: () =>
+              window.dispatchEvent(
+                new CustomEvent(OPEN_SERVER_SETTINGS_EVENT, { detail: { serverId: p.serverId, page: 'audit-log' } })
+              ),
+          },
+        });
+      }
+    );
+
+    // Raid protection paused joins somewhere I help run
+    socket.on('raidAlert', (p: { serverId: string; serverName: string; joins: number; until: string }) => {
+      toast.warning(`Joins paused in ${p.serverName}`, {
+        description: `${p.joins} people joined within a minute. New joins are off until ${formatClock(p.until)}.`,
+        duration: 15000,
+        action: {
+          label: 'Safety',
+          onClick: () =>
+            window.dispatchEvent(
+              new CustomEvent(OPEN_SERVER_SETTINGS_EVENT, { detail: { serverId: p.serverId, page: 'safety' } })
+            ),
+        },
+      });
+    });
+
+    socket.on('reportReviewed', ({ serverName, status }: { serverName: string; status: string }) => {
+      toast.success(
+        status === 'resolved'
+          ? `The moderators of ${serverName} acted on your report. Thanks for flagging it.`
+          : `The moderators of ${serverName} reviewed your report.`
+      );
+    });
+
+    // This device was signed out from another one (Settings → Devices)
+    // a message that pinged me was deleted: its mention left my inbox
+    socket.on('inboxChanged', () => window.dispatchEvent(new Event(INBOX_REFRESH_EVENT)));
+
+    socket.on('sessionRevoked', () => {
+      toast('This device was signed out from another device.');
+      authLogout();
+    });
+
     socket.on('permissionsChanged', ({ serverId }: { serverId: string }) => {
       invalidateRoles(serverId);
       const store = useServerStore.getState();
@@ -342,6 +511,32 @@ export default function AppLayout() {
           /* next load picks it up */
         });
     });
+
+    // Left, kicked, banned, or the server was deleted: drop it here too and say why.
+    socket.on(
+      'removedFromServer',
+      ({ serverId, reason, serverName }: { serverId: string; reason: string; serverName?: string }) => {
+        const st = useServerStore.getState();
+        const name = serverName || st.servers.find((s) => s._id === serverId)?.name || 'the server';
+        const wasOpen = st.currentServer?._id === serverId;
+        st.removeServer(serverId);
+        if (wasOpen) navigateRef.current('/channels');
+        if (reason === 'kicked') toast(`You were removed from ${name}`);
+        else if (reason === 'banned') toast.error(`You were banned from ${name}`);
+        else if (reason === 'deleted') toast(`${name} was deleted by its owner`);
+      }
+    );
+
+    socket.on(
+      'memberUpdated',
+      (data: { serverId: string; userId: string; nickname?: string; serverAvatar?: string }) => {
+        const st = useServerStore.getState();
+        if (st.currentServer?._id !== data.serverId) return;
+        const { serverId: _s, userId, ...patch } = data;
+        void _s;
+        st.setMembers(st.members.map((m) => (m._id === userId ? { ...m, ...patch } : m)));
+      }
+    );
 
     socket.on('serverEmojisUpdated', ({ serverId }: { serverId: string }) => {
       useEmojiStore.getState().loadServer(serverId, true);
@@ -424,9 +619,25 @@ export default function AppLayout() {
         .catch(() => {
           /* counts are a nicety; channels still work without them */
         });
+      // First page (online people first) shows at once; the rest follow in the background so
+      // the list, mentions and profiles cover everyone, not just the first 200.
+      const PAGE = 500;
+      const MAX = 10000;
       serverApi
-        .getMembers(serverId, { limit: 200 })
-        .then(({ members }) => setMembers(members))
+        .getMembers(serverId, { limit: PAGE })
+        .then(async ({ members, hasMore }) => {
+          setMembers(members);
+          let all = members;
+          while (hasMore && all.length < MAX) {
+            if (useServerStore.getState().currentServer?._id !== serverId) return;
+            const next = await serverApi.getMembers(serverId, { limit: PAGE, offset: all.length });
+            if (useServerStore.getState().currentServer?._id !== serverId) return;
+            const seen = new Set(all.map((a) => a._id));
+            all = [...all, ...next.members.filter((m) => !seen.has(m._id))];
+            hasMore = !!next.hasMore && next.members.length > 0;
+            setMembers(all);
+          }
+        })
         .catch(failed);
     };
     loadServerData();
@@ -440,6 +651,15 @@ export default function AppLayout() {
       setCurrentChannel(null);
       setCurrentConversationId(null);
       setDMSubView('friends');
+      setUrlRestored(true);
+      return;
+    }
+    if (effectiveServerId === '@discover') {
+      setAppView('discover');
+      setCurrentServer(null);
+      setCurrentChannel(null);
+      setCurrentConversationId(null);
+      setChannelSidebarOpen(false);
       setUrlRestored(true);
       return;
     }
@@ -475,7 +695,24 @@ export default function AppLayout() {
       if (ch && ch.type === 'text') {
         if (useServerStore.getState().currentChannel?._id !== ch._id) setCurrentChannel(ch);
       } else if (!ch) {
-        navigate(`/channels/${effectiveServerId}`);
+        // Not in the channel list: it may be a thread (a mention, push or link to a reply).
+        // Open its channel with the thread beside it, on the linked reply if there is one.
+        const focusId = new URLSearchParams(window.location.search).get('m') ?? undefined;
+        // hold the URL sync until the thread is resolved, or it would rewrite the URL meanwhile
+        setUrlRestored(false);
+        threadApi
+          .get(effectiveChannelId!)
+          .then(({ thread }) => {
+            if (cancelled) return;
+            const parent = allChannels.find((c) => c._id === thread.parentId);
+            if (!parent) throw new Error('no parent');
+            useThreadStore.getState().openThread(thread._id, parent._id, focusId);
+            navigate(`/channels/${effectiveServerId}/${parent._id}`, { replace: true });
+          })
+          .catch(() => {
+            if (!cancelled) navigate(`/channels/${effectiveServerId}`);
+          });
+        return;
       }
       setUrlRestored(true);
     };
@@ -536,19 +773,25 @@ export default function AppLayout() {
   useEffect(() => {
     if (!urlRestored) return;
     let target: string;
-    if (appView === 'dm') {
+    if (appView === 'discover') {
+      target = '/channels/@discover';
+    } else if (appView === 'dm') {
       target = currentConversationId ? `/channels/@me/${currentConversationId}` : '/channels/@me';
     } else if (!currentServer) {
       target = '/channels';
+    } else if (currentChannel && String(currentChannel.serverId) !== currentServer._id) {
+      return; // mid-switch: the new server is set, its channel not yet
     } else if (currentChannel?.type === 'text') {
       target = `/channels/${currentServer._id}/${currentChannel._id}`;
     } else {
       target = `/channels/${currentServer._id}`;
     }
     if (window.location.pathname !== target) {
-      navigate(target, { replace: true });
+      navigateRef.current(target, { replace: true });
     }
-  }, [urlRestored, appView, currentServer, currentChannel, currentConversationId, navigate]);
+    // Only state changes write the URL. (navigate changes identity on every route change; with it
+    // as a dependency, a link to another server was undone before that server's state arrived.)
+  }, [urlRestored, appView, currentServer, currentChannel, currentConversationId]);
 
   // Opening a server lands in a channel, never on an empty pane: the last text channel
   // read in that server, else the first one. Remembered per server in localStorage.
@@ -604,7 +847,10 @@ export default function AppLayout() {
     if (currentChannel.type === 'text') {
       serverApi
         .markChannelRead(channelId)
-        .then(() => window.dispatchEvent(new Event(INBOX_REFRESH_EVENT)))
+        .then((unread) => {
+          useServerStore.getState().noteOpenedUnread(channelId, unread);
+          window.dispatchEvent(new Event(INBOX_REFRESH_EVENT));
+        })
         .catch(() => {
           /* the unread mark is best-effort */
         });
@@ -619,6 +865,8 @@ export default function AppLayout() {
 
   const selectSeq = useRef(0);
   const handleSelectServer = async (serverId: string) => {
+    // Phones: picking a server shows its channel list first, like the Messages home
+    if (!isTabletOrLarger) setChannelSidebarOpen(!!serverId);
     if (!serverId) {
       setAppView('dm');
       setCurrentServer(null);
@@ -689,6 +937,12 @@ export default function AppLayout() {
     navigate('/channels/@me');
   };
 
+  // The app is a fixed frame: the page itself never scrolls (no stray page scrollbars on phones).
+  useEffect(() => {
+    document.documentElement.classList.add('app-shell');
+    return () => document.documentElement.classList.remove('app-shell');
+  }, []);
+
   // Escape closes whatever is layered on top: the logout dialog first, then any open drawer.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -696,11 +950,31 @@ export default function AppLayout() {
       if (showLogoutConfirm) return setShowLogoutConfirm(false);
       if (channelSidebarOpen) setChannelSidebarOpen(false);
       if (memberListOpen) setMemberListOpen(false);
-      if (dmSidebarOpen) setDmSidebarOpen(false);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [showLogoutConfirm, channelSidebarOpen, memberListOpen, dmSidebarOpen]);
+  }, [showLogoutConfirm, channelSidebarOpen, memberListOpen]);
+
+  // App-wide shortcuts (Settings › Keybinds): inbox, mark the server read, mic and sound
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (matches(e, 'inbox')) {
+        e.preventDefault();
+        const ui = useUIStore.getState();
+        ui.setShowInbox(!ui.showInbox);
+      } else if (matches(e, 'markServerRead') && useServerStore.getState().currentServer) {
+        e.preventDefault();
+        window.dispatchEvent(new Event(MARK_SERVER_READ_EVENT));
+      } else if ((matches(e, 'toggleMute') || matches(e, 'toggleDeafen')) && useVoiceStore.getState().connected) {
+        e.preventDefault();
+        if (matches(e, 'toggleMute')) void toggleMute();
+        else toggleDeafen();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const [membersVisible, setMembersVisible] = useState(() => localStorage.getItem('camp-members') !== 'hidden');
   const toggleMembers = () =>
@@ -710,6 +984,8 @@ export default function AppLayout() {
     });
 
   const handleLogout = async () => {
+    // The next person to sign in here shouldn't get this account's pushes
+    await disablePush().catch(() => {});
     disconnectSocket();
     try {
       const { authApi } = await import('../../services/api/auth.api');
@@ -725,18 +1001,34 @@ export default function AppLayout() {
   };
 
   const handleSelectConv = (id: string) => {
+    setMobileFriends(false);
     handleSelectConversation(id);
-    if (!isTabletOrLarger) setDmSidebarOpen(false);
+  };
+  const backToMessages = () => {
+    setMobileFriends(false);
+    handleSelectFriends();
   };
 
   return (
-    <div className="flex h-screen bg-bg overflow-hidden">
+    <div className="flex h-dvh bg-bg overflow-hidden">
       <ConnectionStatus />
       <ShortcutSheet />
+      <CampMenuHost />
+      <WelcomeDialog />
+      <ViewAsBanner />
       {/* Phones move the server rail into the drawers so the chat gets the full width */}
       {isTabletOrLarger && <ServerList onSelectServer={handleSelectServer} isHome={appView === 'dm'} />}
 
-      {appView === 'server' ? (
+      {appView === 'discover' ? (
+        isTabletOrLarger ? (
+          <DiscoverPage onOpenServer={handleSelectServer} />
+        ) : (
+          <div className="flex-1 min-w-0 flex bg-rail">
+            <ServerList onSelectServer={handleSelectServer} />
+            <DiscoverPage onOpenServer={handleSelectServer} />
+          </div>
+        )
+      ) : appView === 'server' ? (
         isDesktop ? (
           <>
             {/* Desktop: original 3-column layout */}
@@ -845,7 +1137,7 @@ export default function AppLayout() {
               />
               <div
                 {...({ inert: channelSidebarOpen ? undefined : '' } as Record<string, string | undefined>)}
-                className={`absolute ${isTabletOrLarger ? 'left-[72px]' : 'left-0'} top-0 bottom-0 bg-surface flex z-50 shadow-[var(--shadow-pop)] transition-transform duration-200 ${
+                className={`absolute ${isTabletOrLarger ? 'left-[72px] bg-surface' : 'inset-x-0 bg-rail'} top-0 bottom-0 flex z-50 shadow-[var(--shadow-pop)] transition-transform duration-200 ${
                   channelSidebarOpen ? 'translate-x-0' : '-translate-x-full'
                 }`}
                 role="navigation"
@@ -861,6 +1153,7 @@ export default function AppLayout() {
                     setChannelSidebarOpen(false);
                   }}
                   callVisible={voiceConnected && voicePanelMode === 'center'}
+                  fill={!isTabletOrLarger}
                 />
               </div>
             </div>
@@ -952,63 +1245,22 @@ export default function AppLayout() {
         </>
       ) : (
         <>
-          {/* Mobile: DM sidebar overlay + menu button in chat */}
-          <div
-            className={`fixed inset-0 z-40 transition-opacity duration-200 ${
-              dmSidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-            }`}
-          >
-            <div className="absolute inset-0 bg-black/60" onClick={() => setDmSidebarOpen(false)} aria-hidden="true" />
-            <div
-              {...({ inert: dmSidebarOpen ? undefined : '' } as Record<string, string | undefined>)}
-              className={`absolute ${isTabletOrLarger ? 'left-[72px]' : 'left-0'} top-0 bottom-0 bg-surface flex z-50 shadow-[var(--shadow-pop)] transition-transform duration-200 ${
-                dmSidebarOpen ? 'translate-x-0' : '-translate-x-full'
-              }`}
-              role="navigation"
-              aria-label="Direct messages"
-            >
-              {!isTabletOrLarger && <ServerList onSelectServer={handleSelectServer} isHome />}
+          {/* Phones: Messages home (server rail + list), with Friends and each chat as their own screens */}
+          {currentConversationId && dmSubView === 'conversation' ? (
+            <DMChat conversationId={currentConversationId} onOpenDMSidebar={backToMessages} showMenuButton />
+          ) : mobileFriends ? (
+            <FriendsPage onOpenDM={handleSelectConv} onBack={() => setMobileFriends(false)} />
+          ) : (
+            <div className="flex-1 min-w-0 flex bg-rail">
+              <ServerList onSelectServer={handleSelectServer} isHome />
               <DMSidebar
-                view={dmSubView}
-                currentConversationId={currentConversationId}
-                onSelectFriends={handleSelectFriends}
+                fill
+                view="dm"
+                currentConversationId={null}
+                onSelectFriends={() => setMobileFriends(true)}
                 onSelectConversation={handleSelectConv}
                 onLogout={requestLogout}
-                onClose={() => setDmSidebarOpen(false)}
               />
-            </div>
-          </div>
-
-          {dmSubView === 'friends' ? (
-            <FriendsPage onOpenDM={handleSelectConv} />
-          ) : currentConversationId ? (
-            <DMChat
-              conversationId={currentConversationId}
-              onOpenDMSidebar={() => setDmSidebarOpen(true)}
-              showMenuButton
-            />
-          ) : (
-            <div className="flex-1 flex flex-col bg-bg min-w-0">
-              <div className="h-12 px-4 flex items-center gap-3 bg-surface shadow-[0_1px_0_var(--line)] relative z-[1] shrink-0">
-                <span className="text-fg font-semibold text-[15px]">Direct messages</span>
-                <div className="ml-auto">
-                  <InboxButton />
-                </div>
-              </div>
-              <div className="flex-1 relative overflow-hidden flex items-center justify-center bg-bg">
-                <AmbientField contained />
-                <div className="relative text-center px-6">
-                  <h2 className="text-[26px] leading-tight font-bold tracking-[-0.02em] text-fg">
-                    Pick a conversation
-                  </h2>
-                  <p className="mt-3 text-fg-3 text-[15px] max-w-[36ch] mx-auto">
-                    Your direct messages are listed on the left. Start a new one from Friends.
-                  </p>
-                  <button type="button" onClick={handleSelectFriends} className="btn-primary mt-6">
-                    Go to Friends
-                  </button>
-                </div>
-              </div>
             </div>
           )}
         </>

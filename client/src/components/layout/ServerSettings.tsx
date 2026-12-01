@@ -1,5 +1,16 @@
 import { useState, useEffect, useRef } from 'react';
+import { usePicturePicker } from '../ui/PicturePicker';
+import { isPictureValue } from '../../utils/picture';
+import WebhooksPage from '../settings/WebhooksPage';
+import TemplatePage from '../settings/TemplatePage';
+import { useViewAsStore } from '../../stores/useViewAsStore';
+import SafetyPage from '../settings/SafetyPage';
+import InsightsPage from '../settings/InsightsPage';
+import MembersManager from '../settings/MembersManager';
+import AutomodPage from '../settings/AutomodPage';
+import OnboardingPage from '../settings/OnboardingPage';
 import {
+  Crown,
   X,
   Plus,
   Shield,
@@ -26,8 +37,18 @@ import {
   Sparkles,
   ClipboardList,
   Smile,
+  Flag,
+  DoorOpen,
+  Eye,
+  Robot,
+  ShieldCheck,
+  ChartLine,
+  Webhook,
 } from '../ui/icons';
 import ServerEmojiPage from '../settings/ServerEmojiPage';
+import TransferOwnershipCard from '../settings/TransferOwnershipCard';
+import ActiveInvitesCard from '../settings/ActiveInvitesCard';
+import ReportsPage from '../settings/ReportsPage';
 import {
   SettingsShell,
   NavSection,
@@ -43,17 +64,32 @@ import {
   labelCls,
 } from '../settings/kit';
 import { avatarStyle, nameStyle } from '../../utils/identity';
-import { usePermissions, invalidateRoles, outranks } from '../../hooks/usePermissions';
+import { usePermissions, invalidateRoles, memberRank } from '../../hooks/usePermissions';
 import { useServerStore } from '../../stores/useServerStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { roleApi, moderationApi } from '../../services/api/moderation.api';
 import { serverApi } from '../../services/api/server.api';
-import { messageApi } from '../../services/api/message.api';
 import { toast } from 'sonner';
-import type { Role, BanEntry, AuditLogEntry, ServerMember } from '../../types';
+import type { Role, BanEntry, AuditLogEntry, ServerMember, ServerData } from '../../types';
 import { Permissions, PERMISSION_LABELS } from '../../types';
+import DiscoveryCard from '../settings/DiscoveryCard';
+import Select from '../ui/controls/Select';
 
-type Page = 'overview' | 'invites' | 'roles' | 'emoji' | 'members' | 'bans' | 'audit-log';
+export type Page =
+  | 'overview'
+  | 'invites'
+  | 'roles'
+  | 'emoji'
+  | 'onboarding'
+  | 'insights'
+  | 'webhooks'
+  | 'template'
+  | 'members'
+  | 'bans'
+  | 'reports'
+  | 'automod'
+  | 'safety'
+  | 'audit-log';
 type RoleTab = 'display' | 'permissions' | 'members';
 
 const PRESET_COLORS = [
@@ -109,16 +145,30 @@ const PERMISSION_DESCRIPTIONS: Record<number, string> = {
 
 interface Props {
   onClose: () => void;
+  /** Page to open on (e.g. 'reports' from a report toast) */
+  initialPage?: Page;
 }
 
-export default function ServerSettings({ onClose }: Props) {
+export default function ServerSettings({ onClose, initialPage }: Props) {
   const { currentServer, members, updateServer } = useServerStore();
   const user = useAuthStore((s) => s.user);
-  const [page, setPage] = useState<Page>('overview');
+  const [page, setPage] = useState<Page>(initialPage ?? 'overview');
 
   const [roles, setRoles] = useState<Role[]>([]);
   const [bans, setBans] = useState<BanEntry[]>([]);
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
+  const [logsHasMore, setLogsHasMore] = useState(false);
+  const loadOlderLogs = async () => {
+    const last = logs[logs.length - 1];
+    if (!last || !currentServer) return;
+    try {
+      const { logs: more, hasMore } = await moderationApi.getAuditLog(currentServer._id, last._id);
+      setLogs((prev) => [...prev, ...more]);
+      setLogsHasMore(!!hasMore);
+    } catch {
+      toast.error("Couldn't load older entries. Try again.");
+    }
+  };
   const [loading, setLoading] = useState(false);
 
   const [selectedRole, setSelectedRole] = useState<Role | null>(null);
@@ -148,11 +198,23 @@ export default function ServerSettings({ onClose }: Props) {
     invites: perms.canManageServer,
     roles: perms.canManageRoles,
     emoji: perms.canManageServer,
+    onboarding: perms.canManageServer,
+    automod: perms.canManageServer,
+    safety: perms.canManageServer,
+    insights: perms.canManageServer,
+    webhooks: perms.canManageChannels || perms.canManageServer,
+    template: perms.canManageServer,
     members: perms.canModerate || perms.canManageRoles,
     bans: perms.canBan,
+    reports: perms.canModerate || perms.can(Permissions.MANAGE_MESSAGES),
     'audit-log': perms.canModerate || perms.canManageRoles,
   };
   const canAccessSettings = isOwner || Object.values(allowed).some(Boolean);
+  // "Preview as role" closes settings so the server shows through
+  const previewing = useViewAsStore((s) => s.active);
+  useEffect(() => {
+    if (previewing) onClose();
+  }, [previewing, onClose]);
   const firstAllowed = (Object.keys(allowed) as Page[]).find((k) => allowed[k]);
   useEffect(() => {
     if (!allowed[page] && firstAllowed) setPage(firstAllowed);
@@ -176,7 +238,18 @@ export default function ServerSettings({ onClose }: Props) {
     if (!currentServer) return;
     setLoading(true);
     try {
-      if (page === 'overview' || page === 'invites' || page === 'emoji') {
+      if (
+        page === 'overview' ||
+        page === 'invites' ||
+        page === 'emoji' ||
+        page === 'reports' ||
+        page === 'automod' ||
+        page === 'safety' ||
+        page === 'insights' ||
+        page === 'webhooks' ||
+        page === 'template' ||
+        page === 'onboarding'
+      ) {
         setLoading(false);
         return;
       }
@@ -192,8 +265,9 @@ export default function ServerSettings({ onClose }: Props) {
         const { bans: b } = await moderationApi.getBans(currentServer._id);
         setBans(b);
       } else {
-        const { logs: l } = await moderationApi.getAuditLog(currentServer._id);
+        const { logs: l, hasMore } = await moderationApi.getAuditLog(currentServer._id);
         setLogs(l);
+        setLogsHasMore(!!hasMore);
       }
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to load data';
@@ -295,6 +369,15 @@ export default function ServerSettings({ onClose }: Props) {
     ROLE_DELETE: 'deleted role',
     ROLE_ASSIGN: 'assigned role to',
     ROLE_REMOVE: 'removed role from',
+    OWNER_TRANSFER: 'made the server owner',
+    AUTOMOD_BLOCK: 'was stopped by AutoMod',
+    SAFETY_UPDATE: 'changed safety settings',
+    RAID_PAUSE: 'paused or reopened joins',
+    MEMBER_PRUNE: 'cleaned up inactive members',
+    WEBHOOK_CREATE: 'made a webhook',
+    WEBHOOK_DELETE: 'deleted a webhook',
+    AUTOMOD_UPDATE: 'changed AutoMod',
+    ONBOARDING_UPDATE: 'changed onboarding',
   };
 
   const actionIcons: Record<string, React.ReactNode> = {
@@ -308,9 +391,14 @@ export default function ServerSettings({ onClose }: Props) {
     ROLE_DELETE: <Trash2 className="w-4 h-4" />,
     ROLE_ASSIGN: <Tag className="w-4 h-4" />,
     ROLE_REMOVE: <Tag className="w-4 h-4" />,
+    OWNER_TRANSFER: <Crown className="w-4 h-4" />,
+    AUTOMOD_BLOCK: <Robot className="w-4 h-4" />,
+    AUTOMOD_UPDATE: <Robot className="w-4 h-4" />,
+    ONBOARDING_UPDATE: <DoorOpen className="w-4 h-4" />,
   };
 
   if (!currentServer || !canAccessSettings) return null;
+  if (previewing) return null;
 
   const item = (key: Page, label: string, icon: React.ReactNode) => (
     <NavItem icon={icon} label={label} active={page === key} onClick={() => setPage(key)} />
@@ -336,12 +424,19 @@ export default function ServerSettings({ onClose }: Props) {
               {allowed.invites && item('invites', 'Invites', <Link2 className="w-4 h-4" />)}
               {allowed.roles && item('roles', 'Roles', <Shield className="w-4 h-4" />)}
               {allowed.emoji && item('emoji', 'Emoji', <Smile className="w-4 h-4" />)}
+              {allowed.onboarding && item('onboarding', 'Onboarding', <DoorOpen className="w-4 h-4" />)}
+              {allowed.insights && item('insights', 'Insights', <ChartLine className="w-4 h-4" />)}
+              {allowed.webhooks && item('webhooks', 'Webhooks', <Webhook className="w-4 h-4" />)}
+              {allowed.template && item('template', 'Template', <Copy className="w-4 h-4" />)}
             </NavSection>
           )}
-          {(allowed.members || allowed.bans || allowed['audit-log']) && (
+          {(allowed.members || allowed.bans || allowed.reports || allowed['audit-log']) && (
             <NavSection title="Moderation">
               {allowed.members && item('members', 'Members', <Users className="w-4 h-4" />)}
               {allowed.bans && item('bans', 'Bans', <UserX className="w-4 h-4" />)}
+              {allowed.automod && item('automod', 'AutoMod', <Robot className="w-4 h-4" />)}
+              {allowed.safety && item('safety', 'Safety', <ShieldCheck className="w-4 h-4" />)}
+              {allowed.reports && item('reports', 'Reports', <Flag className="w-4 h-4" />)}
               {allowed['audit-log'] && item('audit-log', 'Audit log', <ScrollText className="w-4 h-4" />)}
             </NavSection>
           )}
@@ -389,7 +484,7 @@ export default function ServerSettings({ onClose }: Props) {
           onReset={handleResetChanges}
           onDelete={handleDeleteRole}
           onCreate={handleCreateRole}
-          canCreateRole={isOwner || isModerator}
+          canCreateRole={perms.canManageRoles}
           members={members}
           currentServer={currentServer}
           isOwner={isOwner}
@@ -403,16 +498,37 @@ export default function ServerSettings({ onClose }: Props) {
       ) : page === 'emoji' ? (
         <ServerEmojiPage serverId={currentServer._id} />
       ) : page === 'members' ? (
-        <MembersPage
+        <MembersManager
           serverId={currentServer._id}
-          ownerId={currentServer.ownerId}
           meId={user?._id ?? ''}
+          myRank={memberRank(currentServer, user?._id)}
           perms={perms}
         />
       ) : page === 'bans' ? (
         <BansPage bans={bans} onUnban={handleUnban} />
+      ) : page === 'reports' ? (
+        <ReportsPage serverId={currentServer._id} />
+      ) : page === 'webhooks' ? (
+        <WebhooksPage serverId={currentServer._id} />
+      ) : page === 'template' ? (
+        <TemplatePage serverId={currentServer._id} serverName={currentServer.name} />
+      ) : page === 'safety' ? (
+        <SafetyPage server={currentServer} />
+      ) : page === 'insights' ? (
+        <InsightsPage serverId={currentServer._id} />
+      ) : page === 'automod' ? (
+        <AutomodPage serverId={currentServer._id} />
+      ) : page === 'onboarding' ? (
+        <OnboardingPage server={currentServer} />
       ) : (
-        <AuditLogPage logs={logs} actionLabels={actionLabels} actionIcons={actionIcons} formatDate={formatDate} />
+        <AuditLogPage
+          logs={logs}
+          hasMore={logsHasMore}
+          onLoadMore={loadOlderLogs}
+          actionLabels={actionLabels}
+          actionIcons={actionIcons}
+          formatDate={formatDate}
+        />
       )}
     </SettingsShell>
   );
@@ -430,10 +546,8 @@ function OverviewPage({
   const [icon, setIcon] = useState(currentServer.icon || '');
   const [banner, setBanner] = useState(currentServer.banner || '');
   const [saving, setSaving] = useState(false);
-  const [uploadingIcon, setUploadingIcon] = useState(false);
-  const [uploadingBanner, setUploadingBanner] = useState(false);
-  const iconInputRef = useRef<HTMLInputElement>(null);
-  const bannerInputRef = useRef<HTMLInputElement>(null);
+  const iconPicker = usePicturePicker('server_icon', (url) => setIcon(url));
+  const bannerPicker = usePicturePicker('server_banner', (url) => setBanner(url));
 
   const hasChanges =
     name !== currentServer.name ||
@@ -460,57 +574,7 @@ function OverviewPage({
     }
   };
 
-  const handleIconUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const fileList = e.target.files;
-    const files = fileList ? Array.from(fileList) : [];
-    e.target.value = '';
-    if (!files.length) return;
-    setUploadingIcon(true);
-    try {
-      const { attachments } = await messageApi.uploadFiles(files);
-      const img = attachments.find((a) => a.type === 'image');
-      if (img) {
-        setIcon(img.url);
-      } else {
-        toast.error("That file isn't an image. Pick a PNG, JPG or GIF.");
-      }
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
-      toast.error(msg);
-    } finally {
-      setUploadingIcon(false);
-    }
-  };
-
-  const handleBannerUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const fileList = e.target.files;
-    const files = fileList ? Array.from(fileList) : [];
-    e.target.value = '';
-    if (!files.length) return;
-    setUploadingBanner(true);
-    try {
-      const { attachments } = await messageApi.uploadFiles(files);
-      const img = attachments.find((a) => a.type === 'image');
-      if (img) {
-        setBanner(img.url);
-      } else {
-        toast.error("That file isn't an image. Pick a PNG, JPG or GIF.");
-      }
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
-      toast.error(msg);
-    } finally {
-      setUploadingBanner(false);
-    }
-  };
-
-  const isBannerImage = banner && (banner.startsWith('http://') || banner.startsWith('https://'));
+  const isBannerImage = isPictureValue(banner);
 
   return (
     <>
@@ -525,14 +589,14 @@ function OverviewPage({
             />
             <div>
               <div className="flex flex-wrap gap-2">
-                <input ref={iconInputRef} type="file" accept="image/*" className="hidden" onChange={handleIconUpload} />
+                {iconPicker.ui}
                 <button
-                  onClick={() => iconInputRef.current?.click()}
-                  disabled={uploadingIcon}
+                  onClick={iconPicker.open}
+                  disabled={iconPicker.busy}
                   className="btn-primary text-sm h-9 py-0 inline-flex items-center gap-1.5"
                 >
                   <ImagePlus className="w-4 h-4" />
-                  {uploadingIcon ? 'Uploading…' : 'Change icon'}
+                  {iconPicker.busy ? 'Uploading…' : 'Change icon'}
                 </button>
                 {icon && (
                   <button onClick={() => setIcon('')} className="btn-secondary text-sm h-9 py-0">
@@ -594,14 +658,14 @@ function OverviewPage({
             ))}
           </div>
           <div className="flex flex-wrap gap-2 items-center">
-            <input ref={bannerInputRef} type="file" accept="image/*" className="hidden" onChange={handleBannerUpload} />
+            {bannerPicker.ui}
             <button
-              onClick={() => bannerInputRef.current?.click()}
-              disabled={uploadingBanner}
+              onClick={bannerPicker.open}
+              disabled={bannerPicker.busy}
               className="btn-secondary text-sm h-9 py-0 inline-flex items-center gap-1.5"
             >
               <ImagePlus className="w-4 h-4" />
-              {uploadingBanner ? 'Uploading…' : 'Upload image'}
+              {bannerPicker.busy ? 'Uploading…' : 'Upload image'}
             </button>
             {banner && (
               <button
@@ -613,6 +677,8 @@ function OverviewPage({
             )}
           </div>
         </Card>
+        <DiscoveryCard server={currentServer as ServerData} />
+        <TransferOwnershipCard />
       </Page>
       <SaveBar
         visible={hasChanges}
@@ -665,9 +731,14 @@ function InvitesPage({ currentServer }: { currentServer: { _id: string; name: st
   return (
     <Page
       title="Invites"
-      description="Anyone with the link can join. Make a new one if it ends up somewhere it shouldn't."
+      description="Links that let people join. Members make their own, with an expiry and use limit, from Invite people."
     >
-      <Card title="Invite link">
+      <ActiveInvitesCard serverId={currentServer._id} />
+
+      <Card
+        title="Permanent link"
+        description="The server's own link: it never expires and has no use limit. Share it carefully."
+      >
         <div className="flex items-center gap-2">
           <button
             onClick={handleCopy}
@@ -684,8 +755,8 @@ function InvitesPage({ currentServer }: { currentServer: { _id: string; name: st
       </Card>
 
       <Card
-        title="Replace the link"
-        description="Makes a new link and copies it. The current link stops working straight away."
+        title="Replace the permanent link"
+        description="Makes a new permanent link and copies it. The current one stops working straight away."
         action={
           <button
             onClick={handleRegenerate}
@@ -916,6 +987,24 @@ function RolesPage({
                   <span className="text-[11px] font-semibold text-fg-3 bg-surface rounded-md px-1.5 py-0.5 shrink-0">
                     Built-in
                   </span>
+                )}
+                {selectedRole.type !== 'admin' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      useViewAsStore.getState().start({
+                        serverId: useServerStore.getState().currentServer!._id,
+                        roleId: selectedRole._id,
+                        roleName:
+                          selectedRole.isSystemRole && selectedRole.type === 'member' ? 'Everyone' : selectedRole.name,
+                        color: selectedRole.color,
+                      })
+                    }
+                    title="See which channels this role sees and where it can post"
+                    className="ml-auto h-8 px-3 rounded-lg bg-surface text-[13px] font-semibold text-fg-2 hover:text-fg inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <Eye className="w-3.5 h-3.5" /> Preview as role
+                  </button>
                 )}
               </div>
               <div
@@ -1157,46 +1246,70 @@ function PermissionsTab({
   ]);
   const canSeeAdminPerms = isOwner;
   const canToggleAdminPerm = isOwner;
+  const [q, setQ] = useState('');
+  const query = q.trim().toLowerCase();
+  const matches = (value: number) =>
+    !query ||
+    PERMISSION_LABELS[value]?.toLowerCase().includes(query) ||
+    PERMISSION_DESCRIPTIONS[value]?.toLowerCase().includes(query);
+  const visible = Object.entries(Permissions).filter(
+    ([, value]) => (canSeeAdminPerms || !ADMIN_ONLY_PERMS.has(value)) && matches(value)
+  );
 
   return (
     <Card>
+      <div className="flex items-center gap-3 mb-3">
+        <label className="flex items-center gap-2 h-9 px-3 rounded-lg bg-surface-2 focus-within:ring-4 focus-within:ring-link/15 flex-1 max-w-xs">
+          <Search className="w-4 h-4 text-fg-4" />
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search permissions"
+            aria-label="Search permissions"
+            className="flex-1 min-w-0 bg-transparent text-sm text-fg placeholder-fg-4 focus:outline-none"
+          />
+        </label>
+        <span className="text-xs text-fg-3 tabular-nums">
+          {(Object.values(Permissions) as number[]).filter((v) => (editPerms & v) !== 0).length} on
+        </span>
+      </div>
+      {visible.length === 0 && <p className="text-sm text-fg-3 py-4">No permission matches “{q}”.</p>}
       <div className="divide-y divide-line">
-        {Object.entries(Permissions)
-          .filter(([, value]) => canSeeAdminPerms || !ADMIN_ONLY_PERMS.has(value))
-          .map(([key, value]) => {
-            const isEnabled = (editPerms & value) !== 0;
-            const isAdmin = value === Permissions.ADMINISTRATOR;
-            const locked = (isAdmin || ADMIN_ONLY_PERMS.has(value)) && !canToggleAdminPerm;
-            return (
-              <SettingRow
-                key={key}
-                title={
-                  <span className="inline-flex items-center gap-2">
-                    {PERMISSION_LABELS[value]}
-                    {isAdmin && isEnabled && (
-                      <span className="text-[11px] font-semibold text-mention bg-[var(--mention-tint)] rounded px-1.5 py-0.5">
-                        Grants everything
-                      </span>
-                    )}
-                  </span>
-                }
-                description={
-                  <>
-                    {PERMISSION_DESCRIPTIONS[value]}
-                    {locked && <span className="block text-fg-4">Only the server owner can change this.</span>}
-                  </>
-                }
-                control={
-                  <Switch
-                    checked={isEnabled}
-                    disabled={locked}
-                    onChange={() => togglePerm(value)}
-                    label={PERMISSION_LABELS[value]}
-                  />
-                }
-              />
-            );
-          })}
+        {visible.map(([key, value]) => {
+          const isEnabled = (editPerms & value) !== 0;
+          const isAdmin = value === Permissions.ADMINISTRATOR;
+          const locked = (isAdmin || ADMIN_ONLY_PERMS.has(value)) && !canToggleAdminPerm;
+          return (
+            <SettingRow
+              key={key}
+              title={
+                <span className="inline-flex items-center gap-2">
+                  {PERMISSION_LABELS[value]}
+                  {isAdmin && isEnabled && (
+                    <span className="text-[11px] font-semibold text-mention bg-[var(--mention-tint)] rounded px-1.5 py-0.5">
+                      Grants everything
+                    </span>
+                  )}
+                </span>
+              }
+              description={
+                <>
+                  {PERMISSION_DESCRIPTIONS[value]}
+                  {locked && <span className="block text-fg-4">Only the server owner can change this.</span>}
+                </>
+              }
+              control={
+                <Switch
+                  checked={isEnabled}
+                  disabled={locked}
+                  onChange={() => togglePerm(value)}
+                  label={PERMISSION_LABELS[value]}
+                />
+              }
+            />
+          );
+        })}
       </div>
     </Card>
   );
@@ -1554,61 +1667,59 @@ function BansPage({ bans, onUnban }: { bans: BanEntry[]; onUnban: (id: string) =
 /* ===== Audit Log Page ===== */
 function AuditLogPage({
   logs,
+  hasMore,
+  onLoadMore,
   actionLabels,
   actionIcons,
   formatDate,
 }: {
   logs: AuditLogEntry[];
+  hasMore: boolean;
+  onLoadMore: () => Promise<void>;
   actionLabels: Record<string, string>;
   actionIcons: Record<string, React.ReactNode>;
   formatDate: (d: string) => string;
 }) {
   const [who, setWho] = useState('');
   const [kind, setKind] = useState('');
+  const [loadingMore, setLoadingMore] = useState(false);
   const people = [
     ...new Map(
       logs.flatMap((l) => [
         [l.moderatorId._id, l.moderatorId.displayName],
-        [l.targetId._id, l.targetId.displayName],
+        ...(l.targetId ? [[l.targetId._id, l.targetId.displayName] as [string, string]] : []),
       ])
     ).entries(),
   ];
   const kinds = [...new Set(logs.map((l) => l.action))];
   const shown = logs.filter(
-    (l) => (!who || l.moderatorId._id === who || l.targetId._id === who) && (!kind || l.action === kind)
+    (l) => (!who || l.moderatorId._id === who || l.targetId?._id === who) && (!kind || l.action === kind)
   );
-  const selectCls =
-    'h-9 pl-3 pr-8 rounded-lg bg-surface-2 text-sm text-fg cursor-pointer focus:outline-none focus:ring-4 focus:ring-link/15';
   return (
     <Page title="Audit log" description="Every kick, ban, mute and role change, newest first.">
       {logs.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          <select
-            aria-label="Filter by person"
-            value={who}
-            onChange={(e) => setWho(e.target.value)}
-            className={selectCls}
-          >
-            <option value="">Everyone</option>
-            {people.map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Filter by action"
-            value={kind}
-            onChange={(e) => setKind(e.target.value)}
-            className={selectCls}
-          >
-            <option value="">All actions</option>
-            {kinds.map((k) => (
-              <option key={k} value={k}>
-                {actionLabels[k] ?? k}
-              </option>
-            ))}
-          </select>
+          <div className="w-[200px]">
+            <Select
+              size="sm"
+              ariaLabel="Filter by person"
+              value={who}
+              onChange={setWho}
+              options={[{ value: '', label: 'Everyone' }, ...people.map(([id, name]) => ({ value: id, label: name }))]}
+            />
+          </div>
+          <div className="w-[200px]">
+            <Select
+              size="sm"
+              ariaLabel="Filter by action"
+              value={kind}
+              onChange={setKind}
+              options={[
+                { value: '', label: 'All actions' },
+                ...kinds.map((k) => ({ value: k, label: actionLabels[k] ?? k })),
+              ]}
+            />
+          </div>
           {(who || kind) && (
             <button
               onClick={() => {
@@ -1649,17 +1760,51 @@ function AuditLogPage({
                     <span style={nameStyle(log.moderatorId._id)} className="font-semibold">
                       {log.moderatorId.displayName}
                     </span>{' '}
-                    {actionLabels[log.action] || log.action}{' '}
-                    <span style={nameStyle(log.targetId._id)} className="font-semibold">
-                      {log.targetId.displayName}
-                    </span>
+                    {actionLabels[log.action] || log.action}
+                    {log.targetId && log.targetId._id !== log.moderatorId._id && (
+                      <>
+                        {' '}
+                        <span style={nameStyle(log.targetId._id)} className="font-semibold">
+                          {log.targetId.displayName}
+                        </span>
+                      </>
+                    )}
+                    {log.action === 'AUTOMOD_BLOCK' && typeof log.metadata?.channelName === 'string' && (
+                      <> in #{log.metadata.channelName}</>
+                    )}
                   </span>
-                  {log.reason && <span className="block text-fg-3 text-[13px] mt-0.5">“{log.reason}”</span>}
+                  {log.action === 'AUTOMOD_BLOCK' ? (
+                    <span className="block text-fg-3 text-[13px] mt-0.5">
+                      {log.reason}
+                      {Number(log.metadata?.mutedMinutes) > 0 && ` · muted ${String(log.metadata.mutedMinutes)} min`}
+                      {typeof log.metadata?.excerpt === 'string' && (
+                        <span className="block mt-1 px-2 py-1 rounded-md bg-surface-2 text-fg-2 break-words">
+                          {log.metadata.excerpt}
+                        </span>
+                      )}
+                    </span>
+                  ) : (
+                    log.reason && <span className="block text-fg-3 text-[13px] mt-0.5">“{log.reason}”</span>
+                  )}
                   <span className="block text-fg-4 text-xs mt-0.5 tabular-nums">{formatDate(log.createdAt)}</span>
                 </span>
               </li>
             ))}
           </ol>
+          {hasMore && (
+            <button
+              type="button"
+              disabled={loadingMore}
+              onClick={async () => {
+                setLoadingMore(true);
+                await onLoadMore();
+                setLoadingMore(false);
+              }}
+              className="mt-2 w-full h-9 rounded-lg text-[13px] font-semibold text-fg-2 hover:text-fg hover:bg-surface-2 cursor-pointer disabled:opacity-60"
+            >
+              {loadingMore ? 'Loading…' : 'Load older entries'}
+            </button>
+          )}
         </Card>
       )}
     </Page>
@@ -1667,196 +1812,3 @@ function AuditLogPage({
 }
 
 /* ===== Members Page ===== */
-function MembersPage({
-  serverId,
-  ownerId,
-  meId,
-  perms,
-}: {
-  serverId: string;
-  ownerId: string;
-  meId: string;
-  perms: ReturnType<typeof usePermissions>;
-}) {
-  const { currentServer, members, updateServer } = useServerStore();
-  const [query, setQuery] = useState('');
-  const [busy, setBusy] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<{ id: string; action: 'kick' | 'ban' } | null>(null);
-
-  const rows = (currentServer?.members ?? [])
-    .map((sm) => ({ sm, user: members.find((m) => m._id === sm.userId) }))
-    .filter((r) => r.user)
-    .filter((r) => {
-      const q = query.trim().toLowerCase();
-      return (
-        !q ||
-        r.user!.displayName.toLowerCase().includes(q) ||
-        (r.user as { username?: string }).username?.toLowerCase().includes(q)
-      );
-    })
-    .sort((a, b) => {
-      const rank = (x: typeof a) =>
-        x.sm.userId === ownerId ? 0 : x.sm.role === 'admin' ? 1 : x.sm.role === 'moderator' ? 2 : 3;
-      return rank(a) - rank(b) || a.user!.displayName.localeCompare(b.user!.displayName);
-    });
-
-  const refresh = async () => {
-    const { server } = await serverApi.getServer(serverId);
-    updateServer(server);
-  };
-  const run = async (id: string, fn: () => Promise<unknown>, ok: string) => {
-    setBusy(id);
-    try {
-      await fn();
-      await refresh();
-      toast.success(ok);
-    } catch (err: unknown) {
-      toast.error(
-        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ||
-          "Couldn't do that. You may not have permission."
-      );
-    } finally {
-      setBusy(null);
-      setConfirm(null);
-    }
-  };
-
-  const roleLabel: Record<string, string> = { admin: 'Admin', moderator: 'Moderator', member: 'Member' };
-
-  return (
-    <Page
-      title="Members"
-      description="Everyone in the server, highest role first. Change a role or remove someone here."
-      wide
-    >
-      <label className="flex items-center gap-2 h-10 px-3 rounded-lg bg-surface-2 focus-within:ring-4 focus-within:ring-link/15 max-w-sm">
-        <Search className="w-4 h-4 text-fg-4" />
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search members"
-          aria-label="Search members"
-          className="flex-1 min-w-0 bg-transparent text-sm text-fg placeholder-fg-4 focus:outline-none focus-visible:outline-none"
-        />
-      </label>
-      <Card title={`${rows.length} ${rows.length === 1 ? 'member' : 'members'}`}>
-        <ul className="-mx-2">
-          {rows.map(({ sm, user: u }) => {
-            const isOwnerRow = sm.userId === ownerId;
-            const isMe = sm.userId === meId;
-            const canTouch = !isOwnerRow && !isMe && outranks(currentServer, meId, sm.userId);
-            return (
-              <li
-                key={sm.userId}
-                className="flex items-center gap-3 px-2 min-h-[56px] py-2 rounded-lg hover:bg-surface-2 transition-colors"
-              >
-                <Tile
-                  src={u!.avatar}
-                  letter={u!.displayName.charAt(0).toUpperCase()}
-                  style={avatarStyle(u!._id)}
-                  size={36}
-                  round
-                />
-                <span className="flex-1 min-w-0">
-                  <span className="flex items-center gap-1.5 min-w-0">
-                    <span style={nameStyle(u!._id)} className="text-sm font-semibold truncate">
-                      {u!.displayName}
-                    </span>
-                    {isOwnerRow && (
-                      <span className="text-[11px] font-semibold text-fg-3 bg-surface-2 rounded px-1.5 py-0.5">
-                        Owner
-                      </span>
-                    )}
-                    {isMe && <span className="text-[11px] text-fg-4">(you)</span>}
-                  </span>
-                  <span className="block text-fg-3 text-xs tabular-nums">
-                    Joined{' '}
-                    {new Date(sm.joinedAt).toLocaleDateString(undefined, {
-                      month: 'short',
-                      day: 'numeric',
-                      year: 'numeric',
-                    })}
-                  </span>
-                </span>
-                {perms.canManageRoles && canTouch ? (
-                  <select
-                    aria-label={`Role for ${u!.displayName}`}
-                    value={sm.role}
-                    disabled={busy === sm.userId}
-                    onChange={(e) =>
-                      run(
-                        sm.userId,
-                        () => roleApi.assignRole(serverId, sm.userId, e.target.value),
-                        `${u!.displayName} is now ${roleLabel[e.target.value]}`
-                      )
-                    }
-                    className="h-8 pl-2.5 pr-7 rounded-lg bg-surface-2 text-[13px] text-fg cursor-pointer focus:outline-none focus:ring-4 focus:ring-link/15"
-                  >
-                    <option value="member">Member</option>
-                    <option value="moderator">Moderator</option>
-                    {isOwnerRow ? null : <option value="admin">Admin</option>}
-                  </select>
-                ) : (
-                  <span className="h-8 px-2.5 inline-flex items-center rounded-lg bg-surface-2 text-[13px] text-fg-2">
-                    {isOwnerRow ? 'Owner' : roleLabel[sm.role]}
-                  </span>
-                )}
-                {canTouch &&
-                  (perms.can(Permissions.KICK_MEMBERS) || perms.canBan) &&
-                  (confirm?.id === sm.userId ? (
-                    <span className="flex gap-1.5 shrink-0">
-                      <button
-                        onClick={() => setConfirm(null)}
-                        className="h-8 px-3 rounded-lg text-fg-2 hover:bg-surface text-[13px] font-medium cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        onClick={() =>
-                          confirm.action === 'kick'
-                            ? run(
-                                sm.userId,
-                                () => moderationApi.kick(serverId, sm.userId),
-                                `${u!.displayName} was removed`
-                              )
-                            : run(
-                                sm.userId,
-                                () => moderationApi.ban(serverId, sm.userId),
-                                `${u!.displayName} was banned`
-                              )
-                        }
-                        className="btn-danger text-[13px] h-8 py-0 cursor-pointer"
-                      >
-                        {confirm.action === 'kick' ? 'Kick' : 'Ban'} {u!.displayName}
-                      </button>
-                    </span>
-                  ) : (
-                    <span className="flex gap-1 shrink-0">
-                      {perms.can(Permissions.KICK_MEMBERS) && (
-                        <button
-                          onClick={() => setConfirm({ id: sm.userId, action: 'kick' })}
-                          className="h-8 px-2.5 rounded-lg text-[13px] text-fg-3 hover:text-fg hover:bg-surface cursor-pointer"
-                        >
-                          Kick
-                        </button>
-                      )}
-                      {perms.canBan && (
-                        <button
-                          onClick={() => setConfirm({ id: sm.userId, action: 'ban' })}
-                          className="h-8 px-2.5 rounded-lg text-[13px] text-mention hover:bg-[var(--mention-tint)] cursor-pointer"
-                        >
-                          Ban
-                        </button>
-                      )}
-                    </span>
-                  ))}
-              </li>
-            );
-          })}
-          {rows.length === 0 && <li className="text-fg-3 text-sm py-6 text-center">No member by that name.</li>}
-        </ul>
-      </Card>
-    </Page>
-  );
-}

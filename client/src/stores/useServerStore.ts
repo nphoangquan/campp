@@ -24,6 +24,10 @@ interface ServerState {
   ) => void;
   setUnreadCounts: (counts: Record<string, number>) => void;
   clearUnread: (channelId: string) => void;
+  /** Unread count of the channel just opened, taken before it was cleared (for the New messages line). */
+  openedUnread: { channelId: string; count: number } | null;
+  /** The server's count for the channel just opened, if it's higher than the one known locally. */
+  noteOpenedUnread: (channelId: string, count: number) => void;
   incrementUnread: (channelId: string) => void;
 }
 
@@ -76,11 +80,18 @@ export const useServerStore = create<ServerState>((set) => ({
       if (s.currentChannel?._id) delete next[s.currentChannel._id];
       return { unreadCounts: next };
     }),
+  openedUnread: null,
+  noteOpenedUnread: (channelId, count) =>
+    set((s) =>
+      s.currentChannel?._id === channelId &&
+      count > (s.openedUnread?.channelId === channelId ? s.openedUnread.count : 0)
+        ? { openedUnread: { channelId, count } }
+        : {}
+    ),
   clearUnread: (channelId) =>
     set((s) => {
-      const next = { ...s.unreadCounts };
-      delete next[channelId];
-      return { unreadCounts: next };
+      const { [channelId]: count = 0, ...rest } = s.unreadCounts;
+      return { unreadCounts: rest, openedUnread: { channelId, count } };
     }),
   incrementUnread: (channelId) =>
     set((s) =>

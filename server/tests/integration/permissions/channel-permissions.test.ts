@@ -166,7 +166,7 @@ describe('sending in a channel', () => {
     await setOverrides('owner', [{ roleId: w.roles.everyone, allow: 0, deny: ATTACH }], w.general);
     const withFile = await as(w, 'member').post(`/api/channels/${w.general}/messages`, {
       content: 'look',
-      attachments: [{ url: 'https://example.com/a.png', type: 'image', name: 'a.png', size: 10 }],
+      attachments: [{ url: '/api/uploads/files/a.png', type: 'image', name: 'a.png', size: 10 }],
     });
     expect(withFile.status).toBe(403);
     const plain = await as(w, 'member').post(`/api/channels/${w.general}/messages`, { content: 'just text' });

@@ -16,9 +16,10 @@ services:
   # MongoDB — production hardening
   # --------------------------------------------------------
   mongo:
-    # Override ports thành rỗng → DB không lộ ra host
-    # Vẫn kết nối được từ server container qua Docker network nội bộ
-    ports: []
+    # Xoá hẳn ports kế thừa từ docker-compose.yml → DB không lộ ra host.
+    # Lưu ý: phải dùng `!reset []`. Compose GỘP danh sách ports giữa các file, nên `ports: []`
+    # không có tác dụng gì (cổng 27017 vẫn mở). Server vẫn kết nối qua Docker network nội bộ.
+    ports: !reset []
     # mem_limit / cpus: key dùng cho docker-compose standalone
     # (deploy.resources chỉ có tác dụng với Docker Swarm)
     mem_limit: 512m
@@ -26,8 +27,8 @@ services:
     logging:
       driver: json-file
       options:
-        max-size: "10m"
-        max-file: "3"
+        max-size: '10m'
+        max-file: '3'
 
   # --------------------------------------------------------
   # Backend — production hardening
@@ -36,13 +37,17 @@ services:
     # Dùng version tag cụ thể thay vì :latest
     # Đổi thủ công khi release version mới
     image: nphoangquan/camp-server:1.0.0
+    # Không mở cổng 5000 ra host: mọi request (API + Socket.IO) đi qua nginx của client.
+    # Nếu mở, người ngoài gọi thẳng vào đây được và có thể giả X-Forwarded-For để né rate limit
+    # (server tin 1 proxy phía trước, xem TRUST_PROXY).
+    ports: !reset []
     mem_limit: 256m
     cpus: 0.5
     logging:
       driver: json-file
       options:
-        max-size: "10m"
-        max-file: "5"
+        max-size: '10m'
+        max-file: '5'
 
   # --------------------------------------------------------
   # Frontend — production hardening
@@ -54,5 +59,5 @@ services:
     logging:
       driver: json-file
       options:
-        max-size: "5m"
-        max-file: "3"
+        max-size: '5m'
+        max-file: '3'

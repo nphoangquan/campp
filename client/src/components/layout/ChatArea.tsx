@@ -1,7 +1,15 @@
 import { useRef, useEffect, useState, useCallback, useLayoutEffect } from 'react';
+import { AttachmentTray, FileCard, pictureBox, useAttachmentUploads } from '../ui/AttachmentUploads';
+import ImageViewer, { type ViewerState } from '../ui/ImageViewer';
+import { matches } from '../../utils/keybinds';
+import StillGif from '../ui/StillGif';
+import { useChatPrefs } from '../../utils/chatPrefs';
+import { OPEN_WELCOME_EVENT } from './WelcomeDialog';
+import { formatClock, gutterClock, useAppearance } from '../../utils/appearance';
 import { createPortal } from 'react-dom';
 import {
   Lock,
+  ArrowRight,
   Hash,
   X,
   Reply,
@@ -9,11 +17,9 @@ import {
   Pin,
   Paperclip,
   Search,
-  FileText,
   Menu,
   Users,
   Eye,
-  EyeOff,
   Trash2,
   Pencil,
   ArrowUp,
@@ -22,8 +28,17 @@ import {
   MoreHorizontal,
   SmilePlus,
   Copy,
+  Link2,
+  ChevronLeft,
+  Clock,
+  Flag,
+  Poll as PollIcon,
+  MessageSquare,
+  Fingerprint,
+  Volume2,
 } from '../ui/icons';
 import { usePermissions, rolesFor } from '../../hooks/usePermissions';
+import { useServerAvatars, useServerNames } from '../../hooks/useServerNames';
 import { Permissions } from '../../types';
 import InboxButton from '../ui/InboxButton';
 import MentionAutocomplete from '../ui/MentionAutocomplete';
@@ -33,7 +48,9 @@ import { useAuthStore } from '../../stores/useAuthStore';
 import { messageApi } from '../../services/api/message.api';
 import { getSocket } from '../../services/socket/socketService';
 import { toast } from 'sonner';
-import type { Message, User, Role } from '../../types';
+import { useLocation } from 'react-router-dom';
+import { speakMessage } from '../../services/speech';
+import type { Attachment, Message, User, Role } from '../../types';
 
 const EMPTY_MESSAGES: Message[] = [];
 import EmojiPicker from '../emoji/EmojiPicker';
@@ -62,16 +79,21 @@ interface Props {
 
 import LiveBand from './LiveBand';
 import AmbientField from '../firstrun/AmbientField';
+import CharCounter, { MESSAGE_MAX } from '../ui/CharCounter';
 import { avatarStyle, nameStyle } from '../../utils/identity';
+import EditHistoryPopover from '../ui/EditHistoryPopover';
+import ReportDialog from '../ui/ReportDialog';
+import PollCard from '../ui/PollCard';
+import PollDialog from '../ui/PollDialog';
+import ThreadPanel from './ThreadPanel';
+import { threadApi } from '../../services/api/thread.api';
+import { useThreadStore } from '../../stores/useThreadStore';
+import { formatDistanceToNowStrict } from 'date-fns';
+import { copyText, openContextMenu, type MenuSpec } from '../ui/CampMenu';
+import { serverApi } from '../../services/api/server.api';
+import { INSERT_MENTION_EVENT } from '../ui/CampMenu';
 
-/** The same clock as the header time without AM/PM, so it fits the gutter on one line (the full time is in its title). */
-const gutterTime = (d: string) =>
-  new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
-    .formatToParts(new Date(d))
-    .filter((p) => p.type !== 'dayPeriod')
-    .map((p) => p.value)
-    .join('')
-    .trim();
+const gutterTime = gutterClock;
 
 /** Empty states keep the pixel voice: a dithered field and a pixel heading. */
 function EmptyState({
@@ -100,6 +122,17 @@ function EmptyState({
   );
 }
 
+/** 75 -> "1 min 15s", 30 -> "30s", 3600 -> "1h" */
+function formatWait(sec: number): string {
+  if (sec < 60) return `${sec}s`;
+  if (sec < 3600) {
+    const m = Math.floor(sec / 60);
+    const r = sec % 60;
+    return r ? `${m} min ${r}s` : `${m} min`;
+  }
+  return `${Math.round(sec / 3600)}h`;
+}
+
 export default function ChatArea({
   onOpenDM,
   onOpenChannelSidebar,
@@ -110,7 +143,11 @@ export default function ChatArea({
   onToggleMembers,
 }: Props) {
   const { currentServer, currentChannel, members } = useServerStore();
+  const nameOf = useServerNames();
+  const pictureOf = useServerAvatars();
   const perms = usePermissions();
+  const revealAllSpoilers = useChatPrefs((s) => s.revealSpoilers);
+  useAppearance((s) => s.clock); // times follow the 12/24-hour setting
   const currentChannelId = currentChannel?._id ?? null;
   const messages = useMessageStore((s) =>
     currentChannelId ? (s.messageCache[currentChannelId]?.messages ?? EMPTY_MESSAGES) : EMPTY_MESSAGES
@@ -130,13 +167,60 @@ export default function ChatArea({
   } = useMessageStore();
   const user = useAuthStore((s) => s.user);
 
+  // Messages from people I blocked stay collapsed unless I choose to see one
+  const [revealed, setRevealed] = useState<Set<string>>(() => new Set());
+  const [reporting, setReporting] = useState<{ id: string; author: string } | null>(null);
+  const [showPollDialog, setShowPollDialog] = useState(false);
+  const openThread = useThreadStore((s) => s.open);
+  // A thread belongs to its channel: leaving the channel closes it
+  useEffect(() => {
+    const t = useThreadStore.getState().open;
+    if (t && t.parentId !== currentChannel?._id) useThreadStore.getState().closeThread();
+  }, [currentChannel?._id]);
+
+  // Slow mode: when this person may post again in a channel (ms), and a 1 s tick while waiting
+  // when this person may post again: slow mode, or "too fast" (5 messages in 5 seconds)
+  const [cooldown, setCooldown] = useState<{ channelId: string; until: number; tooFast?: boolean } | null>(null);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!cooldown || cooldown.until <= Date.now()) return;
+    const t = setInterval(() => {
+      setTick((n) => n + 1);
+      if (cooldown.until <= Date.now()) clearInterval(t);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [cooldown]);
+  const cooldownLeft =
+    cooldown && cooldown.channelId === currentChannel?._id
+      ? Math.max(0, Math.ceil((cooldown.until - Date.now()) / 1000))
+      : 0;
+  // "New messages" line: placed once, when the channel opens with unread messages, before the first
+  // of them that someone else wrote; it stays put while new messages arrive.
+  const openedUnread = useServerStore((s) => s.openedUnread);
+  const [newDivider, setNewDivider] = useState<{ channelId: string; id: string | null; count: number } | null>(null);
+  useEffect(() => {
+    const ch = currentChannel?._id;
+    if (!ch || !openedUnread || openedUnread.channelId !== ch) return;
+    // Placed already, unless the server's count came in after a local zero (fresh page load).
+    if (newDivider?.channelId === ch && (newDivider.id || newDivider.count >= openedUnread.count)) return;
+    const list = messages.filter((m) => !m.deleted && m._id);
+    if (!list.length) return;
+    let id: string | null = null;
+    if (openedUnread.count > 0) {
+      const from = Math.max(0, list.length - openedUnread.count);
+      id = list.slice(from).find((m) => m.authorId?._id !== user?._id)?._id ?? null;
+    }
+    setNewDivider({ channelId: ch, id, count: openedUnread.count });
+  }, [currentChannel?._id, openedUnread, messages, newDivider, user?._id]);
+  const newDividerId = newDivider?.channelId === currentChannel?._id ? newDivider?.id : null;
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [typingUsers, setTypingUsers] = useState<Record<string, number>>({});
   const typingTimeoutsRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [input, setInput] = useState('');
-  const [isSending, setIsSending] = useState(false);
+  const [, setIsSending] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState('');
   const [shouldAutoScroll, setShouldAutoScroll] = useState(true);
@@ -156,16 +240,15 @@ export default function ChatArea({
   const [isSearching, setIsSearching] = useState(false);
   const [lastSearched, setLastSearched] = useState('');
   const [composerEmoji, setComposerEmoji] = useState<DOMRect | null>(null);
-  const [isUploading, setIsUploading] = useState(false);
-  const [pendingAttachments, setPendingAttachments] = useState<
-    { url: string; type: string; name: string; size: number; spoiler?: boolean }[]
-  >([]);
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [pendingAttachments, setPendingAttachments] = useState<Attachment[]>([]);
+  const uploads = useAttachmentUploads((a) => setPendingAttachments((prev) => [...prev, { ...a, spoiler: false }]));
+  const [viewer, setViewer] = useState<ViewerState | null>(null);
   const [profilePopup, setProfilePopup] = useState<{ user: User; position: ProfileAnchor } | null>(null);
   const [revealedSpoilers, setRevealedSpoilers] = useState<Set<string>>(new Set());
   const [roles, setRoles] = useState<Role[]>([]);
   const messageInputRef = useRef<HTMLInputElement>(null);
   const quickReactions = useQuickReactions(3, currentChannel?.serverId);
+  const quickMenuReactions = useQuickReactions(4, currentChannel?.serverId);
 
   /** Insert at the caret; server emoji go in as :name: and become tokens on send. */
   const placeCaret = usePendingCaret(messageInputRef, input);
@@ -183,6 +266,18 @@ export default function ChatArea({
     [placeCaret]
   );
 
+  // "Mention" from a member's menu drops @username into the composer
+  useEffect(() => {
+    const onMention = (e: Event) => {
+      const username = (e as CustomEvent<string>).detail;
+      if (!username) return;
+      insertEmoji(`@${username} `);
+      messageInputRef.current?.focus();
+    };
+    window.addEventListener(INSERT_MENTION_EVENT, onMention);
+    return () => window.removeEventListener(INSERT_MENTION_EVENT, onMention);
+  }, [insertEmoji]);
+
   useEffect(() => {
     if (shouldAutoScroll) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -193,6 +288,9 @@ export default function ChatArea({
   // keep them pinned there instead of leaving the newest message under the fold.
   const autoScrollRef = useRef(shouldAutoScroll);
   autoScrollRef.current = shouldAutoScroll;
+  // While jumping to a message, the scroll events it causes (starting near the bottom) must not
+  // turn auto-scroll back on and drag the view down again.
+  const jumpingRef = useRef(false);
   useEffect(() => {
     const c = messagesContainerRef.current;
     if (!c) return;
@@ -243,7 +341,7 @@ export default function ChatArea({
     const container = messagesContainerRef.current;
     if (!container) return;
     const isNearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 100;
-    setShouldAutoScroll(isNearBottom);
+    if (!jumpingRef.current) setShouldAutoScroll(isNearBottom);
 
     if (container.scrollTop < 50 && hasMore && !isLoading && currentChannel) {
       const oldestMessage = messages[0];
@@ -282,7 +380,7 @@ export default function ChatArea({
         }
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+      if (matches(e, 'search')) {
         e.preventDefault();
         if (currentChannel) {
           setShowSearch((s) => !s);
@@ -340,8 +438,16 @@ export default function ChatArea({
 
   // === Send ===
 
+  // Sends go out one after another in the order typed: Enter always works (the box clears at
+  // once), and a quick run of messages never arrives shuffled or glued together.
+  const sendChain = useRef<Promise<void>>(Promise.resolve());
   const handleSend = async () => {
-    if ((!input.trim() && pendingAttachments.length === 0) || !currentChannel || isSending || !user) return;
+    if ((!input.trim() && pendingAttachments.length === 0) || !currentChannel || !user) return;
+    if (cooldownLeft > 0) return;
+    if (input.length > MESSAGE_MAX) {
+      toast.error(`Messages can be up to ${MESSAGE_MAX} characters. Shorten this one to send it.`);
+      return;
+    }
     const content = encodeShortcodes(input.trim() || '', (n) => findCustomEmoji(n, currentChannel.serverId));
     const replyToMsg = replyingTo;
     const attachmentsToSend = pendingAttachments.length > 0 ? [...pendingAttachments] : undefined;
@@ -374,32 +480,65 @@ export default function ChatArea({
 
     const socket = getSocket();
     if (socket) {
-      socket.emit(
-        'sendMessage',
-        {
-          channelId: currentChannel._id,
-          content,
-          replyTo: replyToMsg?._id,
-          attachments: attachmentsToSend?.map((a) => ({
-            url: a.url,
-            type: a.type,
-            name: a.name,
-            size: a.size,
-            spoiler: a.spoiler || false,
-          })),
-        },
-        (res: { success: boolean; message?: Message; error?: string }) => {
-          if (!res.success) {
-            removeOptimisticMessage(tempId);
-            setInput(content);
-            setReplyingTo(replyToMsg);
-            setPendingAttachments(attachmentsToSend || []);
-            if (res.error) toast.error(res.error);
-          } else if (res.message) {
-            replaceOptimisticMessage(tempId, res.message);
-          }
-          setIsSending(false);
-        }
+      sendChain.current = sendChain.current.then(
+        () =>
+          new Promise<void>((done) => {
+            const giveUp = setTimeout(done, 8000); // never let one lost reply hold the rest
+            socket.emit(
+              'sendMessage',
+              {
+                channelId: currentChannel._id,
+                content,
+                replyTo: replyToMsg?._id,
+                attachments: attachmentsToSend?.map((a) => ({
+                  url: a.url,
+                  type: a.type,
+                  name: a.name,
+                  size: a.size,
+                  spoiler: a.spoiler || false,
+                  thumb: a.thumb,
+                  width: a.width,
+                  height: a.height,
+                })),
+              },
+              (res: {
+                success: boolean;
+                message?: Message;
+                error?: string;
+                retryAfter?: number;
+                tooFast?: boolean;
+              }) => {
+                if (!res.success) {
+                  removeOptimisticMessage(tempId);
+                  setInput((now) => (now.trim() ? now : content));
+                  setReplyingTo(replyToMsg);
+                  setPendingAttachments(attachmentsToSend || []);
+                  if (res.retryAfter) {
+                    setCooldown({
+                      channelId: currentChannel._id,
+                      until: Date.now() + res.retryAfter * 1000,
+                      tooFast: res.tooFast,
+                    });
+                    if (res.tooFast) {
+                      // one gentle reminder, not a stack of errors
+                      toast.warning('Easy there!', {
+                        id: 'too-fast',
+                        description: `You're sending messages quickly. Your message is back in the box, send it again in ${res.retryAfter}s.`,
+                      });
+                    }
+                  } else if (res.error) toast.error(res.error);
+                } else if (res.message) {
+                  replaceOptimisticMessage(tempId, res.message);
+                  if (slowSeconds > 0 && !slowExempt) {
+                    setCooldown({ channelId: currentChannel._id, until: Date.now() + slowSeconds * 1000 });
+                  }
+                }
+                setIsSending(false);
+                clearTimeout(giveUp);
+                done();
+              }
+            );
+          })
       );
     } else {
       removeOptimisticMessage(tempId);
@@ -549,6 +688,10 @@ export default function ChatArea({
     if (!currentChannel) return;
     const channelId = currentChannel._id;
     const find = () => messagesContainerRef.current?.querySelector<HTMLElement>(`[data-msg-id="${id}"]`);
+    jumpingRef.current = true;
+    autoScrollRef.current = false; // older pages coming in shouldn't be pinned to the bottom
+    setShouldAutoScroll(false);
+    const done = () => setTimeout(() => (jumpingRef.current = false), 900);
     // Load older pages until the message is in the list (or history runs out).
     for (let page = 0; page < 20 && !find(); page++) {
       const cache = useMessageStore.getState().messageCache[channelId];
@@ -564,19 +707,95 @@ export default function ChatArea({
         await new Promise((r) => requestAnimationFrame(() => r(null)));
       } catch {
         toast.error("Couldn't load that part of the history. Try again.");
+        done();
         return;
       }
     }
     const el = find();
     if (!el) {
       toast.error("That message isn't in this channel's history anymore.");
+      done();
       return;
     }
-    setShouldAutoScroll(false);
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    done();
     setFlashId(id);
     setTimeout(() => setFlashId((cur) => (cur === id ? null : cur)), 2200);
   };
+
+  // A message link (?m=<id>) opens here: once this channel's messages are in, jump to it,
+  // then drop the parameter so a reload doesn't jump again.
+  const linkedMessage = useRef<string | null>(new URLSearchParams(window.location.search).get('m'));
+  const { search } = useLocation();
+  useEffect(() => {
+    const m = new URLSearchParams(search).get('m');
+    if (m) linkedMessage.current = m; // also for links opened while Camp is already showing
+  }, [search]);
+  useEffect(() => {
+    const id = linkedMessage.current;
+    if (!id || !currentChannel || !messages.length) return;
+    // a link to another channel (or a thread) is for whoever opens next, not this one
+    if (!window.location.pathname.endsWith(`/${currentChannel._id}`)) return;
+    linkedMessage.current = null;
+    // the message is a thread reply: the thread panel jumps to it instead
+    if (useThreadStore.getState().open?.focusId === id) return;
+    window.history.replaceState(window.history.state, '', window.location.pathname);
+    jumpToMessage(id).catch(() => toast.error("Couldn't find that message. It may have been deleted."));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentChannel?._id, messages.length, search]);
+
+  // When you leave a channel you marked unread, the sidebar shows its count (the server already
+  // holds the read mark; opening the channel again reads it as usual)
+  const markedUnread = useRef<{ channelId: string; count: number } | null>(null);
+  useEffect(() => {
+    const id = currentChannel?._id;
+    return () => {
+      const m = markedUnread.current;
+      if (!m || m.channelId !== id) return;
+      markedUnread.current = null;
+      useServerStore.setState((st) => ({ unreadCounts: { ...st.unreadCounts, [m.channelId]: m.count } }));
+    };
+  }, [currentChannel?._id]);
+
+  // Mark unread from a message: the server's read mark moves to just before it, and the
+  // "New messages" line moves here so you can find your place again
+  const markUnreadFrom = async (msg: Message) => {
+    if (!currentChannel) return;
+    try {
+      const n = await serverApi.markChannelRead(currentChannel._id, msg._id);
+      const after = messages.filter((m) => !m.deleted && new Date(m.createdAt) >= new Date(msg.createdAt)).length;
+      setNewDivider({ channelId: currentChannel._id, id: msg._id, count: Math.max(n, after) });
+      markedUnread.current = { channelId: currentChannel._id, count: Math.max(n, after) };
+      toast.success('Marked unread from here');
+    } catch {
+      toast.error("Couldn't mark it unread. Try again.");
+    }
+  };
+  // in the message's language, with the best voice on this device (Settings › Accessibility)
+  const readAloud = (msg: Message) => void speakMessage(nameOf(msg.authorId), msg.content);
+
+  // Threads: open one in the side panel (closing search / pins), or start one on a message
+  const showThread = (id: string) => {
+    if (!currentChannel) return;
+    setShowSearch(false);
+    setShowPinned(false);
+    useThreadStore.getState().openThread(id, currentChannel._id);
+  };
+  const startThread = async (msg: Message) => {
+    if (msg.thread) return showThread(msg.thread._id);
+    if (!currentChannel) return;
+    try {
+      const { thread } = await threadApi.create(currentChannel._id, msg._id);
+      showThread(thread._id);
+    } catch (err) {
+      const data = (err as { response?: { data?: { error?: string; thread?: { _id: string } } } })?.response?.data;
+      if (data?.thread) showThread(data.thread._id);
+      else toast.error(data?.error || "Couldn't start a thread. Try again.");
+    }
+  };
+
+  const [editHistory, setEditHistory] = useState<{ id: string; anchor: DOMRect } | null>(null);
+  const closeEditHistory = useCallback(() => setEditHistory(null), []);
 
   // === Search ===
 
@@ -590,11 +809,34 @@ export default function ChatArea({
         currentChannel?._id
       );
       setSearchResults(results);
+      setSearchHasMore(results.length >= 25);
       setLastSearched(searchQuery.trim());
     } catch {
       toast.error("Search didn't go through. Try again.");
     } finally {
       setIsSearching(false);
+    }
+  };
+
+  const [searchHasMore, setSearchHasMore] = useState(false);
+  const [searchingMore, setSearchingMore] = useState(false);
+  const searchMore = async () => {
+    const last = searchResults[searchResults.length - 1];
+    if (!last || !currentServer || !lastSearched) return;
+    setSearchingMore(true);
+    try {
+      const { messages: more } = await messageApi.searchMessages(
+        currentServer._id,
+        lastSearched,
+        currentChannel?._id,
+        last._id
+      );
+      setSearchResults((prev) => [...prev, ...more]);
+      setSearchHasMore(more.length >= 25);
+    } catch {
+      toast.error("Couldn't load more results. Try again.");
+    } finally {
+      setSearchingMore(false);
     }
   };
 
@@ -616,15 +858,7 @@ export default function ChatArea({
       return;
     }
     e.target.value = '';
-    setIsUploading(true);
-    try {
-      const { attachments } = await messageApi.uploadFiles(files);
-      setPendingAttachments((prev) => [...prev, ...attachments.map((a) => ({ ...a, spoiler: false }))]);
-    } catch {
-      toast.error("Couldn't upload that file. Try a smaller one.");
-    } finally {
-      setIsUploading(false);
-    }
+    uploads.add(files);
   };
 
   const removePendingAttachment = (index: number) => {
@@ -637,8 +871,7 @@ export default function ChatArea({
 
   // === Helpers ===
 
-  const formatTime = (dateStr: string) =>
-    new Date(dateStr).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const formatTime = (dateStr: string) => formatClock(dateStr);
 
   const formatDate = (dateStr: string) =>
     new Date(dateStr).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
@@ -651,6 +884,8 @@ export default function ChatArea({
   const canManageMessages = chCan(Permissions.MANAGE_MESSAGES);
   const canSendHere = chCan(Permissions.SEND_MESSAGES);
   const canAttachHere = chCan(Permissions.ATTACH_FILES);
+  const slowSeconds = currentChannel?.slowModeSeconds ?? 0;
+  const slowExempt = canManageMessages || chCan(Permissions.MANAGE_CHANNELS);
   const canReactHere = chCan(Permissions.ADD_REACTIONS);
   // Tint a row when it mentions me by the server's record or by the text itself (the same
   // @handle the chip shows), so two identical messages never disagree.
@@ -700,18 +935,162 @@ export default function ChatArea({
 
   // === Render message ===
 
+  /** Right-click on a message: Camp menu (quick reactions, then actions, destructive last). */
+  const messageMenu = (msg: Message, e: React.MouseEvent): MenuSpec => {
+    const own = msg.authorId._id === user?._id;
+    const at = new DOMRect(e.clientX, e.clientY, 0, 0);
+    const link = `${window.location.origin}/channels/${currentServer?._id}/${msg.channelId}?m=${msg._id}`;
+    return {
+      target: {
+        title: nameOf(msg.authorId),
+        subtitle: `${new Date(msg.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, ${formatTime(msg.createdAt)}${msg.editedAt ? ' · edited' : ''}`,
+        visual: (
+          <span
+            style={avatarStyle(msg.authorId._id)}
+            className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center text-xs font-semibold"
+          >
+            {msg.authorId.avatar ? (
+              <img src={msg.authorId.avatar} alt="" className="w-full h-full object-cover" />
+            ) : (
+              nameOf(msg.authorId).charAt(0).toUpperCase()
+            )}
+          </span>
+        ),
+      },
+      quick: canReactHere
+        ? [
+            ...quickMenuReactions.map((emoji) => ({
+              label: `React with ${emojiLabel(emoji)}`,
+              content: <AnyEmoji value={emoji} className="w-5 h-5 object-contain" />,
+              onSelect: () => handleReaction(msg._id, emoji),
+            })),
+            {
+              label: 'More reactions',
+              icon: SmilePlus,
+              onSelect: () => {
+                setEmojiPickerMsgId(msg._id);
+                setEmojiPickerAnchor(at);
+              },
+            },
+          ]
+        : undefined,
+      items: [
+        canSendHere && { label: 'Reply', icon: Reply, hint: 'R', onSelect: () => handleReply(msg) },
+        msg.thread
+          ? { label: 'Open thread', icon: MessageSquare, onSelect: () => startThread(msg) }
+          : canSendHere && { label: 'Create thread', icon: MessageSquare, onSelect: () => startThread(msg) },
+        own &&
+          !msg.poll &&
+          !msg.webhook && { label: 'Edit message', icon: Pencil, hint: 'E', onSelect: () => handleEdit(msg) },
+        'separator',
+        msg.content && { label: 'Copy text', icon: Copy, onSelect: () => copyText(msg.content, 'Message text') },
+        { label: 'Copy message link', icon: Link2, onSelect: () => copyText(link, 'Message link') },
+        canManageMessages && {
+          label: msg.pinned ? 'Unpin message' : 'Pin message',
+          icon: Pin,
+          onSelect: () => handleTogglePin(msg._id),
+        },
+        { label: 'Mark unread', icon: Eye, onSelect: () => markUnreadFrom(msg) },
+        msg.content &&
+          typeof window !== 'undefined' &&
+          'speechSynthesis' in window && { label: 'Read aloud', icon: Volume2, onSelect: () => readAloud(msg) },
+        'separator',
+        !own && {
+          label: 'Report message',
+          icon: Flag,
+          danger: true,
+          onSelect: () => setReporting({ id: msg._id, author: nameOf(msg.authorId) }),
+        },
+        (own || canManageMessages) && {
+          label: 'Delete message',
+          icon: Trash2,
+          danger: true,
+          hint: 'Del',
+          onSelect: () => handleDelete(msg._id),
+        },
+        { label: 'Copy message ID', icon: Fingerprint, dev: true, onSelect: () => copyText(msg._id, 'Message ID') },
+        {
+          label: 'Copy author ID',
+          icon: Fingerprint,
+          dev: true,
+          onSelect: () => copyText(msg.authorId._id, 'Author ID'),
+        },
+      ],
+    };
+  };
+
   const renderMessage = (msg: Message, idx: number, list: Message[]) => {
     const showHeader =
       idx === 0 ||
       (() => {
         const prev = list[idx - 1];
         if (prev.deleted) return true;
-        const sameAuthor = prev.authorId._id === msg.authorId._id;
+        // a webhook post never groups under its maker's messages (or another webhook's)
+        const sameAuthor = prev.authorId._id === msg.authorId._id && prev.webhook?.name === msg.webhook?.name;
         const timeDiff = new Date(msg.createdAt).getTime() - new Date(prev.createdAt).getTime();
         return !sameAuthor || timeDiff > 5 * 60 * 1000;
       })();
 
     if (pendingDeletes.has(msg._id) || msg.deleted) return null;
+
+    if (user?.blockedUsers?.includes(msg.authorId._id) && !revealed.has(msg._id)) {
+      // Consecutive blocked messages collapse into the first line
+      const prev = list[idx - 1];
+      if (prev && !prev.deleted && prev.authorId._id === msg.authorId._id && !revealed.has(prev._id)) return null;
+      return (
+        <div className="ml-[52px] my-1 flex items-center gap-2 text-[13px] text-fg-4">
+          <span>Message from someone you blocked</span>
+          <button
+            type="button"
+            onClick={() =>
+              setRevealed((s) => {
+                const next = new Set(s);
+                for (let i = idx; i < list.length && list[i].authorId._id === msg.authorId._id; i++)
+                  next.add(list[i]._id);
+                return next;
+              })
+            }
+            className="text-fg-3 font-medium hover:text-fg hover:underline underline-offset-2 cursor-pointer"
+          >
+            Show
+          </button>
+        </div>
+      );
+    }
+
+    // A system line ("… joined the server"): one quiet row, no avatar or actions
+    if (msg.type === 'system') {
+      return (
+        <div
+          key={msg._id}
+          data-msg-id={msg._id}
+          className="msg-row mt-2 px-3 py-1 flex items-center gap-3 text-[13px] text-fg-3"
+        >
+          <span className="w-10 shrink-0 flex justify-center text-online" aria-hidden="true">
+            <ArrowRight className="w-4 h-4" />
+          </span>
+          <span className="min-w-0">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                const author = msg.authorId as User;
+                setProfilePopup({
+                  user: { ...author, status: (author.status || 'offline') as User['status'] },
+                  position: profileAnchor(e),
+                });
+              }}
+              style={nameStyle(msg.authorId._id)}
+              className="font-semibold hover:underline cursor-pointer"
+            >
+              {nameOf(msg.authorId)}
+            </button>{' '}
+            joined the server. Say hi!
+            <span className="ml-2 text-xs text-fg-4 tabular-nums">{formatTime(msg.createdAt)}</span>
+          </span>
+        </div>
+      );
+    }
 
     // Consecutive mentions in one group read as one tinted block: the corners between them
     // stay square, so two tinted rows never show as two separate boxes with a seam.
@@ -734,7 +1113,8 @@ export default function ChatArea({
       <div
         key={msg._id}
         data-msg-id={msg._id}
-        className={`group/msg relative px-3 transition-colors duration-300 ${flashId === msg._id ? 'ring-2 ring-[var(--color-unread)] bg-[color-mix(in_oklab,var(--color-unread)_14%,transparent)]' : ''} ${showHeader ? 'mt-3 pt-1 pb-0.5' : 'py-0.5'} ${
+        onContextMenu={(e) => !msg._id.startsWith('temp-') && openContextMenu(e, messageMenu(msg, e))}
+        className={`group/msg relative px-3 transition-colors duration-300 ${flashId === msg._id ? 'ring-2 ring-[var(--color-unread)] bg-[color-mix(in_oklab,var(--color-unread)_14%,transparent)]' : ''} msg-row ${showHeader ? 'msg-head mt-3 pt-1 pb-0.5' : 'py-0.5'} ${
           tinted
             ? `bg-[var(--mention-tint)] hover:bg-[var(--mention-tint)] ${joinsAbove ? '' : 'rounded-t-lg'} ${joinsBelow ? '' : 'rounded-b-lg'}`
             : 'rounded-lg hover:bg-surface/70'
@@ -747,18 +1127,37 @@ export default function ChatArea({
             {msg.replyTo.deleted ? (
               <span className="italic text-fg-4">Original message was deleted</span>
             ) : (
-              <span className="truncate max-w-xs">
-                {typeof msg.replyTo.authorId === 'object'
-                  ? (msg.replyTo.authorId as { displayName?: string }).displayName
-                  : 'User'}
-                : {msg.replyTo.content}
-              </span>
+              <button
+                type="button"
+                onClick={() => jumpToMessage(msg.replyTo!._id)}
+                title="Go to the original message"
+                className="truncate max-w-xs text-left hover:text-fg-2 cursor-pointer"
+              >
+                Replying to{' '}
+                <span className="font-semibold text-fg-2">
+                  {typeof msg.replyTo.authorId === 'object'
+                    ? (msg.replyTo.authorId as { displayName?: string }).displayName
+                    : 'someone'}
+                </span>
+              </button>
             )}
           </div>
         )}
 
         <div className="flex gap-3">
-          {showHeader ? (
+          {showHeader && msg.webhook ? (
+            <span
+              aria-hidden="true"
+              style={avatarStyle(msg.webhook.id)}
+              className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 overflow-hidden"
+            >
+              {msg.webhook.avatar ? (
+                <img src={msg.webhook.avatar} alt="" className="w-full h-full object-cover" />
+              ) : (
+                <span className="text-[15px] font-semibold">{msg.webhook.name.charAt(0).toUpperCase()}</span>
+              )}
+            </span>
+          ) : showHeader ? (
             <button
               type="button"
               onClick={(e) => {
@@ -773,8 +1172,12 @@ export default function ChatArea({
               style={avatarStyle(msg.authorId._id)}
               className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 cursor-pointer hover:opacity-85 transition-opacity overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-link"
             >
-              {(msg.authorId as User).avatar ? (
-                <img src={(msg.authorId as User).avatar} alt="" className="w-full h-full object-cover" />
+              {pictureOf(msg.authorId._id, (msg.authorId as User).avatar) ? (
+                <img
+                  src={pictureOf(msg.authorId._id, (msg.authorId as User).avatar)}
+                  alt=""
+                  className="w-full h-full object-cover"
+                />
               ) : (
                 <span className="text-[15px] font-semibold">{msg.authorId.displayName?.charAt(0).toUpperCase()}</span>
               )}
@@ -793,23 +1196,48 @@ export default function ChatArea({
           <div className="flex-1 min-w-0">
             {showHeader && (
               <div className="flex items-baseline gap-2 leading-tight">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const author = msg.authorId as User;
-                    setProfilePopup({
-                      user: { ...author, status: (author.status || 'offline') as User['status'] },
-                      position: profileAnchor(e),
-                    });
-                  }}
-                  style={nameStyle(msg.authorId._id)}
-                  className="font-semibold text-[15px] hover:underline underline-offset-2 cursor-pointer"
-                >
-                  {msg.authorId.displayName}
-                </button>
+                {msg.webhook ? (
+                  <span className="inline-flex items-baseline gap-1.5">
+                    <span style={nameStyle(msg.webhook.id)} className="font-semibold text-[15px]">
+                      {msg.webhook.name}
+                    </span>
+                    <span
+                      title="Posted by a webhook"
+                      className="self-center px-1 py-px rounded-[4px] bg-surface-2 text-fg-3 text-[10px] font-bold tracking-[0.06em]"
+                    >
+                      APP
+                    </span>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const author = msg.authorId as User;
+                      setProfilePopup({
+                        user: { ...author, status: (author.status || 'offline') as User['status'] },
+                        position: profileAnchor(e),
+                      });
+                    }}
+                    style={nameStyle(msg.authorId._id)}
+                    className="font-semibold text-[15px] hover:underline underline-offset-2 cursor-pointer"
+                  >
+                    {nameOf(msg.authorId)}
+                  </button>
+                )}
                 <span className="text-fg-4 text-xs tabular-nums">{formatTime(msg.createdAt)}</span>
-                {msg.editedAt && <span className="text-fg-4 text-xs">(edited)</span>}
+                {msg.editedAt && (
+                  <button
+                    type="button"
+                    onClick={(e) =>
+                      setEditHistory({ id: msg._id, anchor: (e.currentTarget as HTMLElement).getBoundingClientRect() })
+                    }
+                    title="See edit history"
+                    className="text-fg-4 text-xs hover:text-fg-2 hover:underline underline-offset-2 cursor-pointer"
+                  >
+                    (edited)
+                  </button>
+                )}
                 {msg.pinned && <Pin aria-label="Pinned" className="w-3 h-3 text-unread inline" />}
               </div>
             )}
@@ -831,9 +1259,41 @@ export default function ChatArea({
               </div>
             ) : (
               <>
-                <div className="text-fg text-[15px] leading-[1.55] break-words [overflow-wrap:anywhere]">
-                  <MarkdownContent content={msg.content} />
-                </div>
+                {msg.poll ? (
+                  <PollCard
+                    message={msg}
+                    meId={user?._id}
+                    canEnd={msg.authorId._id === user?._id || canManageMessages}
+                  />
+                ) : (
+                  <div className="text-fg text-[length:var(--chat-font,15px)] leading-[1.55] break-words [overflow-wrap:anywhere]">
+                    <MarkdownContent content={msg.content} />
+                  </div>
+                )}
+                {msg.thread && (
+                  <button
+                    type="button"
+                    onClick={() => showThread(msg.thread!._id)}
+                    className={`mt-1.5 max-w-full inline-flex items-center gap-2 h-8 pl-2.5 pr-3 rounded-lg text-[13px] cursor-pointer transition-colors ${
+                      openThread?.id === msg.thread._id
+                        ? 'bg-surface-2 text-fg'
+                        : 'bg-surface-2/60 text-fg-2 hover:bg-surface-2 hover:text-fg'
+                    }`}
+                  >
+                    <MessageSquare aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
+                    <span className="font-semibold truncate">{msg.thread.name}</span>
+                    <span className="text-fg-3 shrink-0 tabular-nums">
+                      {msg.thread.messageCount} {msg.thread.messageCount === 1 ? 'reply' : 'replies'}
+                      {msg.thread.messageCount > 0 && msg.thread.lastMessageAt
+                        ? ` · ${
+                            Date.now() - new Date(msg.thread.lastMessageAt).getTime() < 60_000
+                              ? 'just now'
+                              : formatDistanceToNowStrict(new Date(msg.thread.lastMessageAt), { addSuffix: true })
+                          }`
+                        : ''}
+                    </span>
+                  </button>
+                )}
                 {msg.content &&
                   extractUrls(msg.content)
                     .slice(0, 3)
@@ -847,22 +1307,29 @@ export default function ChatArea({
                 {msg.attachments.map((att, i) => {
                   const spoilerKey = `${msg._id}-${i}`;
                   const isRevealed = revealedSpoilers.has(spoilerKey);
-                  const isSpoiler = att.spoiler && !isRevealed;
+                  const isSpoiler = att.spoiler && !isRevealed && !revealAllSpoilers;
                   return (
                     <div key={i}>
                       {att.type === 'image' ? (
                         <div
+                          style={pictureBox(att, 550, 400)}
                           className={`relative max-w-[550px] max-h-[400px] rounded-xl overflow-hidden cursor-pointer ${isSpoiler ? 'select-none' : ''}`}
                           onClick={() => {
                             if (isSpoiler) {
                               setRevealedSpoilers((prev) => new Set(prev).add(spoilerKey));
                             } else {
-                              setLightboxUrl(att.url);
+                              const pics = msg.attachments.filter((a) => a.type === 'image');
+                              setViewer({
+                                items: pics,
+                                index: pics.indexOf(att),
+                                author: msg.authorId,
+                                sentAt: msg.createdAt,
+                              });
                             }
                           }}
                         >
-                          <img
-                            src={att.url}
+                          <StillGif
+                            src={att.thumb || att.url}
                             alt={att.name}
                             className={`w-full h-full object-contain transition-all ${isSpoiler ? 'blur-2xl pointer-events-none' : 'hover:brightness-110'}`}
                           />
@@ -875,22 +1342,14 @@ export default function ChatArea({
                           )}
                         </div>
                       ) : att.type === 'video' ? (
-                        <video src={att.url} controls className="max-w-[550px] max-h-[400px] rounded-xl" />
+                        <video
+                          src={att.url}
+                          controls
+                          preload="metadata"
+                          className="max-w-[550px] max-h-[400px] rounded-xl"
+                        />
                       ) : (
-                        <a
-                          href={att.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-2.5 bg-surface px-3 py-2.5 rounded-xl shadow-[var(--shadow-soft)] hover:bg-surface-2 transition-colors"
-                        >
-                          <FileText className="w-5 h-5 text-fg-3" />
-                          <div className="min-w-0">
-                            <span className="text-link text-sm hover:underline block truncate max-w-[300px]">
-                              {att.name}
-                            </span>
-                            <span className="text-fg-4 text-xs">{(att.size / 1024).toFixed(0)} KB</span>
-                          </div>
-                        </a>
+                        <FileCard att={att} />
                       )}
                     </div>
                   );
@@ -1009,7 +1468,7 @@ export default function ChatArea({
                 <Reply className="w-[18px] h-[18px]" />
               </button>
             )}
-            {msg.authorId._id === user?._id && (
+            {msg.authorId._id === user?._id && !msg.poll && !msg.webhook && (
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -1048,8 +1507,12 @@ export default function ChatArea({
               anchor={moreMenu.rect}
               pinned={!!msg.pinned}
               canPin={canManageMessages}
-              canEdit={msg.authorId._id === user?._id}
+              canEdit={msg.authorId._id === user?._id && !msg.poll && !msg.webhook}
               canDelete={msg.authorId._id === user?._id || canManageMessages}
+              canReport={msg.authorId._id !== user?._id}
+              threadLabel={msg.thread ? 'Open thread' : canSendHere ? 'Create thread' : null}
+              onThread={() => startThread(msg)}
+              onReport={() => setReporting({ id: msg._id, author: nameOf(msg.authorId) })}
               onClose={() => setMoreMenu(null)}
               canReact={canReactHere}
               canReply={canSendHere}
@@ -1065,6 +1528,16 @@ export default function ChatArea({
                   toast.success('Message text copied');
                 } catch {
                   toast.error("Couldn't copy. Select the text and copy it by hand.");
+                }
+              }}
+              onCopyLink={async () => {
+                // Opening this link lands on the channel and scrolls to (and highlights) the message
+                const url = `${window.location.origin}/channels/${currentServer?._id}/${msg.channelId}?m=${msg._id}`;
+                try {
+                  await navigator.clipboard.writeText(url);
+                  toast.success('Message link copied');
+                } catch {
+                  toast.error("Couldn't copy the link. Try again.");
                 }
               }}
               onPin={() => handleTogglePin(msg._id)}
@@ -1091,7 +1564,9 @@ export default function ChatArea({
     );
   };
 
-  const canSend = !!input.trim() || pendingAttachments.length > 0;
+  const canSend =
+    (!!input.trim() || pendingAttachments.length > 0) && input.length <= MESSAGE_MAX && cooldownLeft === 0;
+
   // Deleted messages (and ones mid-delete) leave no gap, separator or placeholder behind.
   const visibleMessages = messages.filter((m) => !m.deleted && !pendingDeletes.has(m._id));
 
@@ -1104,9 +1579,9 @@ export default function ChatArea({
             <button
               onClick={onOpenChannelSidebar}
               className="w-10 h-10 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors -ml-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-link"
-              aria-label="Open channel list"
+              aria-label="Back to channels"
             >
-              <Menu className="w-5 h-5" />
+              <ChevronLeft className="w-5 h-5" />
             </button>
           )}
           <Hash className="w-[18px] h-[18px] text-fg-4 shrink-0" strokeWidth={2} />
@@ -1263,6 +1738,14 @@ export default function ChatArea({
               const showDate = idx === 0 || isDifferentDay(msg.createdAt, visibleMessages[idx - 1].createdAt);
               return (
                 <div key={msg._id}>
+                  {msg._id === newDividerId && (
+                    <div className="flex items-center gap-2 mt-3 mb-1 px-3" role="separator" aria-label="New messages">
+                      <div className="flex-1 h-px bg-mention" />
+                      <span className="text-mention text-[11px] font-bold uppercase tracking-[0.08em] shrink-0">
+                        New messages
+                      </span>
+                    </div>
+                  )}
                   {showDate && (
                     <div
                       className="flex items-center gap-3 mt-6 mb-2 px-3"
@@ -1328,62 +1811,16 @@ export default function ChatArea({
             )}
           </div>
 
-          {pendingAttachments.length > 0 && (
-            <div className="px-4 pt-2 flex flex-wrap gap-3">
-              {pendingAttachments.map((att, i) => (
-                <div key={i} className="relative group">
-                  <div className="absolute -top-1 right-2 z-10 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <button
-                      onClick={() => togglePendingSpoiler(i)}
-                      className="w-7 h-7 rounded-lg bg-surface shadow-[var(--shadow-soft)] flex items-center justify-center text-fg-2 hover:text-fg cursor-pointer"
-                      title={att.spoiler ? 'Spoiler attachment' : 'Mark as spoiler'}
-                    >
-                      {att.spoiler ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                    <button
-                      onClick={() => removePendingAttachment(i)}
-                      className="w-7 h-7 rounded-lg bg-surface shadow-[var(--shadow-soft)] hover:bg-mention flex items-center justify-center text-fg-2 hover:text-white cursor-pointer"
-                      title="Remove attachment"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <div className="bg-surface rounded-xl overflow-hidden shadow-[var(--shadow-soft)] w-[200px]">
-                    {att.type === 'image' ? (
-                      <div className="relative">
-                        <img
-                          src={att.url}
-                          alt={att.name}
-                          onClick={() => setLightboxUrl(att.url)}
-                          className={`max-w-[200px] max-h-[150px] w-full object-cover cursor-pointer hover:brightness-110 transition-all ${att.spoiler ? 'blur-xl' : ''}`}
-                        />
-                        {att.spoiler && (
-                          <div className="absolute inset-0 flex items-center justify-center bg-black/40 pointer-events-none">
-                            <span className="px-3 py-1 bg-black/80 text-fg text-xs font-semibold rounded-full">
-                              SPOILER
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    ) : att.type === 'video' ? (
-                      <video src={att.url} className="max-w-[200px] max-h-[150px] rounded-lg" muted />
-                    ) : (
-                      <div className="w-[200px] h-[80px] flex items-center gap-3 px-3">
-                        <FileText className="w-8 h-8 text-fg-3 flex-shrink-0" />
-                        <div className="min-w-0">
-                          <span className="text-fg-2 text-sm block truncate">{att.name}</span>
-                          <span className="text-fg-4 text-xs">{(att.size / 1024).toFixed(0)} KB</span>
-                        </div>
-                      </div>
-                    )}
-                    <div className="px-2 py-1.5 border-t border-line">
-                      <span className="text-fg-3 text-xs truncate block">{att.name}</span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+          <AttachmentTray
+            uploading={uploads.items}
+            pending={pendingAttachments}
+            onRemove={removePendingAttachment}
+            onToggleSpoiler={togglePendingSpoiler}
+            onOpen={(i) => {
+              const pics = pendingAttachments.filter((a) => a.type === 'image');
+              setViewer({ items: pics, index: pics.indexOf(pendingAttachments[i]), author: user ?? undefined });
+            }}
+          />
 
           {/* Message input; a reply strip joins its top edge so the two read as one control */}
           <div className="px-4 pb-4 flex-shrink-0">
@@ -1393,127 +1830,179 @@ export default function ChatArea({
                 className="flex items-center gap-2.5 h-[52px] px-4 rounded-xl bg-surface-2 text-sm text-fg-3"
               >
                 <Lock aria-hidden="true" className="w-4 h-4 shrink-0" />
-                <span className="truncate">You don't have permission to send messages in #{currentChannel.name}.</span>
+                <span className="truncate">
+                  {perms.pendingVerification ? (
+                    perms.pendingVerification.reason === 'email' ? (
+                      'This server asks members to verify their email before chatting. Check your inbox for the code.'
+                    ) : (
+                      `New here: you can chat ${formatDistanceToNowStrict(perms.pendingVerification.until!, { addSuffix: true })}. Read along until then.`
+                    )
+                  ) : perms.pendingRules ? (
+                    <>
+                      Agree to the server rules to start chatting.{' '}
+                      <button
+                        type="button"
+                        onClick={() => window.dispatchEvent(new Event(OPEN_WELCOME_EVENT))}
+                        className="font-semibold text-fg underline underline-offset-2 cursor-pointer"
+                      >
+                        Read the rules
+                      </button>
+                    </>
+                  ) : perms.mutedUntil ? (
+                    `A moderator muted you until ${perms.mutedUntil.toLocaleString(undefined, { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}. You can still read along.`
+                  ) : (
+                    `You don't have permission to send messages in #${currentChannel.name}.`
+                  )}
+                </span>
               </div>
             ) : (
-              <div className="bg-surface shadow-[var(--shadow-soft)] ring-1 ring-line focus-within:ring-line-strong transition-shadow duration-150 rounded-xl">
-                {replyingTo && (
-                  <div className="flex items-center gap-2 pl-3 pr-1.5 h-9 bg-surface-2 rounded-t-xl text-[13px]">
-                    <Reply aria-hidden="true" className="w-3.5 h-3.5 text-fg-4 shrink-0 -scale-x-100" />
-                    <span className="text-fg-3 shrink-0">Replying to</span>
-                    <span style={nameStyle(replyingTo.authorId._id)} className="font-semibold shrink-0">
-                      {replyingTo.authorId.displayName}
-                    </span>
-                    <span className="text-fg-3 truncate flex-1 min-w-0">{replyingTo.content}</span>
-                    <button
-                      onClick={() => {
-                        setReplyingTo(null);
-                        messageInputRef.current?.focus();
-                      }}
-                      aria-label="Cancel reply"
-                      title="Cancel reply (Esc)"
-                      className="w-7 h-7 rounded-md flex items-center justify-center text-fg-3 hover:text-fg hover:bg-raised cursor-pointer shrink-0"
+              <>
+                {cooldown?.tooFast && cooldownLeft > 0 && cooldown.channelId === currentChannel._id ? (
+                  <p
+                    role="status"
+                    className="mb-1.5 px-1 flex items-center gap-1.5 text-xs tabular-nums text-fg-2 font-medium"
+                  >
+                    <Clock aria-hidden="true" className="w-3.5 h-3.5" />
+                    Sending quickly: you can send again in {formatWait(cooldownLeft)}
+                  </p>
+                ) : (
+                  slowSeconds > 0 &&
+                  !slowExempt && (
+                    <p
+                      role="status"
+                      className={`mb-1.5 px-1 flex items-center gap-1.5 text-xs tabular-nums ${cooldownLeft ? 'text-fg-2 font-medium' : 'text-fg-4'}`}
                     >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
+                      <Clock aria-hidden="true" className="w-3.5 h-3.5" />
+                      {cooldownLeft
+                        ? `Slow mode: you can send again in ${formatWait(cooldownLeft)}`
+                        : `Slow mode is on: one message every ${formatWait(slowSeconds)}`}
+                    </p>
+                  )
                 )}
-                <div className="flex items-center gap-1 pl-2 pr-2 min-h-[52px]">
-                  {canAttachHere && (
-                    <button
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={isUploading}
-                      aria-label="Attach a file"
-                      className="w-9 h-9 shrink-0 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-50"
-                      title="Attach a file"
-                    >
-                      {isUploading ? (
-                        <div className="w-5 h-5 border-2 border-fg-3 border-t-transparent rounded-full animate-spin" />
-                      ) : (
+                <div className="bg-surface shadow-[var(--shadow-soft)] ring-1 ring-line focus-within:ring-line-strong transition-shadow duration-150 rounded-xl">
+                  {replyingTo && (
+                    <div className="flex items-center gap-2 pl-3 pr-1.5 h-9 bg-surface-2 rounded-t-xl text-[13px]">
+                      <Reply aria-hidden="true" className="w-3.5 h-3.5 text-fg-4 shrink-0 -scale-x-100" />
+                      <span className="text-fg-3 shrink-0">Replying to</span>
+                      <span style={nameStyle(replyingTo.authorId._id)} className="font-semibold shrink-0">
+                        {nameOf(replyingTo.authorId)}
+                      </span>
+                      <span className="flex-1" />
+                      <button
+                        onClick={() => {
+                          setReplyingTo(null);
+                          messageInputRef.current?.focus();
+                        }}
+                        aria-label="Cancel reply"
+                        title="Cancel reply (Esc)"
+                        className="w-7 h-7 rounded-md flex items-center justify-center text-fg-3 hover:text-fg hover:bg-raised cursor-pointer shrink-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                  <div className="flex items-center gap-1 pl-2 pr-2 min-h-[52px]">
+                    {canAttachHere && (
+                      <button
+                        onClick={() => fileInputRef.current?.click()}
+                        aria-label="Attach a file"
+                        className="w-9 h-9 shrink-0 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-50"
+                        title="Attach a file"
+                      >
                         <Paperclip className="w-5 h-5" />
-                      )}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowPollDialog(true)}
+                      aria-label="Create a poll"
+                      title="Create a poll"
+                      className="w-9 h-9 shrink-0 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer"
+                    >
+                      <PollIcon className="w-5 h-5" />
                     </button>
-                  )}
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    multiple
-                    className="hidden"
-                    accept="image/*,video/*,.pdf,.txt,.zip,.rar"
-                    onChange={handleFileSelect}
-                  />
-                  <input
-                    ref={messageInputRef}
-                    type="text"
-                    value={input}
-                    onChange={(e) => handleInputChange(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        handleSend();
-                      }
-                      if (e.key === 'Escape' && replyingTo) {
-                        setReplyingTo(null);
-                      }
-                    }}
-                    className="flex-1 min-w-0 bg-transparent text-fg placeholder-fg-4 py-3 px-1 focus:outline-none focus-visible:outline-none text-[15px]"
-                    placeholder={
-                      replyingTo ? `Reply to ${replyingTo.authorId.displayName}` : `Message #${currentChannel.name}`
-                    }
-                  />
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                      setComposerEmoji(composerEmoji ? null : r);
-                    }}
-                    aria-label="Add emoji"
-                    aria-expanded={!!composerEmoji}
-                    title="Emoji"
-                    className={`w-9 h-9 shrink-0 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${composerEmoji ? 'text-fg bg-surface-2' : 'text-fg-3 hover:text-fg hover:bg-surface-2'}`}
-                  >
-                    <Smile className="w-5 h-5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSend()}
-                    disabled={!canSend}
-                    aria-label="Send message"
-                    title="Send (Enter)"
-                    className={`w-9 h-9 shrink-0 flex items-center justify-center rounded-full transition-all duration-150 ${canSend ? 'bg-fg text-bg hover:opacity-85 active:scale-95 cursor-pointer' : 'bg-surface-2 text-fg-4 cursor-default'}`}
-                  >
-                    <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.4} />
-                  </button>
-                  {composerEmoji && (
-                    <EmojiPicker
-                      serverId={currentChannel?.serverId}
-                      anchor={composerEmoji}
-                      onSelect={insertEmoji}
-                      onClose={() => {
-                        setComposerEmoji(null);
-                        messageInputRef.current?.focus();
-                      }}
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      className="hidden"
+                      accept="image/*,video/*,audio/*,.pdf,.txt,.md,.csv,.json,.zip,.rar,.7z,.docx,.xlsx,.pptx,.odt,.epub"
+                      onChange={handleFileSelect}
                     />
-                  )}
-                  <EmojiAutocomplete
-                    inputRef={messageInputRef}
-                    value={input}
-                    onChange={(v) => setInput(v)}
-                    serverId={currentChannel?.serverId}
-                  />
-                  {currentChannel && user && (
-                    <MentionAutocomplete
+                    <input
+                      ref={messageInputRef}
+                      type="text"
+                      value={input}
+                      onChange={(e) => handleInputChange(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          handleSend();
+                        }
+                        if (e.key === 'Escape' && replyingTo) {
+                          setReplyingTo(null);
+                        }
+                      }}
+                      className="flex-1 min-w-0 bg-transparent text-fg placeholder-fg-4 py-3 px-1 focus:outline-none focus-visible:outline-none text-[15px]"
+                      placeholder={
+                        replyingTo ? `Reply to ${nameOf(replyingTo.authorId)}` : `Message #${currentChannel.name}`
+                      }
+                    />
+                    <CharCounter length={input.length} />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                        setComposerEmoji(composerEmoji ? null : r);
+                      }}
+                      aria-label="Add emoji"
+                      aria-expanded={!!composerEmoji}
+                      title="Emoji"
+                      className={`w-9 h-9 shrink-0 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${composerEmoji ? 'text-fg bg-surface-2' : 'text-fg-3 hover:text-fg hover:bg-surface-2'}`}
+                    >
+                      <Smile className="w-5 h-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSend()}
+                      disabled={!canSend}
+                      aria-label="Send message"
+                      title="Send (Enter)"
+                      className={`w-9 h-9 shrink-0 flex items-center justify-center rounded-full transition-all duration-150 ${canSend ? 'bg-fg text-bg hover:opacity-85 active:scale-95 cursor-pointer' : 'bg-surface-2 text-fg-4 cursor-default'}`}
+                    >
+                      <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.4} />
+                    </button>
+                    {composerEmoji && (
+                      <EmojiPicker
+                        serverId={currentChannel?.serverId}
+                        anchor={composerEmoji}
+                        onSelect={insertEmoji}
+                        onClose={() => {
+                          setComposerEmoji(null);
+                          messageInputRef.current?.focus();
+                        }}
+                      />
+                    )}
+                    <EmojiAutocomplete
                       inputRef={messageInputRef}
                       value={input}
                       onChange={(v) => setInput(v)}
-                      members={members}
-                      roles={roles}
-                      currentUserId={user._id}
+                      serverId={currentChannel?.serverId}
                     />
-                  )}
+                    {currentChannel && user && (
+                      <MentionAutocomplete
+                        inputRef={messageInputRef}
+                        value={input}
+                        onChange={(v) => setInput(v)}
+                        members={members}
+                        roles={roles}
+                        currentUserId={user._id}
+                      />
+                    )}
+                  </div>
                 </div>
-              </div>
+              </>
             )}
           </div>
         </div>
@@ -1631,7 +2120,8 @@ export default function ChatArea({
                 <ul className="space-y-1">
                   {showSearch && (
                     <li className="px-2 pt-1 pb-1.5 text-xs font-semibold text-fg-3 tabular-nums">
-                      {searchResults.length} {searchResults.length === 1 ? 'result' : 'results'}
+                      {searchResults.length}
+                      {searchHasMore ? '+' : ''} {searchResults.length === 1 ? 'result' : 'results'}
                     </li>
                   )}
                   {(showSearch ? searchResults : pinnedMessages).map((msg) => (
@@ -1656,7 +2146,7 @@ export default function ChatArea({
                             )}
                           </span>
                           <span style={nameStyle(msg.authorId._id)} className="text-[13px] font-semibold truncate">
-                            {msg.authorId.displayName}
+                            {nameOf(msg.authorId)}
                           </span>
                           <span className="text-fg-4 text-xs ml-auto shrink-0 tabular-nums">
                             {new Date(msg.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}{' '}
@@ -1676,14 +2166,48 @@ export default function ChatArea({
                       </button>
                     </li>
                   ))}
+                  {showSearch && searchHasMore && (
+                    <li>
+                      <button
+                        type="button"
+                        onClick={searchMore}
+                        disabled={searchingMore}
+                        className="w-full h-9 rounded-lg text-[13px] font-semibold text-fg-2 hover:text-fg hover:bg-surface-2 cursor-pointer disabled:opacity-60"
+                      >
+                        {searchingMore ? 'Searching…' : 'More results'}
+                      </button>
+                    </li>
+                  )}
                 </ul>
               )}
             </div>
           </aside>
         )}
+        {openThread && openThread.parentId === currentChannel._id && !showPinned && !showSearch && (
+          <ThreadPanel
+            key={openThread.id}
+            threadId={openThread.id}
+            focusId={openThread.focusId}
+            canManageMessages={canManageMessages}
+            onClose={() => useThreadStore.getState().closeThread()}
+          />
+        )}
       </div>
 
       {/* User profile popup */}
+      {showPollDialog && currentChannel && (
+        <PollDialog
+          channelId={currentChannel._id}
+          channelName={currentChannel.name}
+          onClose={() => setShowPollDialog(false)}
+        />
+      )}
+      {reporting && (
+        <ReportDialog messageId={reporting.id} authorName={reporting.author} onClose={() => setReporting(null)} />
+      )}
+      {editHistory && (
+        <EditHistoryPopover messageId={editHistory.id} anchor={editHistory.anchor} onClose={closeEditHistory} />
+      )}
       {profilePopup && (
         <UserProfilePopup
           user={profilePopup.user}
@@ -1694,34 +2218,7 @@ export default function ChatArea({
       )}
 
       {/* Image lightbox */}
-      {lightboxUrl && (
-        <div
-          className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 cursor-pointer"
-          onClick={() => setLightboxUrl(null)}
-        >
-          <button
-            className="absolute top-4 right-4 text-fg/70 hover:text-fg cursor-pointer"
-            onClick={() => setLightboxUrl(null)}
-          >
-            <X className="w-8 h-8" />
-          </button>
-          <img
-            src={lightboxUrl}
-            alt="Preview"
-            className="max-w-[90vw] max-h-[90vh] object-contain rounded-lg"
-            onClick={(e) => e.stopPropagation()}
-          />
-          <a
-            href={lightboxUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="absolute bottom-4 right-4 h-9 px-4 rounded-lg bg-white/10 text-white text-sm font-medium hover:bg-white/20 transition-colors"
-            onClick={(e) => e.stopPropagation()}
-          >
-            Open original
-          </a>
-        </div>
-      )}
+      {viewer && <ImageViewer state={viewer} onClose={() => setViewer(null)} />}
     </div>
   );
 }
@@ -1756,6 +2253,10 @@ function MessageMenu({
   canPin,
   canEdit,
   canDelete,
+  canReport,
+  onReport,
+  threadLabel,
+  onThread,
   canReact,
   canReply,
   onClose,
@@ -1763,6 +2264,7 @@ function MessageMenu({
   onOpenPicker,
   onReply,
   onCopy,
+  onCopyLink,
   onPin,
   onEdit,
   onDelete,
@@ -1774,11 +2276,16 @@ function MessageMenu({
   canPin: boolean;
   canEdit: boolean;
   canDelete: boolean;
+  canReport: boolean;
+  onReport: () => void;
+  threadLabel: string | null;
+  onThread: () => void;
   onClose: () => void;
   onReact: (emoji: string) => void;
   onOpenPicker: () => void;
   onReply: () => void;
   onCopy: () => void;
+  onCopyLink: () => void;
   onPin: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -1861,6 +2368,11 @@ function MessageMenu({
           <Reply className="w-4 h-4" /> Reply
         </button>
       )}
+      {threadLabel && (
+        <button role="menuitem" onClick={act(onThread)} className={row}>
+          <MessageSquare className="w-4 h-4" /> {threadLabel}
+        </button>
+      )}
       {canEdit && (
         <button role="menuitem" onClick={act(onEdit)} className={row}>
           <Pencil className="w-4 h-4" /> Edit message
@@ -1869,14 +2381,22 @@ function MessageMenu({
       <button role="menuitem" onClick={act(onCopy)} className={row}>
         <Copy className="w-4 h-4" /> Copy text
       </button>
+      <button role="menuitem" onClick={act(onCopyLink)} className={row}>
+        <Link2 className="w-4 h-4" /> Copy message link
+      </button>
       {canPin && (
         <button role="menuitem" onClick={act(onPin)} className={row}>
           <Pin className="w-4 h-4" /> {pinned ? 'Unpin message' : 'Pin message'}
         </button>
       )}
+      {(canDelete || canReport) && <div className="mx-2.5 my-1 h-px bg-line" />}
+      {canReport && (
+        <button role="menuitem" onClick={act(onReport)} className={row}>
+          <Flag className="w-4 h-4" /> Report message
+        </button>
+      )}
       {canDelete && (
         <>
-          <div className="mx-2.5 my-1 h-px bg-line" />
           <button
             role="menuitem"
             onClick={act(onDelete)}

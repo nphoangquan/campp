@@ -56,6 +56,12 @@ import {
   Monitor as PhMonitor,
   MonitorArrowUp,
   Moon as PhMoon,
+  Palette as PhPalette,
+  Robot as PhRobot,
+  ShieldCheck as PhShieldCheck,
+  ChartLine as PhChartLine,
+  WebhooksLogo as PhWebhooks,
+  Desktop as PhDesktop,
   PaintBrush,
   Paperclip as PhPaperclip,
   Pause as PhPause,
@@ -84,6 +90,30 @@ import {
   VideoCamera,
   VideoCameraSlash,
   X as PhX,
+  ChartBarHorizontal,
+  CalendarBlank,
+  MapPin as PhMapPin,
+  Star as PhStar,
+  Compass as PhCompass,
+  FolderSimple as PhFolderSimple,
+  BellSlash as PhBellSlash,
+  Fingerprint as PhFingerprint,
+  ArrowsInLineVertical as PhArrowsInLineVertical,
+  ArrowsOutLineVertical as PhArrowsOutLineVertical,
+  GameController as PhGameController,
+  Trophy as PhTrophy,
+  BookOpen as PhBookOpen,
+  GraduationCap as PhGraduationCap,
+  Code as PhCode,
+  Briefcase as PhBriefcase,
+  MusicNotes as PhMusicNotes,
+  Megaphone as PhMegaphone,
+  Question as PhQuestion,
+  Shuffle as PhShuffle,
+  MagnifyingGlassPlus,
+  MagnifyingGlassMinus,
+  DownloadSimple,
+  ArrowSquareOut,
 } from '@phosphor-icons/react';
 
 /** Lucide-era props (e.g. strokeWidth) are accepted and ignored; weight defaults to bold. */
@@ -133,6 +163,12 @@ export const Minimize2 = make(ArrowsInSimple);
 export const Monitor = make(MonitorArrowUp);
 export const MonitorOff = make(PhMonitor, 'fill');
 export const Moon = make(PhMoon);
+export const Palette = make(PhPalette);
+export const Robot = make(PhRobot);
+export const ShieldCheck = make(PhShieldCheck);
+export const ChartLine = make(PhChartLine);
+export const Webhook = make(PhWebhooks);
+export const Desktop = make(PhDesktop);
 export const MoreHorizontal = make(DotsThree);
 export const MoreVertical = make(DotsThreeVertical);
 export const Paintbrush = make(PaintBrush);
@@ -146,6 +182,10 @@ export const Plus = make(PhPlus);
 export const Reply = make(ArrowBendUpLeft);
 export const ScrollText = make(Scroll);
 export const Search = make(MagnifyingGlass);
+export const ZoomIn = make(MagnifyingGlassPlus);
+export const ZoomOut = make(MagnifyingGlassMinus);
+export const Download = make(DownloadSimple);
+export const ExternalLink = make(ArrowSquareOut);
 export const Settings = make(GearSix);
 export const Shield = make(PhShield);
 export const SlidersHorizontal = make(PhSlidersHorizontal);
@@ -192,3 +232,23 @@ export const HeadphoneOff = forwardRef<SVGSVGElement, CampIconProps>(function He
     </svg>
   );
 });
+export const Poll = make(ChartBarHorizontal);
+export const Calendar = make(CalendarBlank);
+export const MapPin = make(PhMapPin);
+export const Star = make(PhStar);
+export const Compass = make(PhCompass);
+export const Folder = make(PhFolderSimple);
+export const BellOff = make(PhBellSlash);
+export const Fingerprint = make(PhFingerprint);
+export const CollapseAll = make(PhArrowsInLineVertical);
+export const ExpandAll = make(PhArrowsOutLineVertical);
+export const Gamepad = make(PhGameController);
+export const Trophy = make(PhTrophy);
+export const BookOpen = make(PhBookOpen);
+export const GraduationCap = make(PhGraduationCap);
+export const Code = make(PhCode);
+export const Briefcase = make(PhBriefcase);
+export const Music = make(PhMusicNotes);
+export const Megaphone = make(PhMegaphone);
+export const HelpCircle = make(PhQuestion);
+export const Shuffle = make(PhShuffle);

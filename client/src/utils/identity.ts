@@ -28,7 +28,9 @@ export function avatarStyle(id: string | undefined | null): CSSProperties {
 
 /** Up to two initials, so "Hội Bạn Thân" reads as "HB" rather than one letter. */
 export function initials(name: string) {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  const pick = words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2);
+  // letters and digits only, so "[e2e] check" reads as "EC", not "[C"
+  const clean = name.replace(/[^\p{L}\p{N}\s]/gu, ' ').trim() || name.trim();
+  const words = clean.split(/\s+/).filter(Boolean);
+  const pick = words.length > 1 ? words[0][0] + words[1][0] : clean.slice(0, 2);
   return pick.toUpperCase();
 }

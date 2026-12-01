@@ -1,3 +1,4 @@
+import { validateIds } from '../middleware/validateIds';
 import { Router } from 'express';
 import { authenticate } from '../middleware/auth.middleware';
 import {
@@ -8,11 +9,9 @@ import {
   assignRole,
   addCustomRoleToMember,
   removeCustomRoleFromMember,
-  toggleBooster,
-  toggleVip,
 } from '../controllers/role.controller';
 
-const router = Router();
+const router = validateIds(Router());
 router.use(authenticate);
 
 router.get('/:serverId/roles', getRoles);
@@ -22,7 +21,5 @@ router.delete('/roles/:roleId', deleteRole);
 router.patch('/:serverId/members/:memberId/role', assignRole);
 router.post('/:serverId/members/:memberId/roles/:roleId', addCustomRoleToMember);
 router.delete('/:serverId/members/:memberId/roles/:roleId', removeCustomRoleFromMember);
-router.patch('/:serverId/members/:memberId/booster', toggleBooster);
-router.patch('/:serverId/members/:memberId/vip', toggleVip);
 
 export default router;

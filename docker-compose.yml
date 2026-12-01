@@ -70,6 +70,9 @@ services:
       start_period: 20s
     # Server tự tắt êm khi nhận SIGTERM (tối đa 10 giây); cho Docker chờ lâu hơn chút
     stop_grace_period: 15s
+    # File tải lên khi STORAGE_DRIVER=local (giữ lại qua các lần build lại container)
+    volumes:
+      - uploads:/app/uploads
 
   # --------------------------------------------------------
   # Frontend — React + Vite, serve bằng nginx
@@ -82,7 +85,8 @@ services:
         # Đọc VITE_* từ .env.docker để truyền vào Vite lúc build
         # Vite bake env vào bundle JS — phải build lại khi đổi URL
         VITE_API_URL: ${VITE_API_URL:-/api}
-        VITE_SOCKET_URL: ${VITE_SOCKET_URL:-http://localhost:5000}
+        # Để trống: socket kết nối cùng địa chỉ với trang, đi qua /socket.io/ của nginx
+        VITE_SOCKET_URL: ${VITE_SOCKET_URL:-}
     image: nphoangquan/camp-client:latest
     container_name: camp-client
     restart: unless-stopped
@@ -95,5 +99,6 @@ services:
 
 # Volume được Docker quản lý — persist qua restart
 volumes:
+  uploads:
   mongo-data:
   mongo-config:

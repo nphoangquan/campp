@@ -1,17 +1,21 @@
 import express from 'express';
+import { directUpload } from './controllers/media.controller';
 import cors from 'cors';
 import helmet from 'helmet';
+import compression from 'compression';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { env } from './config/env';
-import { initCloudinary } from './config/cloudinary';
+import { initPush } from './services/push';
 import routes from './routes';
 import { errorHandler, notFound } from './middleware/error.middleware';
 import { healthReport, parseTrustProxy } from './utils/lifecycle';
 import { verifyAccessToken } from './utils/jwt';
+import path from 'path';
+import { INLINE_EXT, UPLOAD_DIR, UPLOAD_URL_PREFIX } from './services/storage';
 
-initCloudinary();
+initPush();
 
 const app = express();
 
@@ -26,7 +30,32 @@ app.get('/api/health', (_req, res) => {
   res.status(report.ok ? 200 : 503).json(report);
 });
 
+// Gzip responses: message and member lists are large JSON that compresses well
+app.use(compression());
 app.use(helmet());
+
+// Uploads stored on this server (STORAGE_DRIVER=local, and older links). Before the API rate limit: a channel full of
+// images shouldn't spend it. Names are random and never reused, so they cache for good; anything
+// that isn't an image or video downloads instead of opening, and nothing here may run scripts.
+app.use(
+  UPLOAD_URL_PREFIX,
+  express.static(UPLOAD_DIR, {
+    index: false,
+    dotfiles: 'deny',
+    immutable: true,
+    maxAge: '365d',
+    setHeaders: (res, filePath) => {
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      if (!INLINE_EXT.has(path.extname(filePath).toLowerCase())) {
+        res.setHeader('Content-Disposition', 'attachment');
+      }
+    },
+  })
+);
+app.use(UPLOAD_URL_PREFIX, (_req, res) => {
+  res.status(404).end();
+});
 app.use(
   cors({
     origin: env.CLIENT_URL,
@@ -43,7 +72,7 @@ app.use(
     windowMs: 15 * 60 * 1000,
     max: 30,
     skip: (req) => req.path === '/refresh-token' || req.path === '/me',
-    message: { error: 'Too many requests, please try again later' },
+    message: { error: "You're doing that a lot. Wait a minute, then try again." },
     standardHeaders: true,
     legacyHeaders: false,
   })
@@ -55,7 +84,7 @@ app.use(
   rateLimit({
     windowMs: 60 * 1000,
     max: 20,
-    message: { error: 'Too many link preview requests' },
+    message: { error: 'Too many link previews at once. They will load again in a minute.' },
     standardHeaders: true,
     legacyHeaders: false,
   })
@@ -67,7 +96,7 @@ app.use(
   rateLimit({
     windowMs: 60 * 1000,
     max: 30,
-    message: { error: 'Too many requests, please try again later' },
+    message: { error: "You're doing that a lot. Wait a minute, then try again." },
     standardHeaders: true,
     legacyHeaders: false,
   })
@@ -96,13 +125,16 @@ app.use(
     limit: (req) => (rateKey(req).startsWith('user:') ? 600 : 300),
     keyGenerator: rateKey,
     skip: (req) => req.path === '/auth/refresh-token',
-    message: { error: 'Too many requests, please try again later' },
+    message: { error: "You're doing that a lot. Wait a minute, then try again." },
     standardHeaders: true,
     legacyHeaders: false,
   })
 );
 
 app.use(morgan('dev'));
+// Local driver only: the browser PUTs a file's bytes here with a signed link (stands in for an
+// S3/R2 signed URL). Mounted before the body parsers so the raw stream reaches the disk.
+app.put('/api/media/direct/:id', directUpload);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());

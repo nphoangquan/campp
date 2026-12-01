@@ -3,7 +3,7 @@ import { dedupe } from './dedupe';
 
 export interface NotificationItem {
   _id: string;
-  type: 'mention' | 'everyone' | 'here' | 'dm';
+  type: 'mention' | 'everyone' | 'here' | 'dm' | 'keyword';
   messageId: string;
   channelId: string | { _id: string; name: string };
   serverId?: string | { _id: string; name: string; icon?: string };
@@ -23,11 +23,16 @@ export interface UnreadItem {
 
 export const notificationApi = {
   getNotifications: (
-    tab: 'for-you' | 'unreads' | 'mentions'
+    tab: 'for-you' | 'unreads' | 'mentions',
+    before?: string
   ): Promise<{
     notifications?: NotificationItem[];
     unreads?: UnreadItem[];
-  }> => dedupe(`notifications:${tab}`, async () => (await apiClient.get(`/notifications?tab=${tab}`)).data),
+  }> =>
+    dedupe(
+      `notifications:${tab}:${before ?? ''}`,
+      async () => (await apiClient.get('/notifications', { params: { tab, ...(before ? { before } : {}) } })).data
+    ),
 
   getUnreadCount: (): Promise<{ count: number }> =>
     dedupe('notifications:unread-count', async () => (await apiClient.get('/notifications/unread-count')).data),

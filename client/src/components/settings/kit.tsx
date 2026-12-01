@@ -133,7 +133,7 @@ export function Page({
     <div className="flex-1 overflow-y-auto">
       <div className={`${wide ? 'max-w-[960px]' : 'max-w-[720px]'} px-5 md:px-10 pt-6 md:pt-8 pb-32`}>
         <h1 className="text-fg font-bold text-[22px] tracking-[-0.01em] leading-tight pr-12">{title}</h1>
-        {description && <p className="text-fg-3 text-[15px] mt-1 mb-6 max-w-[60ch]">{description}</p>}
+        {description && <p className="text-fg-3 text-[15px] mt-1 mb-6 max-w-[60ch] pr-12">{description}</p>}
         {!description && <div className="h-6" />}
         <div className="space-y-4">{children}</div>
       </div>

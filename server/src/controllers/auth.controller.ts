@@ -1,8 +1,9 @@
 import { Request, Response } from 'express';
+import { releaseUploads } from '../services/media';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { User } from '../models/User';
-import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../utils/jwt';
+import { verifyRefreshToken } from '../utils/jwt';
 import {
   registerSchema,
   loginSchema,
@@ -11,6 +12,9 @@ import {
   resetPasswordSchema,
 } from '../validators/auth.validator';
 import { sendOtpEmail } from '../utils/email';
+import { endSessions, issueTokens, startSession, touchSession } from '../utils/sessions';
+import { Session } from '../models/Session';
+import { signTicket } from '../utils/twoFactor';
 
 const REFRESH_TOKEN_COOKIE = 'refreshToken';
 const OTP_EXPIRY_MS = 10 * 60 * 1000;
@@ -99,7 +103,7 @@ export async function verifyRegistration(req: Request, res: Response): Promise<v
 
   let attempt = otpAttemptStore.get(otpKey);
   if (attempt?.lockedUntil != null && attempt.lockedUntil > now) {
-    res.status(429).json({ error: 'Too many failed attempts. Try again later.' });
+    res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
     return;
   }
   if (attempt?.lockedUntil != null && attempt.lockedUntil <= now) {
@@ -122,7 +126,7 @@ export async function verifyRegistration(req: Request, res: Response): Promise<v
     const next = (attempt?.attempts ?? 0) + 1;
     if (next >= OTP_MAX_ATTEMPTS) {
       otpAttemptStore.set(otpKey, { attempts: next, lockedUntil: now + OTP_LOCKOUT_MS });
-      res.status(429).json({ error: 'Too many failed attempts. Try again later.' });
+      res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
     } else {
       otpAttemptStore.set(otpKey, { attempts: next });
       res.status(400).json({ error: 'Invalid code' });
@@ -166,9 +170,7 @@ export async function verifyRegistration(req: Request, res: Response): Promise<v
     otpAttemptStore.delete(otpKey);
     pendingRegistrations.delete(normalizedEmail);
 
-    const payload = { userId: user._id.toString(), email: user.email, tokenVersion: user.tokenVersion ?? 0 };
-    const accessToken = signAccessToken(payload);
-    const refreshToken = signRefreshToken(payload);
+    const { accessToken, refreshToken } = await startSession(req, user);
 
     const userObj = user.toObject ? user.toObject() : user;
     if (!userObj.mutedServers) userObj.mutedServers = [];
@@ -230,11 +232,15 @@ export async function login(req: Request, res: Response): Promise<void> {
       return;
     }
 
+    // Password checks out; with two-factor on, the code comes next (POST /auth/2fa/login)
+    if (user.twoFactorEnabled) {
+      res.json({ twoFactorRequired: true, ticket: signTicket(user._id.toString()) });
+      return;
+    }
+
     await User.findByIdAndUpdate(user._id, { status: 'online' });
 
-    const payload = { userId: user._id.toString(), email: user.email, tokenVersion: user.tokenVersion ?? 0 };
-    const accessToken = signAccessToken(payload);
-    const refreshToken = signRefreshToken(payload);
+    const { accessToken, refreshToken } = await startSession(req, user);
 
     const userObj = user.toObject ? user.toObject() : user;
     if (!userObj.mutedServers) userObj.mutedServers = [];
@@ -250,6 +256,16 @@ export async function logout(req: Request, res: Response): Promise<void> {
   const userId = req.user?.userId;
   if (userId) {
     await User.findByIdAndUpdate(userId, { status: 'offline' }).catch(() => null);
+    // This device's session ends with it (taken from the access token, or the refresh cookie)
+    let sid = req.user?.sid;
+    if (!sid) {
+      try {
+        sid = verifyRefreshToken(req.cookies?.[REFRESH_TOKEN_COOKIE] ?? '').sid;
+      } catch {
+        /* no usable cookie */
+      }
+    }
+    if (sid) await Session.deleteOne({ _id: sid, userId }).catch(() => null);
   }
   res.clearCookie(REFRESH_TOKEN_COOKIE);
   res.json({ message: 'Logged out successfully' });
@@ -276,9 +292,13 @@ export async function refreshToken(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const newPayload = { userId: user._id.toString(), email: user.email, tokenVersion: currentVersion };
-    const accessToken = signAccessToken(newPayload);
-    const newRefreshToken = signRefreshToken(newPayload);
+    const sid = await touchSession(req, payload.sid, user._id.toString());
+    if (!sid) {
+      res.clearCookie(REFRESH_TOKEN_COOKIE);
+      res.status(401).json({ error: 'This device was signed out. Please log in again.' });
+      return;
+    }
+    const { accessToken, refreshToken: newRefreshToken } = issueTokens(user, sid);
 
     res.cookie(REFRESH_TOKEN_COOKIE, newRefreshToken, cookieOptions);
     res.json({ accessToken });
@@ -349,7 +369,7 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
   const now = Date.now();
   let attempt = otpAttemptStore.get(key);
   if (attempt?.lockedUntil != null && attempt.lockedUntil > now) {
-    res.status(429).json({ error: 'Too many failed attempts. Try again later.' });
+    res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
     return;
   }
   if (attempt?.lockedUntil != null && attempt.lockedUntil <= now) {
@@ -370,7 +390,7 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
     const next = (attempt?.attempts ?? 0) + 1;
     if (next >= OTP_MAX_ATTEMPTS) {
       otpAttemptStore.set(key, { attempts: next, lockedUntil: now + OTP_LOCKOUT_MS });
-      res.status(429).json({ error: 'Too many failed attempts. Try again later.' });
+      res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
     } else {
       otpAttemptStore.set(key, { attempts: next });
       res.status(400).json({ error: 'Invalid code' });
@@ -405,6 +425,7 @@ export async function resetPassword(req: Request, res: Response): Promise<void> 
     user.passwordHash = await bcrypt.hash(newPassword, 12);
     user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
+    await endSessions(user._id.toString()); // a reset password signs every device out
     otpStore.delete(key);
     otpAttemptStore.delete(key);
     res.clearCookie(REFRESH_TOKEN_COOKIE);
@@ -468,7 +489,7 @@ export async function confirmDeleteAccount(req: Request, res: Response): Promise
 
     let attempt = otpAttemptStore.get(key);
     if (attempt?.lockedUntil != null && attempt.lockedUntil > now) {
-      res.status(429).json({ error: 'Too many failed attempts. Try again later.' });
+      res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
       return;
     }
     if (attempt?.lockedUntil != null && attempt.lockedUntil <= now) {
@@ -486,7 +507,7 @@ export async function confirmDeleteAccount(req: Request, res: Response): Promise
       const next = (attempt?.attempts ?? 0) + 1;
       if (next >= OTP_MAX_ATTEMPTS) {
         otpAttemptStore.set(key, { attempts: next, lockedUntil: now + OTP_LOCKOUT_MS });
-        res.status(429).json({ error: 'Too many failed attempts. Try again later.' });
+        res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
       } else {
         otpAttemptStore.set(key, { attempts: next });
         res.status(400).json({ error: 'Invalid code' });
@@ -497,11 +518,64 @@ export async function confirmDeleteAccount(req: Request, res: Response): Promise
     otpStore.delete(key);
     otpAttemptStore.delete(key);
 
-    await User.findByIdAndDelete(userId);
+    const gone = await User.findByIdAndDelete(userId);
+    await releaseUploads([gone?.avatar ?? '', gone?.banner ?? '']);
+    await endSessions(userId);
     res.clearCookie(REFRESH_TOKEN_COOKIE);
     res.json({ message: 'Account deleted successfully' });
   } catch (error) {
     console.error('ConfirmDeleteAccount error:', error);
     res.status(500).json({ error: 'Failed to delete account' });
+  }
+}
+
+/** Signed-in devices, most recent first; the one making the request is marked current. */
+export async function listSessions(req: Request, res: Response): Promise<void> {
+  try {
+    const sessions = await Session.find({ userId: req.user!.userId }).sort({ lastUsedAt: -1 }).lean();
+    res.json({
+      sessions: sessions.map((s) => ({
+        _id: s._id,
+        userAgent: s.userAgent,
+        ip: s.ip,
+        createdAt: s.createdAt,
+        lastUsedAt: s.lastUsedAt,
+        current: String(s._id) === req.user!.sid,
+      })),
+    });
+  } catch (error) {
+    console.error('List sessions error:', error);
+    res.status(500).json({ error: 'Failed to load your devices' });
+  }
+}
+
+/** Sign one device out (not this one: use Log out for that). */
+export async function revokeSession(req: Request, res: Response): Promise<void> {
+  const id = String(req.params.sessionId);
+  if (id === req.user!.sid) {
+    res.status(400).json({ error: 'Use Log out to sign out of this device' });
+    return;
+  }
+  try {
+    const n = await endSessions(req.user!.userId, { only: [id] });
+    if (!n) {
+      res.status(404).json({ error: 'That device is already signed out' });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('Revoke session error:', error);
+    res.status(500).json({ error: 'Failed to sign that device out' });
+  }
+}
+
+/** Sign out every other device. */
+export async function revokeOtherSessions(req: Request, res: Response): Promise<void> {
+  try {
+    const n = await endSessions(req.user!.userId, { except: req.user!.sid });
+    res.json({ ended: n });
+  } catch (error) {
+    console.error('Revoke sessions error:', error);
+    res.status(500).json({ error: 'Failed to sign the other devices out' });
   }
 }

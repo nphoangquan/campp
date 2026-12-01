@@ -10,7 +10,16 @@ export type AuditAction =
   | 'ROLE_UPDATE'
   | 'ROLE_DELETE'
   | 'ROLE_ASSIGN'
-  | 'ROLE_REMOVE';
+  | 'ROLE_REMOVE'
+  | 'OWNER_TRANSFER'
+  | 'AUTOMOD_BLOCK'
+  | 'AUTOMOD_UPDATE'
+  | 'ONBOARDING_UPDATE'
+  | 'SAFETY_UPDATE'
+  | 'RAID_PAUSE'
+  | 'MEMBER_PRUNE'
+  | 'WEBHOOK_CREATE'
+  | 'WEBHOOK_DELETE';
 
 export interface IAuditLog extends Document {
   serverId: mongoose.Types.ObjectId;

@@ -36,6 +36,7 @@ export function initSocket(io: Server): void {
       const payload = verifyAccessToken(token);
       (socket as AuthenticatedSocket).userId = payload.userId;
       socket.data.userId = payload.userId; // readable from fetchSockets()
+      socket.data.sid = payload.sid; // signing a device out disconnects its sockets
       (socket as AuthenticatedSocket).email = payload.email;
       next();
     } catch {

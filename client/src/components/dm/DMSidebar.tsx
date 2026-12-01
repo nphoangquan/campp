@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Users, X, Search } from '../ui/icons';
+import { Users, X, Search, ChevronRight, MessageSquare, CheckCheck, Copy, Ban, Fingerprint } from '../ui/icons';
 import { useDMStore } from '../../stores/useDMStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
 import { dmApi } from '../../services/api/dm.api';
+import { friendApi } from '../../services/api/friend.api';
+import InboxButton from '../ui/InboxButton';
 import { formatDistanceToNowStrict } from 'date-fns';
 import UserSettings from '../layout/UserSettings';
 import UserBar from '../layout/UserBar';
 import StatusDot from '../ui/StatusDot';
 import { avatarStyle } from '../../utils/identity';
+import { copyText, openContextMenu, type MenuSpec } from '../ui/CampMenu';
+import { safetyApi } from '../../services/api/safety.api';
+import { getSocket } from '../../services/socket/socketService';
+import { toast } from 'sonner';
 
 interface Props {
   view: 'friends' | 'dm' | 'conversation';
@@ -17,6 +23,8 @@ interface Props {
   onSelectConversation: (conversationId: string) => void;
   onLogout: () => void;
   onClose?: () => void;
+  /** Phone home screen: fills the width next to the server rail, with a title, online friends and roomier rows. */
+  fill?: boolean;
 }
 
 export default function DMSidebar({
@@ -26,8 +34,9 @@ export default function DMSidebar({
   onSelectConversation,
   onLogout,
   onClose,
+  fill,
 }: Props) {
-  const { conversations, setConversations, incoming } = useDMStore();
+  const { conversations, setConversations, incoming, friends, setFriends } = useDMStore();
   const user = useAuthStore((s) => s.user);
   const showUserSettings = useUIStore((s) => s.showUserSettings);
   const setShowUserSettings = useUIStore((s) => s.setShowUserSettings);
@@ -45,8 +54,83 @@ export default function DMSidebar({
   }, [setConversations]);
   useEffect(() => loadConversations(), [loadConversations]);
 
+  // The home screen shows who's around; friends are otherwise loaded by the Friends page.
+  useEffect(() => {
+    if (!fill) return;
+    friendApi
+      .getFriends()
+      .then((d) => setFriends(d.friends, d.incoming, d.outgoing))
+      .catch(() => {
+        /* the strip just stays hidden */
+      });
+  }, [fill, setFriends]);
+  const online = fill ? friends.filter((f) => f.status && f.status !== 'offline' && f.status !== 'invisible') : [];
+  const openWith = async (userId: string) => {
+    const existing = conversations.find((c) => c.participants.some((p) => p._id === userId));
+    if (existing) return onSelectConversation(existing._id);
+    try {
+      const { conversation } = await dmApi.getOrCreateConversation(userId);
+      onSelectConversation(conversation._id);
+    } catch {
+      /* stays on the list */
+    }
+  };
+
   const otherOf = (conv: (typeof conversations)[0]) =>
     conv.participants.find((p) => p._id !== user?._id) || conv.participants[0];
+
+  // Right-click a conversation
+  const conversationMenu = (
+    id: string,
+    other: { _id: string; username: string; displayName: string; avatar?: string },
+    unread: number
+  ): MenuSpec => {
+    const blocked = !!user?.blockedUsers?.includes(other._id);
+    const markRead = () => {
+      getSocket()?.emit('markDMRead', id);
+      useDMStore.getState().setUnread(id, 0);
+    };
+    return {
+      target: {
+        title: other.displayName,
+        subtitle: `@${other.username}`,
+        visual: (
+          <span
+            style={avatarStyle(other._id)}
+            className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center text-xs font-semibold"
+          >
+            {other.avatar ? (
+              <img src={other.avatar} alt="" className="w-full h-full object-cover" />
+            ) : (
+              other.displayName.charAt(0).toUpperCase()
+            )}
+          </span>
+        ),
+      },
+      items: [
+        { label: 'Open conversation', icon: MessageSquare, onSelect: () => onSelectConversation(id) },
+        { label: 'Mark as read', icon: CheckCheck, disabled: !unread, onSelect: markRead },
+        { label: 'Copy username', icon: Copy, onSelect: () => copyText(other.username, 'Username') },
+        'separator',
+        {
+          label: blocked ? 'Unblock' : 'Block',
+          icon: Ban,
+          danger: !blocked,
+          onSelect: () =>
+            (blocked ? safetyApi.unblock(other._id) : safetyApi.block(other._id))
+              .then(() => toast.success(blocked ? `Unblocked ${other.displayName}` : `Blocked ${other.displayName}`))
+              .catch(() => toast.error("Couldn't change that. Try again.")),
+        },
+        { label: 'Copy user ID', icon: Fingerprint, dev: true, onSelect: () => copyText(other._id, 'User ID') },
+        {
+          label: 'Copy conversation ID',
+          icon: Fingerprint,
+          dev: true,
+          onSelect: () => copyText(id, 'Conversation ID'),
+        },
+      ],
+    };
+  };
 
   const q = query.trim().toLowerCase();
   const shown = q
@@ -57,8 +141,18 @@ export default function DMSidebar({
     : conversations;
 
   return (
-    <div className="w-60 shrink-0 h-full bg-surface flex flex-col">
-      <div className="h-12 px-2 flex items-center gap-1 shadow-[0_1px_0_var(--line)] shrink-0">
+    <div className={`${fill ? 'flex-1 min-w-0 rounded-tl-2xl' : 'w-60 shrink-0'} h-full bg-surface flex flex-col`}>
+      {fill && (
+        <div className="h-14 pl-4 pr-2 flex items-center gap-2 shrink-0">
+          <h1 className="text-fg text-[20px] font-bold tracking-[-0.02em]">Messages</h1>
+          <div className="ml-auto">
+            <InboxButton />
+          </div>
+        </div>
+      )}
+      <div
+        className={`${fill ? 'px-3 pb-2' : 'h-12 px-2 shadow-[0_1px_0_var(--line)]'} flex items-center gap-1 shrink-0`}
+      >
         {onClose && (
           <button
             onClick={onClose}
@@ -68,7 +162,9 @@ export default function DMSidebar({
             <X className="w-5 h-5" />
           </button>
         )}
-        <label className="flex-1 min-w-0 flex items-center gap-2 h-8 px-2.5 rounded-lg bg-surface-2 hover:bg-raised focus-within:bg-surface focus-within:ring-4 focus-within:ring-link/15 focus-within:shadow-[inset_0_0_0_1px_var(--line-strong)] transition-colors cursor-text">
+        <label
+          className={`${fill ? 'h-10 px-3 rounded-xl' : 'h-8 px-2.5 rounded-lg'} flex-1 min-w-0 flex items-center gap-2 bg-surface-2 hover:bg-raised focus-within:bg-surface focus-within:ring-4 focus-within:ring-link/15 focus-within:shadow-[inset_0_0_0_1px_var(--line-strong)] transition-colors cursor-text`}
+        >
           <Search className="w-3.5 h-3.5 text-fg-4 shrink-0" />
           <input
             type="search"
@@ -80,17 +176,52 @@ export default function DMSidebar({
             }}
             placeholder="Find a conversation"
             aria-label="Find a conversation"
-            className="flex-1 min-w-0 bg-transparent text-[13px] text-fg placeholder-fg-4 focus:outline-none focus-visible:outline-none"
+            className="flex-1 min-w-0 bg-transparent text-[14px] md:text-[13px] text-fg placeholder-fg-4 focus:outline-none focus-visible:outline-none"
           />
         </label>
       </div>
 
       <div className="flex-1 overflow-y-auto p-2">
+        {online.length > 0 && !q && (
+          <section aria-label="Friends online now" className="-mx-2 mb-2">
+            <ul className="flex gap-1 overflow-x-auto px-2 pb-1 [scrollbar-width:none]">
+              {online.map((f) => (
+                <li key={f._id} className="shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openWith(f._id)}
+                    aria-label={`Message ${f.displayName}`}
+                    className="w-[64px] flex flex-col items-center gap-1.5 py-1.5 rounded-xl hover:bg-surface-2 active:scale-95 transition cursor-pointer"
+                  >
+                    <span className="relative">
+                      <span
+                        style={avatarStyle(f._id)}
+                        className="w-12 h-12 rounded-full flex items-center justify-center overflow-hidden"
+                      >
+                        {f.avatar ? (
+                          <img src={f.avatar} alt="" className="w-full h-full object-cover" />
+                        ) : (
+                          <span className="text-base font-semibold">{f.displayName.charAt(0).toUpperCase()}</span>
+                        )}
+                      </span>
+                      <StatusDot status={f.status} ringClass="ring-surface" className="absolute bottom-0 right-0" />
+                    </span>
+                    <span className="max-w-full px-1 text-[11px] text-fg-2 font-medium truncate">{f.displayName}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <button
           onClick={onSelectFriends}
           aria-current={view === 'friends' ? 'page' : undefined}
-          className={`w-full flex items-center gap-3 px-2.5 h-10 rounded-lg cursor-pointer transition-colors ${
-            view === 'friends' ? 'bg-surface-2 text-fg font-semibold' : 'text-fg-2 hover:text-fg hover:bg-surface-2'
+          className={`w-full flex items-center gap-3 ${fill ? 'px-3 h-12 rounded-xl bg-surface-2 text-fg font-semibold' : 'px-2.5 h-10 rounded-lg'} cursor-pointer transition-colors ${
+            fill
+              ? 'hover:bg-raised'
+              : view === 'friends'
+                ? 'bg-surface-2 text-fg font-semibold'
+                : 'text-fg-2 hover:text-fg hover:bg-surface-2'
           }`}
         >
           <Users className="w-[18px] h-[18px]" />
@@ -103,6 +234,7 @@ export default function DMSidebar({
               {incoming.length}
             </span>
           )}
+          {fill && <ChevronRight className={`w-4 h-4 text-fg-4 ${incoming.length ? '' : 'ml-auto'}`} />}
         </button>
 
         <p className="text-fg-3 text-[11px] font-semibold uppercase tracking-[0.08em] px-2.5 mt-5 mb-1.5">
@@ -114,19 +246,21 @@ export default function DMSidebar({
             const other = otherOf(conv);
             const isActive = currentConversationId === conv._id && view !== 'friends';
             const last = conv.lastMessage && !conv.lastMessage.deleted ? conv.lastMessage : null;
+            const unread = isActive ? 0 : (conv.unreadCount ?? 0);
             return (
               <li key={conv._id}>
                 <button
                   onClick={() => onSelectConversation(conv._id)}
+                  onContextMenu={(e) => openContextMenu(e, conversationMenu(conv._id, other, unread))}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`w-full flex items-center gap-2.5 px-2 h-[46px] rounded-lg cursor-pointer transition-colors ${
+                  className={`w-full flex items-center gap-2.5 px-2 ${fill ? 'h-[60px] gap-3 rounded-xl' : 'h-[46px] rounded-lg'} cursor-pointer transition-colors ${
                     isActive ? 'bg-surface-2' : 'hover:bg-surface-2'
                   }`}
                 >
                   <span className="relative shrink-0">
                     <span
                       style={avatarStyle(other._id)}
-                      className="w-8 h-8 rounded-full flex items-center justify-center overflow-hidden"
+                      className={`${fill ? 'w-10 h-10' : 'w-8 h-8'} rounded-full flex items-center justify-center overflow-hidden`}
                     >
                       {other.avatar ? (
                         <img src={other.avatar} alt="" className="w-full h-full object-cover" />
@@ -143,7 +277,7 @@ export default function DMSidebar({
                   <span className="flex-1 min-w-0 text-left">
                     <span className="flex items-baseline gap-2">
                       <span
-                        className={`text-sm truncate ${isActive ? 'text-fg font-semibold' : 'text-fg-2 font-medium'}`}
+                        className={`${fill ? 'text-[15px]' : 'text-sm'} truncate ${isActive || unread ? 'text-fg font-semibold' : 'text-fg-2 font-medium'}`}
                       >
                         {other.displayName}
                       </span>
@@ -153,10 +287,20 @@ export default function DMSidebar({
                         </span>
                       )}
                     </span>
-                    <span className="block text-fg-3 text-xs truncate">
+                    <span
+                      className={`block ${fill ? 'text-[13px] mt-0.5' : 'text-xs'} truncate ${unread ? 'text-fg-2 font-medium' : 'text-fg-3'}`}
+                    >
                       {last ? last.content || 'Sent an attachment' : 'No messages yet'}
                     </span>
                   </span>
+                  {unread > 0 && (
+                    <span
+                      aria-label={`${unread} unread`}
+                      className="shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-mention text-white text-[11px] font-bold tabular-nums flex items-center justify-center"
+                    >
+                      {unread > 99 ? '99+' : unread}
+                    </span>
+                  )}
                 </button>
               </li>
             );

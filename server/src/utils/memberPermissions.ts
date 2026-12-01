@@ -23,8 +23,19 @@ export interface MemberAccess {
   roleIds: string[];
   /** The server's Member role, which plays Discord's @everyone in channel overrides. */
   everyoneRoleId: string | null;
+  /** Set while a moderator has muted (timed out) this member */
+  mutedUntil?: Date | null;
+  /** The server asks new members to agree to its rules and this one hasn't yet */
+  pendingRules?: boolean;
+  /** Not yet past the server's verification bar (email / account age / time in server) */
+  pendingVerification?: VerificationBlock | null;
   can: (perm: number) => boolean;
 }
+
+/** What a mute takes away, in every channel: talking, reacting and speaking in voice. */
+export const MUTED_DENY = Permissions.SEND_MESSAGES | Permissions.ADD_REACTIONS | Permissions.SPEAK_VOICE;
+export const isMuted = (access: Pick<MemberAccess, 'mutedUntil'>) =>
+  !!access.mutedUntil && access.mutedUntil.getTime() > Date.now();
 
 const loadRoles = (serverId: unknown) =>
   Role.find({ serverId: String(serverId) })
@@ -44,11 +55,21 @@ function accessFrom(server: IServer, roles: LeanRole[], userId: string): MemberA
       rank: Infinity,
       roleIds: roles.map((r) => String(r._id)),
       everyoneRoleId,
+      mutedUntil: null,
       can: () => true,
     };
   }
   if (!member) {
-    return { isOwner, isMember: false, perms: 0, rank: 0, roleIds: [], everyoneRoleId, can: () => false };
+    return {
+      isOwner,
+      isMember: false,
+      perms: 0,
+      rank: 0,
+      roleIds: [],
+      everyoneRoleId,
+      mutedUntil: null,
+      can: () => false,
+    };
   }
   const custom = (member.customRoleIds ?? []).map(String);
   const held = roles.filter((r) =>
@@ -62,6 +83,8 @@ function accessFrom(server: IServer, roles: LeanRole[], userId: string): MemberA
     rank: ROLE_RANK[member.role] ?? 1,
     roleIds: held.map((r) => String(r._id)),
     everyoneRoleId,
+    mutedUntil: member.mutedUntil ? new Date(member.mutedUntil) : null,
+    pendingRules: !!(server.onboarding?.enabled && server.onboarding.requireAgreement && !member.rulesAcceptedAt),
     can: (perm: number) => hasPermission(perms, perm),
   };
 }
@@ -72,7 +95,48 @@ function accessFrom(server: IServer, roles: LeanRole[], userId: string): MemberA
  * Administrator implies every permission.
  */
 export async function getMemberAccess(server: IServer, userId: string): Promise<MemberAccess> {
-  return accessFrom(server, await loadRoles(server._id), userId);
+  const access = accessFrom(server, await loadRoles(server._id), userId);
+  const member = server.members.find((m) => m.userId.toString() === userId);
+  if (member && !access.isOwner && needsVerificationCheck(server, member)) {
+    const { User } = await import('../models/User');
+    const user = await User.findById(userId).select('emailVerified createdAt').lean();
+    if (user) access.pendingVerification = verificationBlock(server, member, user);
+  }
+  return access;
+}
+
+export interface VerificationBlock {
+  reason: 'email' | 'account' | 'member';
+  /** When the wait is over (account / member age) */
+  until?: Date;
+}
+
+/** Only plain members are held back; anyone given a staff or custom role is trusted. */
+function needsVerificationCheck(server: IServer, member: IServer['members'][number]): boolean {
+  const s = server.safety;
+  if (!s || (!s.requireVerifiedEmail && !s.minAccountAgeMinutes && !s.minMemberAgeMinutes)) return false;
+  return member.role === 'member' && !(member.customRoleIds?.length ?? 0);
+}
+
+/** What still stands between this member and talking, if anything (first unmet rule). */
+export function verificationBlock(
+  server: Pick<IServer, 'safety'>,
+  member: { joinedAt: Date },
+  user: { emailVerified?: boolean; createdAt?: Date },
+  now = Date.now()
+): VerificationBlock | null {
+  const s = server.safety;
+  if (!s) return null;
+  if (s.requireVerifiedEmail && !user.emailVerified) return { reason: 'email' };
+  if (s.minAccountAgeMinutes && user.createdAt) {
+    const until = new Date(new Date(user.createdAt).getTime() + s.minAccountAgeMinutes * 60_000);
+    if (until.getTime() > now) return { reason: 'account', until };
+  }
+  if (s.minMemberAgeMinutes && member.joinedAt) {
+    const until = new Date(new Date(member.joinedAt).getTime() + s.minMemberAgeMinutes * 60_000);
+    if (until.getTime() > now) return { reason: 'member', until };
+  }
+  return null;
 }
 
 /**
@@ -96,6 +160,8 @@ export function channelPermsFor(access: MemberAccess, channel: Pick<IChannel, 'p
     deny |= o.deny;
   }
   perms = (perms & ~deny) | allow;
+  // muted, or hasn't agreed to the rules yet: can read, can't talk
+  if (isMuted(access) || access.pendingRules || access.pendingVerification) perms &= ~MUTED_DENY;
   return perms & VIEW_CHANNEL ? perms : 0;
 }
 
@@ -135,6 +201,9 @@ export function notifyPermissionsChanged(serverId: unknown, channelId?: string):
   const io = getIO();
   if (!io) return;
   io.to(`server:${String(serverId)}`).emit('permissionsChanged', { serverId: String(serverId), channelId });
+  void import('../socket/handlers/voice.handler')
+    .then(({ refreshVoiceSpeak }) => refreshVoiceSpeak(io, String(serverId)))
+    .catch((err) => console.error('Voice speak refresh error:', err));
   void (async () => {
     const { Server } = await import('../models/Server');
     const { Channel } = await import('../models/Channel');
@@ -152,4 +221,38 @@ export function notifyPermissionsChanged(serverId: unknown, channelId?: string):
       }
     }
   })().catch((err) => console.error('Permission refresh error:', err));
+}
+
+export type RemovalReason = 'left' | 'kicked' | 'banned' | 'deleted';
+
+/**
+ * Someone is no longer in a server: take their open sockets out of the server's room and every
+ * channel room in it (so no more live messages or events reach them), then tell them why so the
+ * client can drop the server. Fire-and-forget.
+ */
+export function removeFromServerRooms(
+  serverId: unknown,
+  userIds: unknown[],
+  reason: RemovalReason,
+  serverName = ''
+): void {
+  if (reason !== 'deleted' && userIds.length) {
+    void import('./cleanup').then(({ purgeMembership }) => purgeMembership(String(serverId), userIds.map(String)));
+  }
+  const io = getIO();
+  if (!io || userIds.length === 0) return;
+  const sid = String(serverId);
+  void (async () => {
+    const { Channel } = await import('../models/Channel');
+    const channelRooms = (await Channel.find({ serverId: sid }).select('_id').lean()).map(
+      (c) => `channel:${String(c._id)}`
+    );
+    for (const uid of userIds.map(String)) {
+      for (const sock of await io.in(`user:${uid}`).fetchSockets()) {
+        sock.leave(`server:${sid}`);
+        for (const room of channelRooms) sock.leave(room);
+      }
+      io.to(`user:${uid}`).emit('removedFromServer', { serverId: sid, reason, serverName });
+    }
+  })().catch((err) => console.error('Room cleanup error:', err));
 }

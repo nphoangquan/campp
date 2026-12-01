@@ -1,5 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
+import { isPictureValue } from '../../utils/picture';
+import { matches } from '../../utils/keybinds';
+import { MARK_SERVER_READ_EVENT } from './hotkeyEvents';
+import { channelNotifyItem } from '../../utils/notifyMenu';
 import { createPortal } from 'react-dom';
+import Select from '../ui/controls/Select';
 import {
   Hash,
   Volume2,
@@ -15,11 +20,25 @@ import {
   Bell,
   MoreHorizontal,
   Lock,
+  ArrowUp,
+  ArrowDown,
+  Pencil,
+  Calendar,
+  CheckCheck,
+  Link2,
+  Folder,
+  Fingerprint,
+  CollapseAll,
+  ExpandAll,
+  Eye,
 } from '../ui/icons';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useServerStore } from '../../stores/useServerStore';
 import { usePermissions } from '../../hooks/usePermissions';
 import ChannelPermissionsDialog, { isPrivateChannel, useEveryoneRoleId } from './ChannelPermissionsDialog';
+import { useChannelReorder } from './useChannelReorder';
+import NicknameDialog from './NicknameDialog';
+import InviteDialog from './InviteDialog';
 import { useUIStore } from '../../stores/useUIStore';
 import { useVoiceStore } from '../../stores/useVoiceStore';
 import { serverApi } from '../../services/api/server.api';
@@ -32,13 +51,7 @@ import UserSettings from './UserSettings';
 import VoicePanel from '../voice/VoicePanel';
 import UserVolumeContextMenu from '../voice/UserVolumeContextMenu';
 import type { Channel, Category } from '../../types';
-
-interface ContextMenu {
-  x: number;
-  y: number;
-  type: 'channel' | 'category';
-  target: Channel | Category;
-}
+import { Permissions } from '../../types';
 
 interface Props {
   onLogout: () => void;
@@ -47,10 +60,41 @@ interface Props {
   onReopenVoicePanel?: () => void;
   /** The call view (full or docked) is on screen, so the sidebar strip drops its Leave button. */
   callVisible?: boolean;
+  /** Phones: fill the width next to the server rail. */
+  fill?: boolean;
 }
 
 import { avatarStyle, nameStyle } from '../../utils/identity';
 import UserBar from './UserBar';
+import EventsDialog from './EventsDialog';
+import { useServerEvents } from '../../hooks/useServerEvents';
+import { isLive, OPEN_EVENTS_EVENT } from '../../services/api/event.api';
+import CategoryDialog from './CategoryDialog';
+import { AnyEmoji } from '../emoji/Emoji';
+import { copyText, openContextMenu, openMenuAt, type MenuSpec } from '../ui/CampMenu';
+import { safetyApi } from '../../services/api/safety.api';
+import type { Page as SettingsPage } from './ServerSettings';
+
+const SLOW_MODE_OPTIONS: [number, string][] = [
+  [0, 'Off'],
+  [5, '5 seconds'],
+  [10, '10 seconds'],
+  [15, '15 seconds'],
+  [30, '30 seconds'],
+  [60, '1 minute'],
+  [120, '2 minutes'],
+  [300, '5 minutes'],
+  [600, '10 minutes'],
+  [900, '15 minutes'],
+  [1800, '30 minutes'],
+  [3600, '1 hour'],
+  [7200, '2 hours'],
+  [21600, '6 hours'],
+];
+
+/** Window events the server rail's menu uses to reach this sidebar's dialogs. */
+export const OPEN_SERVER_SETTINGS_EVENT = 'camp:open-server-settings';
+export const LEAVE_SERVER_EVENT = 'camp:leave-server';
 
 export default function ChannelSidebar({
   onLogout,
@@ -58,6 +102,7 @@ export default function ChannelSidebar({
   onChannelSelect,
   onReopenVoicePanel,
   callVisible = false,
+  fill = false,
 }: Props) {
   const serverCount = useServerStore((st) => st.servers.length);
   const user = useAuthStore((s) => s.user);
@@ -72,7 +117,30 @@ export default function ChannelSidebar({
     unreadCounts,
   } = useServerStore();
   const { voiceStates, connected: voiceConnected, channelId: voiceChannelId } = useVoiceStore();
+  // Collapsed categories and the "unread only" filter are remembered per server, per browser
+  const collapseKey = `camp-collapsed:${currentServer?._id}`;
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(new Set());
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  useEffect(() => {
+    if (!currentServer?._id) return;
+    try {
+      setCollapsedCategories(new Set(JSON.parse(localStorage.getItem(`camp-collapsed:${currentServer._id}`) || '[]')));
+    } catch {
+      setCollapsedCategories(new Set());
+    }
+    setUnreadOnly(localStorage.getItem(`camp-unread-only:${currentServer._id}`) === '1');
+  }, [currentServer?._id]);
+  const saveCollapsed = (next: Set<string>) => {
+    if (currentServer?._id) localStorage.setItem(collapseKey, JSON.stringify([...next]));
+    return next;
+  };
+  const toggleUnreadOnly = () =>
+    setUnreadOnly((v) => {
+      if (currentServer?._id) localStorage.setItem(`camp-unread-only:${currentServer._id}`, v ? '0' : '1');
+      return !v;
+    });
+  const [categoryDialog, setCategoryDialog] = useState<{ editing: Category | null } | null>(null);
+  const [catPermTarget, setCatPermTarget] = useState<Category | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const showUserSettings = useUIStore((s) => s.showUserSettings);
   const setShowUserSettings = useUIStore((s) => s.setShowUserSettings);
@@ -83,17 +151,13 @@ export default function ChannelSidebar({
   const [newChannelName, setNewChannelName] = useState('');
   const [newChannelType, setNewChannelType] = useState<'text' | 'voice'>('text');
 
-  // Create category
-  const [showCreateCategory, setShowCreateCategory] = useState(false);
-  const [newCategoryName, setNewCategoryName] = useState('');
-
-  // Context menu
-  const [contextMenu, setContextMenu] = useState<ContextMenu | null>(null);
-  const contextMenuRef = useRef<HTMLDivElement>(null);
-  // Alt+↑ / Alt+↓ move between text channels, in sidebar order.
+  // Moving between text channels with the keyboard (Settings › Keybinds), in sidebar order:
+  // previous / next, or straight to the next one with unread messages.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      const dir = matches(e, 'nextChannel') ? 1 : matches(e, 'prevChannel') ? -1 : 0;
+      const unread = matches(e, 'nextUnread');
+      if (!dir && !unread) return;
       const st = useServerStore.getState();
       const ordered = [...st.uncategorizedChannels, ...st.categories.flatMap((c) => c.channels || [])].filter(
         (c) => c.type === 'text'
@@ -101,17 +165,26 @@ export default function ChannelSidebar({
       if (ordered.length === 0) return;
       e.preventDefault();
       const i = ordered.findIndex((c) => c._id === st.currentChannel?._id);
-      const next = e.key === 'ArrowDown' ? (i + 1) % ordered.length : (i - 1 + ordered.length) % ordered.length;
+      if (unread) {
+        for (let k = 1; k <= ordered.length; k++) {
+          const c = ordered[(Math.max(i, 0) + k) % ordered.length];
+          if ((st.unreadCounts[c._id] ?? 0) > 0) return st.setCurrentChannel(c);
+        }
+        toast('You’re all caught up here.', { id: 'caught-up' });
+        return;
+      }
+      const next = dir === 1 ? (i + 1) % ordered.length : (i - 1 + ordered.length) % ordered.length;
       st.setCurrentChannel(ordered[i === -1 ? 0 : next]);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  // Opening a channel/category menu puts focus on its first action, for keyboard users.
-  const contextMenuOpen = !!contextMenu;
+  // "Mark this server as read" from the keyboard
   useEffect(() => {
-    if (contextMenuOpen) contextMenuRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
-  }, [contextMenuOpen]);
+    const onMark = () => void markRead(allChannels());
+    window.addEventListener(MARK_SERVER_READ_EVENT, onMark);
+    return () => window.removeEventListener(MARK_SERVER_READ_EVENT, onMark);
+  });
 
   // Delete confirmation
   const [deleteConfirm, setDeleteConfirm] = useState<{ type: 'channel' | 'category'; id: string; name: string } | null>(
@@ -132,9 +205,11 @@ export default function ChannelSidebar({
     id: string;
     name: string;
     topic?: string;
+    slowModeSeconds?: number;
   } | null>(null);
   const [editName, setEditName] = useState('');
   const [editTopic, setEditTopic] = useState('');
+  const [editSlow, setEditSlow] = useState(0);
 
   // Server header dropdown
   const [showServerMenu, setShowServerMenu] = useState(false);
@@ -146,12 +221,76 @@ export default function ChannelSidebar({
   const isOwner = currentServer?.ownerId === user?._id;
   // What this person may do here, from their roles (owner and Administrator can do everything).
   const perms = usePermissions();
+  // Server events: the sidebar row shows what's live or coming; the dialog lists them
+  const [eventsOpen, setEventsOpen] = useState(false);
+  const { events: serverEvents, reload: reloadEvents } = useServerEvents(currentServer?._id);
+  const liveEvents = (serverEvents ?? []).filter((e) => isLive(e)).length;
+  const upcomingEvents = (serverEvents ?? []).filter((e) => new Date(e.startsAt).getTime() > Date.now()).length;
+  // The rail's menu (and report toasts) ask for Settings / Leave on a given server. The request
+  // waits until that server is the open one, so it can never land on the wrong server.
+  const [pendingAsk, setPendingAsk] = useState<{
+    kind: 'settings' | 'leave';
+    serverId: string;
+    page?: SettingsPage;
+  } | null>(null);
+  const [settingsPage, setSettingsPage] = useState<SettingsPage | undefined>(undefined);
+  useEffect(() => {
+    const on = (kind: 'settings' | 'leave') => (e: Event) => {
+      const d = (e as CustomEvent<{ serverId: string; page?: SettingsPage }>).detail;
+      if (d?.serverId) setPendingAsk({ kind, serverId: d.serverId, page: d.page });
+    };
+    const settings = on('settings');
+    const leave = on('leave');
+    window.addEventListener(OPEN_SERVER_SETTINGS_EVENT, settings);
+    window.addEventListener(LEAVE_SERVER_EVENT, leave);
+    return () => {
+      window.removeEventListener(OPEN_SERVER_SETTINGS_EVENT, settings);
+      window.removeEventListener(LEAVE_SERVER_EVENT, leave);
+    };
+  }, []);
+  useEffect(() => {
+    if (!pendingAsk || currentServer?._id !== pendingAsk.serverId) return;
+    if (pendingAsk.kind === 'settings') {
+      setSettingsPage(pendingAsk.page);
+      setShowSettings(true);
+    } else setLeaveConfirm(true);
+    setPendingAsk(null);
+  }, [pendingAsk, currentServer?._id]);
+
+  // Open reports, for people who handle them: a count on "Server settings"
+  const canHandleReports = perms.canModerate || perms.can(Permissions.MANAGE_MESSAGES);
+  const [openReports, setOpenReports] = useState(0);
+  useEffect(() => {
+    const sid = currentServer?._id;
+    if (!sid || !canHandleReports) return setOpenReports(0);
+    const load = () =>
+      safetyApi
+        .openCount(sid)
+        .then(setOpenReports)
+        .catch(() => {});
+    load();
+    const socket = getSocket();
+    const onChange = (p: { serverId: string }) => p.serverId === sid && load();
+    socket?.on('reportsChanged', onChange);
+    return () => {
+      socket?.off('reportsChanged', onChange);
+    };
+  }, [currentServer?._id, canHandleReports]);
+  // "Starting now" toasts open the list
+  useEffect(() => {
+    const open = () => setEventsOpen(true);
+    window.addEventListener(OPEN_EVENTS_EVENT, open);
+    return () => window.removeEventListener(OPEN_EVENTS_EVENT, open);
+  }, []);
   const canManageChannels = perms.canManageChannels;
   // Channel permissions need Manage Roles (Discord's "Manage Permissions"); the "⋯" menu opens for either.
   const canEditChannelPerms = perms.canManageRoles;
-  const canChannelMenu = canManageChannels || canEditChannelPerms;
+  // Drag-and-drop ordering of channels and categories (Move up / down in the menu for keyboards)
+  const reorder = useChannelReorder(canManageChannels);
   const everyoneRoleId = useEveryoneRoleId(currentServer?._id);
   const [permTarget, setPermTarget] = useState<Channel | null>(null);
+  const [nicknameOpen, setNicknameOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const canOpenSettings = perms.canManageServer || perms.canManageRoles || perms.canModerate;
   const serverMenuListRef = useRef<HTMLDivElement>(null);
   const serverMenuButtonRef = useRef<HTMLButtonElement>(null);
@@ -162,9 +301,6 @@ export default function ChannelSidebar({
   // Close context menu & server menu & status menu on outside click
   useEffect(() => {
     const handler = (e: MouseEvent) => {
-      if (contextMenuRef.current && !contextMenuRef.current.contains(e.target as Node)) {
-        setContextMenu(null);
-      }
       if (serverMenuRef.current && !serverMenuRef.current.contains(e.target as Node)) {
         setShowServerMenu(false);
       }
@@ -192,9 +328,11 @@ export default function ChannelSidebar({
       const next = new Set(prev);
       if (next.has(catId)) next.delete(catId);
       else next.add(catId);
-      return next;
+      return saveCollapsed(next);
     });
   };
+  const setAllCollapsed = (collapsed: boolean) =>
+    setCollapsedCategories(saveCollapsed(collapsed ? new Set(categories.map((c) => c._id)) : new Set()));
 
   const handleSelectChannel = (channel: Channel) => {
     if (channel.type === 'text') {
@@ -211,9 +349,12 @@ export default function ChannelSidebar({
       return;
     }
     try {
-      await joinVoiceChannel(channel._id, channel.name, channel.serverId);
+      // no Speak here: join to listen without asking for the mic
+      await joinVoiceChannel(channel._id, channel.name, channel.serverId, {
+        listenOnly: !perms.inChannel(channel)(Permissions.SPEAK_VOICE),
+      });
     } catch {
-      toast.error("Couldn't join voice. Allow microphone access for this site, then try again.");
+      toast.error("Couldn't join voice. Check your connection and try again.");
     }
   };
 
@@ -242,25 +383,199 @@ export default function ChannelSidebar({
     }
   };
 
-  const handleCreateCategory = async () => {
-    if (!newCategoryName.trim() || !currentServer) return;
+  // ===== Camp menus (right-click, and the "⋯" buttons) =====
+  const unreadOf = (ids: string[]) => ids.filter((id) => (unreadCounts[id] ?? 0) > 0);
+  const markRead = async (channels: Channel[]) => {
+    const ids = unreadOf(channels.filter((c) => c.type === 'text').map((c) => c._id));
+    if (!ids.length) return;
+    useServerStore.setState((st) => {
+      const next = { ...st.unreadCounts };
+      for (const id of ids) delete next[id];
+      return { unreadCounts: next };
+    });
+    await Promise.all(ids.map((id) => serverApi.markChannelRead(id).catch(() => undefined)));
+    toast.success(ids.length === 1 ? 'Marked as read' : `Marked ${ids.length} channels as read`);
+  };
+  const allChannels = () => [...uncategorizedChannels, ...categories.flatMap((c) => c.channels)];
+  const channelLink = (ch: Channel) => `${window.location.origin}/channels/${ch.serverId}/${ch._id}`;
+
+  const moveToCategory = async (ch: Channel, targetId: string | null) => {
+    if (!currentServer) return;
+    const target = targetId ? categories.find((c) => c._id === targetId) : null;
+    const order = [
+      ...(target ? target.channels : uncategorizedChannels).map((c) => c._id).filter((id) => id !== ch._id),
+      ch._id,
+    ];
     try {
-      await serverApi.createCategory(currentServer._id, newCategoryName.trim());
-      const { categories: cats, uncategorized } = await serverApi.getChannels(currentServer._id);
-      setChannelData(cats, uncategorized);
-      setShowCreateCategory(false);
-      setNewCategoryName('');
-      toast.success('Category added');
+      await serverApi.reorderChannels(currentServer._id, targetId, order);
+      await refreshChannels();
+      toast.success(`Moved ${ch.type === 'voice' ? '' : '#'}${ch.name} to ${target ? target.name : 'no category'}`);
     } catch {
-      toast.error("Couldn't add the category. Try again.");
+      toast.error("Couldn't move the channel. Try again.");
     }
   };
 
-  const handleContextMenu = (e: React.MouseEvent, type: 'channel' | 'category', target: Channel | Category) => {
-    if (type === 'channel' ? !canChannelMenu : !canManageChannels) return;
-    e.preventDefault();
-    e.stopPropagation();
-    setContextMenu({ x: e.clientX, y: e.clientY, type, target });
+  const channelMenu = (ch: Channel, categoryId: string | null): MenuSpec => {
+    const isVoice = ch.type === 'voice';
+    const unread = !isVoice && (unreadCounts[ch._id] ?? 0) > 0;
+    const parent = categories.find((c) => c._id === categoryId) ?? null;
+    const Icon = isVoice ? Volume2 : Hash;
+    return {
+      target: {
+        title: ch.name,
+        subtitle: `${isVoice ? 'Voice channel' : 'Text channel'}${parent ? ` in ${parent.name}` : ''}${isPrivateChannel(ch, everyoneRoleId) ? ' · private' : ''}`,
+        visual: (
+          <span className="w-8 h-8 rounded-lg bg-surface flex items-center justify-center text-fg-2">
+            <Icon className="w-4 h-4" />
+          </span>
+        ),
+      },
+      quick: [
+        !isVoice && { label: 'Mark as read', icon: CheckCheck, onSelect: () => markRead([ch]) },
+        { label: 'Copy link', icon: Link2, onSelect: () => copyText(channelLink(ch), 'Channel link') },
+        { label: 'Invite people', icon: UserPlus, onSelect: () => setInviteOpen(true) },
+        canManageChannels && { label: 'Edit channel', icon: Settings, onSelect: () => openEditChannel(ch) },
+      ].filter(Boolean) as MenuSpec['quick'],
+      items: [
+        isVoice
+          ? {
+              label: voiceChannelId === ch._id ? 'Open the call' : 'Join voice',
+              icon: Volume2,
+              onSelect: () => handleJoinVoice(ch),
+            }
+          : { label: 'Mark as read', icon: CheckCheck, disabled: !unread, onSelect: () => markRead([ch]) },
+        { label: 'Copy link', icon: Link2, onSelect: () => copyText(channelLink(ch), 'Channel link') },
+        !isVoice && channelNotifyItem(ch._id, ch.serverId, ch.name),
+        'separator',
+        canManageChannels && { label: 'Edit channel', icon: Edit2, onSelect: () => openEditChannel(ch) },
+        canEditChannelPerms && { label: 'Permissions', icon: Lock, onSelect: () => setPermTarget(ch) },
+        canManageChannels && {
+          label: 'Move',
+          icon: ArrowUp,
+          submenu: [
+            { label: 'Up', icon: ArrowUp, onSelect: () => reorder.moveChannelBy(ch._id, -1) },
+            { label: 'Down', icon: ArrowDown, onSelect: () => reorder.moveChannelBy(ch._id, 1) },
+            'separator',
+            { section: 'To category' },
+            ...categories
+              .filter((c) => c._id !== categoryId)
+              .map((c) => ({ label: c.name, icon: Folder, onSelect: () => moveToCategory(ch, c._id) })),
+            categoryId ? { label: 'No category', icon: Hash, onSelect: () => moveToCategory(ch, null) } : null,
+          ],
+        },
+        'separator',
+        canManageChannels && {
+          label: 'Delete channel',
+          icon: Trash2,
+          danger: true,
+          onSelect: () => setDeleteConfirm({ type: 'channel', id: ch._id, name: ch.name }),
+        },
+        { label: 'Copy channel ID', icon: Fingerprint, dev: true, onSelect: () => copyText(ch._id, 'Channel ID') },
+      ],
+    };
+  };
+
+  const categoryMenu = (cat: Category): MenuSpec => {
+    const collapsed = collapsedCategories.has(cat._id);
+    const anyUnread = unreadOf(cat.channels.map((c) => c._id)).length > 0;
+    const priv = isPrivateChannel(cat as unknown as Channel, everyoneRoleId);
+    return {
+      target: {
+        title: cat.name,
+        subtitle: `${cat.channels.length} ${cat.channels.length === 1 ? 'channel' : 'channels'}${priv ? ' · private' : ''}`,
+        visual: (
+          <span className="w-8 h-8 rounded-lg bg-surface flex items-center justify-center text-fg-2">
+            {cat.emoji ? <AnyEmoji value={cat.emoji} className="w-[18px] h-[18px]" /> : <Folder className="w-4 h-4" />}
+          </span>
+        ),
+      },
+      quick: [
+        { label: 'Mark as read', icon: CheckCheck, onSelect: () => markRead(cat.channels) },
+        {
+          label: collapsed ? 'Expand' : 'Collapse',
+          icon: collapsed ? ExpandAll : CollapseAll,
+          onSelect: () => toggleCategory(cat._id),
+        },
+        canManageChannels && { label: 'Create channel', icon: Plus, onSelect: () => openCreateChannel(cat._id) },
+      ].filter(Boolean) as MenuSpec['quick'],
+      items: [
+        {
+          label: 'Mark category as read',
+          icon: CheckCheck,
+          disabled: !anyUnread,
+          onSelect: () => markRead(cat.channels),
+        },
+        {
+          label: collapsed ? 'Expand category' : 'Collapse category',
+          icon: collapsed ? ExpandAll : CollapseAll,
+          onSelect: () => toggleCategory(cat._id),
+        },
+        { label: 'Collapse all', icon: CollapseAll, onSelect: () => setAllCollapsed(true) },
+        { label: 'Expand all', icon: ExpandAll, onSelect: () => setAllCollapsed(false) },
+        'separator',
+        canManageChannels && { label: 'Create channel', icon: Plus, onSelect: () => openCreateChannel(cat._id) },
+        canManageChannels && {
+          label: 'Edit category',
+          icon: Edit2,
+          onSelect: () => setCategoryDialog({ editing: cat }),
+        },
+        canEditChannelPerms && { label: 'Permissions', icon: Lock, onSelect: () => setCatPermTarget(cat) },
+        'separator',
+        canManageChannels && {
+          label: 'Delete category',
+          icon: Trash2,
+          danger: true,
+          onSelect: () => setDeleteConfirm({ type: 'category', id: cat._id, name: cat.name }),
+        },
+        { label: 'Copy category ID', icon: Fingerprint, dev: true, onSelect: () => copyText(cat._id, 'Category ID') },
+      ],
+    };
+  };
+
+  /** Right-click on empty space in the channel list */
+  const listMenu = (): MenuSpec => ({
+    items: [
+      { label: 'Unread channels only', icon: Eye, checked: unreadOnly, onSelect: toggleUnreadOnly },
+      {
+        label: 'Mark server as read',
+        icon: CheckCheck,
+        disabled: !unreadOf(allChannels().map((c) => c._id)).length,
+        onSelect: () => markRead(allChannels()),
+      },
+      {
+        label: 'Collapse all categories',
+        icon: CollapseAll,
+        disabled: !categories.length,
+        onSelect: () => setAllCollapsed(true),
+      },
+      {
+        label: 'Expand all categories',
+        icon: ExpandAll,
+        disabled: !collapsedCategories.size,
+        onSelect: () => setAllCollapsed(false),
+      },
+      'separator',
+      canManageChannels && { label: 'Create channel', icon: Plus, onSelect: () => openCreateChannel() },
+      canManageChannels && {
+        label: 'Create category',
+        icon: Folder,
+        onSelect: () => setCategoryDialog({ editing: null }),
+      },
+      { label: 'Invite people', icon: UserPlus, onSelect: () => setInviteOpen(true) },
+    ],
+  });
+
+  const openEditChannel = (ch: Channel) => {
+    setEditTarget({
+      type: 'channel',
+      id: ch._id,
+      name: ch.name,
+      topic: ch.topic,
+      slowModeSeconds: ch.slowModeSeconds ?? 0,
+    });
+    setEditName(ch.name);
+    setEditTopic(ch.topic || '');
+    setEditSlow(ch.slowModeSeconds ?? 0);
   };
 
   const refreshChannels = async () => {
@@ -300,23 +615,12 @@ export default function ChannelSidebar({
       await serverApi.updateChannel(editTarget.id, {
         name: editName.trim().toLowerCase().replace(/\s+/g, '-'),
         topic: editTopic.trim() || undefined,
+        slowModeSeconds: editSlow,
       });
       await refreshChannels();
       toast.success('Channel saved');
     } catch {
       toast.error("Couldn't save the channel. Try again.");
-    }
-    setEditTarget(null);
-  };
-
-  const handleEditCategory = async () => {
-    if (!editTarget || editTarget.type !== 'category' || !editName.trim()) return;
-    try {
-      await serverApi.updateCategory(editTarget.id, editName.trim());
-      await refreshChannels();
-      toast.success('Category saved');
-    } catch {
-      toast.error("Couldn't save the category. Try again.");
     }
     setEditTarget(null);
   };
@@ -334,13 +638,6 @@ export default function ChannelSidebar({
     }
   };
 
-  const handleCopyInvite = () => {
-    if (!currentServer?.inviteCode) return;
-    const inviteUrl = `${window.location.origin}/invite/${currentServer.inviteCode}`;
-    navigator.clipboard.writeText(inviteUrl);
-    toast.success('Invite link copied. Paste it to a friend.');
-  };
-
   const getVoiceParticipants = (channelId: string) => {
     const users = voiceStates[channelId] || [];
     return users.map((vu) => {
@@ -354,7 +651,15 @@ export default function ChannelSidebar({
     });
   };
 
-  const renderChannel = (channel: Channel) => {
+  const shown = (c: Channel) =>
+    // previewing as a role: only what that role can see
+    (!perms.previewing || perms.inChannel(c)(Permissions.READ_MESSAGES)) &&
+    (!unreadOnly ||
+      c._id === currentChannel?._id ||
+      c._id === voiceChannelId ||
+      (c.type === 'text' ? (unreadCounts[c._id] ?? 0) > 0 : (voiceStates[c._id]?.length ?? 0) > 0));
+
+  const renderChannel = (channel: Channel, categoryId: string | null) => {
     const isVoice = channel.type === 'voice';
     const voiceParticipants = isVoice ? getVoiceParticipants(channel._id) : [];
     const isInThisVoice = voiceChannelId === channel._id;
@@ -364,8 +669,9 @@ export default function ChannelSidebar({
     return (
       <div key={channel._id}>
         <div
-          onContextMenu={(e) => handleContextMenu(e, 'channel', channel)}
-          className={`relative w-full flex items-center rounded-lg transition-colors duration-150 group/ch ${
+          {...reorder.channelDnd(channel, categoryId)}
+          onContextMenu={(e) => openContextMenu(e, channelMenu(channel, categoryId))}
+          className={`relative w-full flex items-center rounded-lg transition-colors duration-150 group/ch ${reorder.hintClass(channel._id)} ${
             isVoice
               ? isInThisVoice
                 ? 'bg-raised text-fg font-medium'
@@ -412,13 +718,12 @@ export default function ChannelSidebar({
           </button>
 
           {/* Channel actions (manage channels or permissions): visible on hover or keyboard focus */}
-          {canChannelMenu && (
+          {
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                setContextMenu({ x: r.left, y: r.bottom + 4, type: 'channel', target: channel });
+                openMenuAt(e.currentTarget as HTMLElement, channelMenu(channel, categoryId), e.shiftKey);
               }}
               aria-label={`Options for ${channel.name}`}
               aria-haspopup="menu"
@@ -427,7 +732,7 @@ export default function ChannelSidebar({
             >
               <MoreHorizontal className="w-4 h-4" />
             </button>
-          )}
+          }
         </div>
 
         {isVoice && voiceParticipants.length > 0 && (
@@ -487,10 +792,12 @@ export default function ChannelSidebar({
 
   const bannerValue = currentServer?.banner || '';
   const hasBanner = !!bannerValue;
-  const isBannerImage = hasBanner && (bannerValue.startsWith('http://') || bannerValue.startsWith('https://'));
+  const isBannerImage = isPictureValue(bannerValue);
 
   return (
-    <div className="w-60 shrink-0 h-full bg-surface flex flex-col">
+    <div
+      className={`${fill ? 'flex-1 min-w-0 rounded-tl-2xl overflow-hidden' : 'w-60 shrink-0'} h-full bg-surface flex flex-col`}
+    >
       {hasBanner && (
         <div className="w-full h-24 shrink-0 overflow-hidden">
           {isBannerImage ? (
@@ -567,7 +874,7 @@ export default function ChannelSidebar({
           >
             <button
               onClick={() => {
-                handleCopyInvite();
+                setInviteOpen(true);
                 setShowServerMenu(false);
               }}
               role="menuitem"
@@ -595,6 +902,17 @@ export default function ChannelSidebar({
               <Bell className="w-4 h-4" />
               {(user?.mutedServers ?? []).includes(currentServer._id) ? 'Unmute server' : 'Mute server'}
             </button>
+            <button
+              onClick={() => {
+                setShowServerMenu(false);
+                setNicknameOpen(true);
+              }}
+              role="menuitem"
+              className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
+            >
+              <Pencil className="w-4 h-4" />
+              Edit server profile
+            </button>
             {(canOpenSettings || canManageChannels) && <div className="mx-2.5 my-1 h-px bg-line" />}
             {canOpenSettings && (
               <button
@@ -607,6 +925,14 @@ export default function ChannelSidebar({
               >
                 <Settings className="w-4 h-4" />
                 Server settings
+                {openReports > 0 && (
+                  <span
+                    title={`${openReports} open ${openReports === 1 ? 'report' : 'reports'}`}
+                    className="ml-auto min-w-[18px] h-[18px] px-1 rounded-full bg-chip-red text-white text-[11px] font-bold tabular-nums flex items-center justify-center"
+                  >
+                    {openReports}
+                  </span>
+                )}
               </button>
             )}
             {canManageChannels && (
@@ -624,7 +950,7 @@ export default function ChannelSidebar({
                 </button>
                 <button
                   onClick={() => {
-                    setShowCreateCategory(true);
+                    setCategoryDialog({ editing: null });
                     setShowServerMenu(false);
                   }}
                   role="menuitem"
@@ -674,7 +1000,29 @@ export default function ChannelSidebar({
       </div>
 
       {/* Channel list */}
-      <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
+      <div
+        className="flex-1 overflow-y-auto p-2 space-y-0.5"
+        onContextMenu={(e) => currentServer && openContextMenu(e, listMenu())}
+      >
+        {currentServer && (
+          <button
+            type="button"
+            onClick={() => setEventsOpen(true)}
+            className="w-full mb-1.5 flex items-center gap-2.5 px-2.5 h-9 rounded-lg text-sm text-fg-2 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors"
+          >
+            <Calendar className="w-[18px] h-[18px] text-fg-3" />
+            <span className="font-medium">Events</span>
+            {liveEvents > 0 ? (
+              <span className="ml-auto h-5 px-1.5 rounded-full bg-online text-white text-[11px] font-bold uppercase tracking-[0.04em] flex items-center">
+                Live
+              </span>
+            ) : upcomingEvents > 0 ? (
+              <span className="ml-auto min-w-5 h-5 px-1.5 rounded-full bg-surface-2 text-fg-2 text-[11px] font-bold tabular-nums flex items-center justify-center">
+                {upcomingEvents}
+              </span>
+            ) : null}
+          </button>
+        )}
         {!currentServer && (
           <p className="text-fg-3 text-[13px] px-2.5 py-4 leading-relaxed">
             {serverCount > 0
@@ -683,85 +1031,114 @@ export default function ChannelSidebar({
           </p>
         )}
 
-        {uncategorizedChannels.map(renderChannel)}
-
-        {categories.map((cat) => (
-          <div key={cat._id} className="mt-3 first:mt-0">
-            {/* Category header */}
-            <div
-              className="flex items-center group/cat"
-              onContextMenu={(e) => handleContextMenu(e, 'category', cat as any)}
+        {unreadOnly && currentServer && (
+          <div className="mb-1 flex items-center gap-2 px-2.5 h-8 rounded-lg bg-surface-2 text-[12px] text-fg-3">
+            <Eye className="w-3.5 h-3.5 shrink-0" />
+            <span className="flex-1 truncate">Showing unread channels only</span>
+            <button
+              type="button"
+              onClick={toggleUnreadOnly}
+              className="font-semibold text-fg-2 hover:text-fg cursor-pointer"
             >
-              <button
-                onClick={() => toggleCategory(cat._id)}
-                aria-expanded={!collapsedCategories.has(cat._id)}
-                className="flex items-center gap-1 flex-1 min-w-0 pt-2 pb-1 px-1 text-fg-4 hover:text-fg-2 transition-colors cursor-pointer"
+              Show all
+            </button>
+          </div>
+        )}
+
+        {uncategorizedChannels.filter(shown).map((ch) => renderChannel(ch, null))}
+
+        {categories.map((cat) => {
+          const collapsed = collapsedCategories.has(cat._id);
+          const visibleChannels = cat.channels.filter(shown);
+          if ((unreadOnly || perms.previewing) && !visibleChannels.length) return null;
+          // A collapsed category still says what's going on inside it
+          const unreadIn = cat.channels.reduce((n, c) => n + (c.type === 'text' ? (unreadCounts[c._id] ?? 0) : 0), 0);
+          const voiceIn = cat.channels.reduce(
+            (n, c) => n + (c.type === 'voice' ? (voiceStates[c._id]?.length ?? 0) : 0),
+            0
+          );
+          const keepOpen = collapsed
+            ? visibleChannels.filter((c) => c._id === currentChannel?._id || c._id === voiceChannelId)
+            : [];
+          return (
+            <div key={cat._id} className="mt-3 first:mt-0">
+              {/* Category header */}
+              <div
+                {...reorder.categoryDnd(cat)}
+                className={`flex items-center group/cat ${reorder.hintClass(cat._id)}`}
+                onContextMenu={(e) => openContextMenu(e, categoryMenu(cat))}
               >
-                {collapsedCategories.has(cat._id) ? (
-                  <ChevronRight className="w-3 h-3 shrink-0" />
-                ) : (
-                  <ChevronDown className="w-3 h-3 shrink-0" />
-                )}
-                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] truncate">{cat.name}</span>
-              </button>
-              {canManageChannels && (
                 <button
-                  onClick={() => openCreateChannel(cat._id)}
-                  aria-label={`Create a channel in ${cat.name}`}
-                  className="opacity-0 group-hover/cat:opacity-100 text-fg-3 hover:text-fg-2 cursor-pointer p-0.5 transition-all"
-                  title="Create Channel"
+                  onClick={() => toggleCategory(cat._id)}
+                  aria-expanded={!collapsedCategories.has(cat._id)}
+                  className="flex items-center gap-1 flex-1 min-w-0 pt-2 pb-1 px-1 text-fg-4 hover:text-fg-2 transition-colors cursor-pointer"
                 >
-                  <Plus className="w-4 h-4" />
+                  {collapsed ? (
+                    <ChevronRight className="w-3 h-3 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-3 h-3 shrink-0" />
+                  )}
+                  {cat.emoji && <AnyEmoji value={cat.emoji} className="w-3.5 h-3.5 shrink-0" />}
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.08em] truncate">{cat.name}</span>
+                  {isPrivateChannel(cat as unknown as Channel, everyoneRoleId) && (
+                    <Lock weight="fill" aria-label="Private" className="w-3 h-3 shrink-0" />
+                  )}
+                  {collapsed && (unreadIn > 0 || voiceIn > 0) && (
+                    <span className="ml-auto flex items-center gap-1 shrink-0 normal-case tracking-normal">
+                      {voiceIn > 0 && (
+                        <span
+                          title={`${voiceIn} in voice`}
+                          className="h-[18px] px-1.5 rounded-full bg-surface-2 text-fg-2 text-[11px] font-semibold tabular-nums inline-flex items-center gap-1"
+                        >
+                          <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-online" />
+                          {voiceIn}
+                        </span>
+                      )}
+                      {unreadIn > 0 && (
+                        <span
+                          title={`${unreadIn} unread`}
+                          className="min-w-[20px] h-[18px] px-1.5 rounded-full bg-unread text-[#121314] text-[11px] font-semibold tabular-nums inline-flex items-center justify-center"
+                        >
+                          {unreadIn > 99 ? '99+' : unreadIn}
+                        </span>
+                      )}
+                    </span>
+                  )}
                 </button>
+                {canManageChannels && (
+                  <button
+                    onClick={() => openCreateChannel(cat._id)}
+                    aria-label={`Create a channel in ${cat.name}`}
+                    className="opacity-0 group-hover/cat:opacity-100 text-fg-3 hover:text-fg-2 cursor-pointer p-0.5 transition-all"
+                    title="Create Channel"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              {!collapsed ? (
+                <div className="space-y-0.5">{visibleChannels.map((ch) => renderChannel(ch, cat._id))}</div>
+              ) : (
+                keepOpen.length > 0 && (
+                  <div className="space-y-0.5">{keepOpen.map((ch) => renderChannel(ch, cat._id))}</div>
+                )
               )}
             </div>
-
-            {!collapsedCategories.has(cat._id) && <div className="space-y-0.5">{cat.channels.map(renderChannel)}</div>}
-          </div>
-        ))}
+          );
+        })}
 
         {/* Add category button */}
         {currentServer && canManageChannels && (
           <div className="mt-4 pt-2">
-            {showCreateCategory ? (
-              <div className="px-1">
-                <input
-                  type="text"
-                  value={newCategoryName}
-                  onChange={(e) => setNewCategoryName(e.target.value)}
-                  className="w-full input text-sm px-2 py-1.5 mb-1"
-                  placeholder="Category name"
-                  autoFocus
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleCreateCategory();
-                    if (e.key === 'Escape') setShowCreateCategory(false);
-                  }}
-                />
-                <div className="flex gap-1 mt-1">
-                  <button
-                    onClick={handleCreateCategory}
-                    disabled={!newCategoryName.trim()}
-                    className="h-7 px-2.5 rounded-md bg-fg text-bg text-xs font-semibold cursor-pointer disabled:opacity-40"
-                  >
-                    Create
-                  </button>
-                  <button
-                    onClick={() => setShowCreateCategory(false)}
-                    className="h-7 px-2.5 rounded-md text-xs font-medium text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                onClick={() => setShowCreateCategory(true)}
-                className="flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 text-[13px] transition-colors cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Create category</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setCategoryDialog({ editing: null })}
+              className="w-full flex items-center gap-2 px-2.5 h-8 rounded-lg text-[13px] text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              Create category
+            </button>
           </div>
         )}
       </div>
@@ -910,125 +1287,6 @@ export default function ChannelSidebar({
         )}
 
       {/* Context Menu */}
-      {contextMenu &&
-        createPortal(
-          <div
-            ref={contextMenuRef}
-            role="menu"
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.stopPropagation();
-                setContextMenu(null);
-                return;
-              }
-              if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-              e.preventDefault();
-              const items = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('button')];
-              const i = items.indexOf(document.activeElement as HTMLButtonElement);
-              const next = e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
-              items[next]?.focus();
-            }}
-            className="pop fixed z-60 rounded-xl p-1 min-w-[180px]"
-            style={{
-              top: Math.min(contextMenu.y, window.innerHeight - 200),
-              left: Math.min(contextMenu.x, window.innerWidth - 200),
-            }}
-          >
-            {contextMenu.type === 'channel' && (
-              <>
-                {canManageChannels && (
-                  <button
-                    onClick={() => {
-                      const ch = contextMenu.target as Channel;
-                      setEditTarget({ type: 'channel', id: ch._id, name: ch.name, topic: ch.topic });
-                      setEditName(ch.name);
-                      setEditTopic(ch.topic || '');
-                      setContextMenu(null);
-                    }}
-                    role="menuitem"
-                    className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
-                  >
-                    <Edit2 className="w-4 h-4" />
-                    Edit channel
-                  </button>
-                )}
-                {canEditChannelPerms && (
-                  <button
-                    onClick={() => {
-                      setPermTarget(contextMenu.target as Channel);
-                      setContextMenu(null);
-                    }}
-                    role="menuitem"
-                    className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
-                  >
-                    <Lock className="w-4 h-4" />
-                    Permissions
-                  </button>
-                )}
-                {canManageChannels && (
-                  <>
-                    <div className="mx-2.5 my-1 h-px bg-line" />
-                    <button
-                      onClick={() => {
-                        const ch = contextMenu.target as Channel;
-                        setDeleteConfirm({ type: 'channel', id: ch._id, name: ch.name });
-                        setContextMenu(null);
-                      }}
-                      role="menuitem"
-                      className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                      Delete channel
-                    </button>
-                  </>
-                )}
-              </>
-            )}
-            {contextMenu.type === 'category' && (
-              <>
-                <button
-                  onClick={() => {
-                    const cat = contextMenu.target as any;
-                    setEditTarget({ type: 'category', id: cat._id, name: cat.name });
-                    setEditName(cat.name);
-                    setContextMenu(null);
-                  }}
-                  role="menuitem"
-                  className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
-                >
-                  <Edit2 className="w-4 h-4" />
-                  Edit category
-                </button>
-                <button
-                  onClick={() => {
-                    openCreateChannel((contextMenu.target as any)._id);
-                    setContextMenu(null);
-                  }}
-                  role="menuitem"
-                  className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-fg-2 hover:bg-surface-2 hover:text-fg cursor-pointer transition-colors"
-                >
-                  <Plus className="w-4 h-4" />
-                  Create channel
-                </button>
-                <div className="mx-2.5 my-1 h-px bg-line" />
-                <button
-                  onClick={() => {
-                    const cat = contextMenu.target as any;
-                    setDeleteConfirm({ type: 'category', id: cat._id, name: cat.name });
-                    setContextMenu(null);
-                  }}
-                  role="menuitem"
-                  className="w-full rounded-lg flex items-center gap-2.5 px-2.5 h-9 text-sm text-mention hover:bg-[var(--mention-tint)] cursor-pointer transition-colors"
-                >
-                  <Trash2 className="w-4 h-4" />
-                  Delete category
-                </button>
-              </>
-            )}
-          </div>,
-          document.body
-        )}
-
       {/* Delete Confirmation Modal */}
       {deleteConfirm &&
         createPortal(
@@ -1078,7 +1336,40 @@ export default function ChannelSidebar({
         )}
 
       {/* Edit Channel/Category Modal */}
-      {permTarget && <ChannelPermissionsDialog channel={permTarget} onClose={() => setPermTarget(null)} />}
+      {permTarget && (
+        <ChannelPermissionsDialog
+          channel={permTarget}
+          parentCategory={categories.find((c) => c._id === permTarget.categoryId) ?? null}
+          onClose={() => setPermTarget(null)}
+        />
+      )}
+      {catPermTarget && (
+        <ChannelPermissionsDialog
+          category={{ ...catPermTarget, serverId: currentServer?._id ?? '' }}
+          onClose={() => setCatPermTarget(null)}
+        />
+      )}
+      {categoryDialog && currentServer && (
+        <CategoryDialog
+          serverId={currentServer._id}
+          editing={categoryDialog.editing}
+          onDone={async () => {
+            setCategoryDialog(null);
+            await refreshChannels();
+          }}
+          onClose={() => setCategoryDialog(null)}
+        />
+      )}
+      {nicknameOpen && <NicknameDialog onClose={() => setNicknameOpen(false)} />}
+      {inviteOpen && <InviteDialog onClose={() => setInviteOpen(false)} />}
+      {eventsOpen && currentServer && (
+        <EventsDialog
+          serverId={currentServer._id}
+          events={serverEvents}
+          onChanged={reloadEvents}
+          onClose={() => setEventsOpen(false)}
+        />
+      )}
 
       {editTarget &&
         createPortal(
@@ -1114,8 +1405,7 @@ export default function ChannelSidebar({
                   autoFocus
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
-                      if (editTarget.type === 'channel') handleEditChannel();
-                      else handleEditCategory();
+                      handleEditChannel();
                     }
                     if (e.key === 'Escape') setEditTarget(null);
                   }}
@@ -1133,6 +1423,26 @@ export default function ChannelSidebar({
                       maxLength={1024}
                       className="w-full input text-sm px-3 py-2 resize-none"
                     />
+                    {editTarget.slowModeSeconds !== undefined && (
+                      <>
+                        <label
+                          htmlFor="edit-slow-mode"
+                          className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mt-4 mb-1.5"
+                        >
+                          Slow mode
+                        </label>
+                        <Select
+                          id="edit-slow-mode"
+                          ariaLabel="Slow mode"
+                          value={editSlow}
+                          onChange={setEditSlow}
+                          options={SLOW_MODE_OPTIONS.map(([v, label]) => ({ value: v, label }))}
+                        />
+                        <p className="text-fg-4 text-xs mt-1.5">
+                          How long each person waits between messages. Moderators aren't slowed down.
+                        </p>
+                      </>
+                    )}
                   </>
                 )}
               </div>
@@ -1145,14 +1455,15 @@ export default function ChannelSidebar({
                 </button>
                 <button
                   onClick={() => {
-                    if (editTarget.type === 'channel') handleEditChannel();
-                    else handleEditCategory();
+                    handleEditChannel();
                   }}
                   disabled={
                     editTarget.type === 'category'
                       ? !editName.trim() || editName.trim() === editTarget.name
                       : !editName.trim() ||
-                        (editName.trim() === editTarget.name && editTopic.trim() === (editTarget.topic || ''))
+                        (editName.trim() === editTarget.name &&
+                          editTopic.trim() === (editTarget.topic || '') &&
+                          editSlow === (editTarget.slowModeSeconds ?? 0))
                   }
                   className="btn-primary text-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
@@ -1291,7 +1602,15 @@ export default function ChannelSidebar({
         />
       )}
 
-      {showSettings && <ServerSettings onClose={() => setShowSettings(false)} />}
+      {showSettings && (
+        <ServerSettings
+          initialPage={settingsPage}
+          onClose={() => {
+            setShowSettings(false);
+            setSettingsPage(undefined);
+          }}
+        />
+      )}
       {showUserSettings && <UserSettings onClose={() => setShowUserSettings(false)} />}
     </div>
   );

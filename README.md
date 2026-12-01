@@ -32,7 +32,7 @@ Camp is a browser-based real-time communication platform for teams and communiti
 
 - Send, edit, and delete messages; replies, emoji reactions, pins and pinned list.
 - Read state and paginated history.
-- @mentions, basic Markdown, link previews, attachments via Cloudinary.
+- @mentions, basic Markdown, link previews, attachments (stored locally or in Cloudflare R2 / any S3 bucket).
 - In-server message search.
 
 **Friends and direct messages**
@@ -55,7 +55,7 @@ Camp is a browser-based real-time communication platform for teams and communiti
 
 - Node.js 20+
 - MongoDB (local or Atlas connection string)
-- Cloudinary account for media uploads
+- Optional: a Cloudflare R2 (or other S3) bucket for uploads in production, see [docs/storage.md](docs/storage.md)
 
 ## Local setup
 
@@ -74,7 +74,7 @@ npm install
 cp .env.example .env
 ```
 
-Edit `server/.env`: MongoDB URI, JWT secrets, Cloudinary values, and any other variables described in `.env.example`.
+Edit `server/.env`: MongoDB URI, JWT secrets, storage settings, and any other variables described in `.env.example`.
 
 ```bash
 cd client
@@ -167,7 +167,7 @@ campp/
 │   └── vite.config.ts
 ├── server/                 # Express API + Socket.IO
 │   ├── src/
-│   │   ├── config/         # env, database, cloudinary, templates
+│   │   ├── config/         # env, database, upload kinds, templates
 │   │   ├── controllers/
 │   │   ├── middleware/
 │   │   ├── models/
@@ -196,7 +196,7 @@ campp/
 - Backend: Node.js, Express, TypeScript, Socket.IO, MongoDB, Mongoose
 - Auth: JWT (access + refresh)
 - Voice: WebRTC
-- Media: Cloudinary
+- Media: local disk or S3-compatible storage (Cloudflare R2), sharp for images
 - Icons: [Phosphor](https://phosphoricons.com) (MIT)
 - Emoji: [Twemoji](https://github.com/jdecked/twemoji) graphics (CC-BY 4.0) with [emojibase](https://emojibase.dev) data (MIT), bundled at build time by `client/scripts/build-emoji.mjs`
 

@@ -1,20 +1,39 @@
+import mongoose from 'mongoose';
+import { canUsePicture, HEX_COLOR, PICTURE_ERROR } from '../utils/pictureRef';
+import { escapeRegex } from '../utils/paging';
+import { checkRaid, joinsPausedUntil, pausedMessage } from '../utils/safety';
+import { announceJoin } from './community.controller';
 import { Request, Response } from 'express';
 import { Server } from '../models/Server';
 import { Category } from '../models/Category';
-import { Channel } from '../models/Channel';
 import type { IChannel } from '../models/Channel';
 import type { IServer } from '../models/Server';
-import { canViewChannel, getMemberAccess } from '../utils/memberPermissions';
+import {
+  canViewChannel,
+  getMemberAccess,
+  notifyPermissionsChanged,
+  Permissions,
+  removeFromServerRooms,
+} from '../utils/memberPermissions';
+import { AuditLog } from '../models/AuditLog';
+import { consumeInvite, resolveInvite } from './invite.controller';
+import { getIO } from '../socket';
 import { User } from '../models/User';
 import { Ban } from '../models/Ban';
 import { initDefaultRoles } from './role.controller';
 import crypto from 'crypto';
 import { createServerSchema, updateServerSchema } from '../validators/server.validator';
-import { SERVER_TEMPLATES } from '../config/templates';
+import { BLUEPRINTS, BLUEPRINT_GROUPS, MODULES, mergeBlueprint } from '../config/blueprints';
+import { applySnapshot, buildFromBlueprint, remixInto } from '../services/serverBuilder';
+import { ServerTemplate } from '../models/ServerTemplate';
+import { TEMPLATE_MISSING } from './template.controller';
+import { purgeServer } from '../utils/cleanup';
+import { LIMITS } from '../utils/limits';
 
 export async function getTemplates(req: Request, res: Response): Promise<void> {
   try {
-    res.json({ templates: SERVER_TEMPLATES });
+    // Blueprints and modules; the client merges them for its live preview the same way the server does
+    res.json({ templates: BLUEPRINTS, modules: MODULES, groups: BLUEPRINT_GROUPS });
   } catch (error) {
     console.error('Get templates error:', error);
     res.status(500).json({ error: 'Failed to get templates' });
@@ -29,20 +48,31 @@ export async function createServer(req: Request, res: Response): Promise<void> {
   }
 
   const userId = req.user!.userId;
-  const templateId = (req.body.templateId as string) || 'default';
-  const template = SERVER_TEMPLATES.find((t) => t.id === templateId) || SERVER_TEMPLATES[0];
+  const { templateId, modules, remixFrom, fromTemplate, icon, description } = result.data;
+  const blueprint = BLUEPRINTS.find((t) => t.id === templateId) ?? BLUEPRINTS[0];
+  const moduleIds = (modules ?? blueprint.modules).filter((id) => MODULES.some((m) => m.id === id));
 
   try {
+    if (icon && !(await canUsePicture(icon, userId, ['server_icon']))) {
+      res.status(400).json({ error: PICTURE_ERROR });
+      return;
+    }
+    if ((await User.findById(userId).select('servers').lean())!.servers.length >= LIMITS.SERVERS_PER_USER) {
+      res
+        .status(400)
+        .json({ error: `You can be in up to ${LIMITS.SERVERS_PER_USER} servers. Leave one to make another.` });
+      return;
+    }
     const server = await Server.create({
       name: result.data.name,
+      icon: icon ?? '',
+      description: description ?? '',
       ownerId: userId,
       members: [
         {
           userId,
           role: 'admin',
           customRoleIds: [],
-          isBooster: false,
-          isVip: false,
           joinedAt: new Date(),
           nickname: '',
           mutedUntil: null,
@@ -54,28 +84,26 @@ export async function createServer(req: Request, res: Response): Promise<void> {
     server.roles = roleIds as any;
     await server.save();
 
-    for (let catPos = 0; catPos < template.categories.length; catPos++) {
-      const tCat = template.categories[catPos];
-      const category = await Category.create({
-        name: tCat.name,
-        serverId: server._id,
-        position: catPos,
-      });
-
-      for (let chPos = 0; chPos < tCat.channels.length; chPos++) {
-        const tCh = tCat.channels[chPos];
-        const channel = await Channel.create({
-          name: tCh.name,
-          type: tCh.type,
-          serverId: server._id,
-          categoryId: category._id,
-          position: chPos,
-        });
-        category.channels.push(channel._id as any);
-        server.channels.push(channel._id as any);
+    const shared = fromTemplate ? await ServerTemplate.findOne({ code: fromTemplate }) : null;
+    if (fromTemplate && !shared) {
+      await purgeServer(server._id as never);
+      await Server.deleteOne({ _id: server._id });
+      res.status(404).json({ error: TEMPLATE_MISSING });
+      return;
+    }
+    if (shared) {
+      await applySnapshot(server, shared.snapshot);
+      await ServerTemplate.updateOne({ _id: shared._id }, { $inc: { uses: 1 } });
+    } else if (remixFrom) {
+      const problem = await remixInto(server, remixFrom, userId);
+      if (problem) {
+        await purgeServer(server._id as never);
+        await Server.deleteOne({ _id: server._id });
+        res.status(400).json({ error: problem });
+        return;
       }
-      await category.save();
-      server.categories.push(category._id as any);
+    } else {
+      await buildFromBlueprint(server, mergeBlueprint(blueprint, moduleIds));
     }
 
     await server.save();
@@ -96,7 +124,9 @@ export async function getServer(req: Request, res: Response): Promise<void> {
     const server = await Server.findById(serverId)
       .populate('categories')
       .populate('channels')
-      .select('name description icon banner ownerId members categories channels roles inviteCode createdAt updatedAt')
+      .select(
+        'name description icon banner ownerId members categories channels roles inviteCode discoverable category tags onboarding safety createdAt updatedAt'
+      )
       .lean();
 
     if (!server) {
@@ -135,16 +165,42 @@ export async function updateServer(req: Request, res: Response): Promise<void> {
       res.status(404).json({ error: 'Server not found' });
       return;
     }
-    if (server.ownerId.toString() !== userId) {
-      res.status(403).json({ error: 'Only the server owner can update settings' });
+    if (!(await getMemberAccess(server, userId)).can(Permissions.MANAGE_SERVER)) {
+      res.status(403).json({ error: 'You need Manage Server to update settings' });
       return;
     }
 
     const updates: Record<string, unknown> = {};
     if (result.data.name !== undefined) updates.name = result.data.name;
     if (result.data.description !== undefined) updates.description = result.data.description;
-    if (result.data.icon !== undefined) updates.icon = result.data.icon;
-    if (result.data.banner !== undefined) updates.banner = result.data.banner;
+    const { icon, banner } = result.data;
+    if (icon !== undefined) {
+      if (!(await canUsePicture(icon, userId, ['server_icon'], server.icon))) {
+        res.status(400).json({ error: PICTURE_ERROR });
+        return;
+      }
+      updates.icon = icon;
+    }
+    if (banner !== undefined) {
+      if (!HEX_COLOR.test(banner) && !(await canUsePicture(banner, userId, ['server_banner'], server.banner))) {
+        res.status(400).json({ error: PICTURE_ERROR });
+        return;
+      }
+      updates.banner = banner;
+    }
+    if (result.data.category !== undefined) updates.category = result.data.category;
+    if (result.data.tags !== undefined) updates.tags = [...new Set(result.data.tags)];
+    if (result.data.discoverable !== undefined) {
+      // Listing needs a description people can judge the server by
+      const description = (result.data.description ?? server.description ?? '').trim();
+      if (result.data.discoverable && description.length < 20) {
+        res
+          .status(400)
+          .json({ error: 'Add a description of at least 20 characters before listing the server in Discover' });
+        return;
+      }
+      updates.discoverable = result.data.discoverable;
+    }
 
     const updated = await Server.findByIdAndUpdate(serverId, updates, { returnDocument: 'after' });
     res.json({ server: updated });
@@ -164,8 +220,8 @@ export async function regenerateInviteCode(req: Request, res: Response): Promise
       res.status(404).json({ error: 'Server not found' });
       return;
     }
-    if (server.ownerId.toString() !== userId) {
-      res.status(403).json({ error: 'Only the server owner can regenerate invite link' });
+    if (!(await getMemberAccess(server, userId)).can(Permissions.MANAGE_SERVER)) {
+      res.status(403).json({ error: 'You need Manage Server to regenerate invite link' });
       return;
     }
 
@@ -193,12 +249,19 @@ export async function deleteServer(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    await Channel.deleteMany({ serverId });
+    await purgeServer(serverId as string);
     await Category.deleteMany({ serverId });
 
     const memberIds = server.members.map((m) => m.userId);
     await User.updateMany({ _id: { $in: memberIds } }, { $pull: { servers: server._id } });
     await Server.findByIdAndDelete(serverId);
+    removeFromServerRooms(
+      serverId,
+      memberIds.filter((id) => String(id) !== userId),
+      'deleted',
+      server.name
+    );
+    removeFromServerRooms(serverId, [userId], 'left');
     res.json({ message: 'Server deleted successfully' });
   } catch (error) {
     console.error('Delete server error:', error);
@@ -207,19 +270,25 @@ export async function deleteServer(req: Request, res: Response): Promise<void> {
 }
 
 export async function joinServerByInvite(req: Request, res: Response): Promise<void> {
-  const { inviteCode } = req.params;
+  const inviteCode = String(req.params.inviteCode);
   const userId = req.user!.userId;
 
   try {
-    const server = await Server.findOne({ inviteCode });
-    if (!server) {
-      res.status(404).json({ error: 'Invalid invite code' });
+    const resolved = await resolveInvite(inviteCode);
+    if (!resolved.ok) {
+      res.status(resolved.status).json({ error: resolved.error });
       return;
     }
+    const { server, invite } = resolved;
 
     const banned = await Ban.findOne({ serverId: server._id, userId });
     if (banned) {
       res.status(403).json({ error: 'You are banned from this server' });
+      return;
+    }
+    const paused = joinsPausedUntil(server);
+    if (paused && !server.members.some((m) => m.userId.toString() === userId)) {
+      res.status(403).json({ error: pausedMessage(paused), paused: true });
       return;
     }
 
@@ -229,18 +298,32 @@ export async function joinServerByInvite(req: Request, res: Response): Promise<v
       return;
     }
 
+    if (((await User.findById(userId).select('servers').lean())?.servers.length ?? 0) >= LIMITS.SERVERS_PER_USER) {
+      res
+        .status(400)
+        .json({ error: `You can be in up to ${LIMITS.SERVERS_PER_USER} servers. Leave one to join this.` });
+      return;
+    }
+
+    // Count the use before joining; a limited invite spent meanwhile turns this join away.
+    if (invite && !(await consumeInvite(invite))) {
+      res.status(410).json({ error: 'This invite has expired or reached its limit' });
+      return;
+    }
+
     server.members.push({
       userId: userId as any,
       role: 'member',
       customRoleIds: [],
-      isBooster: false,
-      isVip: false,
       joinedAt: new Date(),
       nickname: '',
       mutedUntil: null,
+      joinedVia: { kind: 'invite', code: invite?.code ?? server.inviteCode, inviterId: invite?.createdBy ?? null },
     });
     await server.save();
     await User.findByIdAndUpdate(userId, { $push: { servers: server._id } });
+    void announceJoin(server._id, userId);
+    void checkRaid(server._id);
 
     res.json({ server, alreadyMember: false });
   } catch (error) {
@@ -266,6 +349,7 @@ export async function leaveServer(req: Request, res: Response): Promise<void> {
     }
 
     await Server.findByIdAndUpdate(serverId, { $pull: { members: { userId } } });
+    removeFromServerRooms(serverId, [userId], 'left');
     await User.findByIdAndUpdate(userId, { $pull: { servers: serverId } });
     res.json({ message: 'Left the server' });
   } catch (error) {
@@ -296,37 +380,70 @@ export async function getServerMembers(req: Request, res: Response): Promise<voi
 
     const memberIds = server.members.map((m) => m.userId);
     const baseMatch = { _id: { $in: memberIds } };
+    const safe = search ? escapeRegex(String(search).slice(0, 50)) : '';
     const searchMatch = search
-      ? { $or: [{ displayName: { $regex: search, $options: 'i' } }, { username: { $regex: search, $options: 'i' } }] }
+      ? { $or: [{ displayName: { $regex: safe, $options: 'i' } }, { username: { $regex: safe, $options: 'i' } }] }
       : {};
     const match = search ? { $and: [baseMatch, searchMatch] } : baseMatch;
 
     const searchLimit = search ? 100 : limit;
-    const users = await User.find(match)
-      .select('username displayName avatar banner status activityStatus createdAt')
-      .skip(offset)
-      .limit(searchLimit)
-      .lean();
+    // Pages are stable and useful on their own: people who are around first (invisible counts as
+    // offline, except to themselves), then by name. A big server's first page is its online list.
+    const users = await User.aggregate([
+      { $match: match },
+      {
+        $addFields: {
+          _away: {
+            $cond: [
+              {
+                $or: [
+                  { $in: ['$status', ['online', 'idle', 'dnd']] },
+                  { $eq: ['$_id', new mongoose.Types.ObjectId(userId)] },
+                ],
+              },
+              0,
+              1,
+            ],
+          },
+          _name: { $toLower: { $ifNull: ['$displayName', '$username'] } },
+        },
+      },
+      { $sort: { _away: 1, _name: 1, _id: 1 } },
+      { $skip: offset },
+      { $limit: searchLimit },
+      {
+        $project: {
+          username: 1,
+          displayName: 1,
+          avatar: 1,
+          banner: 1,
+          status: 1,
+          activityStatus: 1,
+          createdAt: 1,
+        },
+      },
+    ]);
 
     // Build role/attribute map from server members
-    const memberMap = new Map<string, { role: string; isBooster: boolean; isVip: boolean }>();
+    const memberMap = new Map<string, { role: string; nickname: string; serverAvatar: string }>();
     for (const m of server.members) {
-      memberMap.set(m.userId.toString(), { role: m.role, isBooster: m.isBooster, isVip: m.isVip });
+      memberMap.set(m.userId.toString(), { role: m.role, nickname: m.nickname ?? '', serverAvatar: m.avatar ?? '' });
     }
 
     const members = users.map((u) => {
       const obj = u as { _id: unknown; status?: string };
       const info = memberMap.get(String(obj._id));
+      const extra = { role: info?.role, nickname: info?.nickname ?? '', serverAvatar: info?.serverAvatar ?? '' };
       if (String(obj._id) !== userId && obj.status === 'invisible') {
-        return { ...obj, status: 'offline', role: info?.role, isBooster: info?.isBooster, isVip: info?.isVip };
+        return { ...obj, status: 'offline', ...extra };
       }
-      return { ...obj, role: info?.role, isBooster: info?.isBooster, isVip: info?.isVip };
+      return { ...obj, ...extra };
     });
 
     const total = search
       ? await User.countDocuments({
           _id: { $in: memberIds },
-          $or: [{ displayName: { $regex: search, $options: 'i' } }, { username: { $regex: search, $options: 'i' } }],
+          $or: [{ displayName: { $regex: safe, $options: 'i' } }, { username: { $regex: safe, $options: 'i' } }],
         })
       : memberIds.length;
 
@@ -374,22 +491,110 @@ export async function transferOwnership(req: Request, res: Response): Promise<vo
       return;
     }
 
-    const newOwnerMember = server.members.find((m) => m.userId.toString() === newOwnerId);
+    if (String(newOwnerId) === userId) {
+      res.status(400).json({ error: 'You already own this server' });
+      return;
+    }
+    const newOwnerMember = server.members.find((m) => m.userId.toString() === String(newOwnerId));
     if (!newOwnerMember) {
       res.status(400).json({ error: 'New owner must be a member of the server' });
       return;
     }
 
-    // Update roles: new owner becomes admin, old owner becomes member
+    // The new owner gets the Admin role; the previous owner keeps Admin too (as Discord does),
+    // so handing over doesn't silently strip them of everything.
     newOwnerMember.role = 'admin';
     const oldOwnerMember = server.members.find((m) => m.userId.toString() === userId);
-    if (oldOwnerMember) oldOwnerMember.role = 'member';
+    if (oldOwnerMember) oldOwnerMember.role = 'admin';
 
-    server.ownerId = newOwnerId as any;
+    server.ownerId = newOwnerMember.userId;
     await server.save();
+    await AuditLog.create({
+      serverId: server._id,
+      action: 'OWNER_TRANSFER',
+      moderatorId: userId,
+      targetId: newOwnerMember.userId,
+    });
+    notifyPermissionsChanged(server._id);
     res.json({ server });
   } catch (error) {
     console.error('Transfer ownership error:', error);
     res.status(500).json({ error: 'Failed to transfer ownership' });
+  }
+}
+
+/**
+ * Set your own nickname in a server (Discord's "server profile" name). Body: { nickname }.
+ * Up to 32 characters; empty clears it so your display name shows again.
+ */
+export async function setMyNickname(req: Request, res: Response): Promise<void> {
+  const serverId = String(req.params.serverId);
+  const userId = req.user!.userId;
+  const raw = req.body?.nickname;
+  if (raw !== undefined && raw !== null && typeof raw !== 'string') {
+    res.status(400).json({ error: 'Nickname must be text' });
+    return;
+  }
+  const nickname = String(raw ?? '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  if (nickname.length > 32) {
+    res.status(400).json({ error: 'Nicknames can be up to 32 characters' });
+    return;
+  }
+
+  try {
+    const server = await Server.findById(serverId);
+    if (!server) {
+      res.status(404).json({ error: 'Server not found' });
+      return;
+    }
+    const member = server.members.find((m) => m.userId.toString() === userId);
+    if (!member) {
+      res.status(403).json({ error: 'You are not a member of this server' });
+      return;
+    }
+    member.nickname = nickname;
+    await server.save();
+    getIO()?.to(`server:${serverId}`).emit('memberUpdated', { serverId, userId, nickname });
+    res.json({ nickname });
+  } catch (error) {
+    console.error('Set nickname error:', error);
+    res.status(500).json({ error: 'Failed to change nickname' });
+  }
+}
+
+/**
+ * PATCH /servers/:serverId/members/me/avatar { avatar } — a picture for this server only
+ * ('' goes back to your account picture). Everyone here sees it on your messages and in lists.
+ */
+export async function setMyServerAvatar(req: Request, res: Response): Promise<void> {
+  const serverId = String(req.params.serverId);
+  const userId = req.user!.userId;
+  const avatar = req.body?.avatar;
+  if (typeof avatar !== 'string') {
+    res.status(400).json({ error: PICTURE_ERROR });
+    return;
+  }
+  try {
+    const current = (await Server.findOne({ _id: serverId }, { members: { $elemMatch: { userId } } }).lean())
+      ?.members?.[0]?.avatar;
+    if (!(await canUsePicture(avatar, userId, ['avatar'], current))) {
+      res.status(400).json({ error: PICTURE_ERROR });
+      return;
+    }
+    const updated = await Server.updateOne(
+      { _id: serverId, 'members.userId': userId },
+      { $set: { 'members.$.avatar': avatar } }
+    );
+    if (!updated.matchedCount) {
+      res.status(403).json({ error: 'You are not a member of this server' });
+      return;
+    }
+    getIO()?.to(`server:${serverId}`).emit('memberUpdated', { serverId, userId, serverAvatar: avatar });
+    res.json({ avatar });
+  } catch (error) {
+    console.error('Set server avatar error:', error);
+    res.status(500).json({ error: 'Failed to change the picture' });
   }
 }

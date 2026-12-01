@@ -3,6 +3,10 @@ export type UserStatus = 'online' | 'idle' | 'dnd' | 'offline' | 'invisible';
 export type FriendRequestLevel = 'everyone' | 'friends_of_friends' | 'none';
 
 export interface User {
+  /** Nickname in the open server (member lists only); empty when not set. */
+  nickname?: string;
+  /** Picture just for the open server (member lists only); empty = their account avatar. */
+  serverAvatar?: string;
   _id: string;
   username: string;
   email: string;
@@ -12,17 +16,58 @@ export interface User {
   status: UserStatus;
   activityStatus: string;
   mutedServers?: string[];
+  /** People this user blocked; their messages are hidden behind a "Show". */
+  blockedUsers?: string[];
+  twoFactorEnabled?: boolean;
+  emailVerified?: boolean;
   allowDMs?: boolean;
   allowFriendRequests?: FriendRequestLevel;
   notificationSound?: boolean;
   desktopNotifications?: boolean;
+  notificationPrefs?: NotificationPrefs;
   createdAt: string;
   updatedAt: string;
+}
+
+export type NotifyLevel = 'all' | 'mentions' | 'nothing';
+export interface NotificationPrefs {
+  servers: { serverId: string; level: NotifyLevel; suppressEveryone: boolean }[];
+  channels: { channelId: string; level: NotifyLevel }[];
+  keywords: string[];
+  quietHours: { enabled: boolean; start: string; end: string; timeZone: string };
+}
+
+export type AutomodAction = 'block' | 'block_alert' | 'block_timeout';
+export interface AutomodSettings {
+  enabled: boolean;
+  blockedWords: string[];
+  blockLinks: boolean;
+  allowedDomains: string[];
+  blockInvites: boolean;
+  mentionLimit: number;
+  action: AutomodAction;
+  timeoutMinutes: number;
+  exemptRoleIds: string[];
+}
+
+export interface OnboardingSettings {
+  enabled: boolean;
+  welcomeTitle: string;
+  welcomeMessage: string;
+  rules: string[];
+  requireAgreement: boolean;
+  systemChannelId: string | null;
 }
 
 export interface AuthResponse {
   accessToken: string;
   user: User;
+}
+
+/** Login with two-factor on: no tokens yet, a ticket for the code step instead. */
+export interface TwoFactorChallenge {
+  twoFactorRequired: true;
+  ticket: string;
 }
 
 export interface ServerData {
@@ -36,6 +81,20 @@ export interface ServerData {
   categories: Category[];
   channels: Channel[];
   inviteCode: string;
+  /** Listed in Discover */
+  discoverable?: boolean;
+  category?: string;
+  tags?: string[];
+  onboarding?: OnboardingSettings;
+  safety?: {
+    requireVerifiedEmail: boolean;
+    minAccountAgeMinutes: number;
+    minMemberAgeMinutes: number;
+    raidProtection: boolean;
+    raidJoinsPerMinute: number;
+    raidPauseMinutes: number;
+    joinsPausedUntil: string | null;
+  };
   createdAt: string;
   updatedAt: string;
 }
@@ -51,6 +110,7 @@ export interface ServerMember {
   joinedAt: string;
   nickname: string;
   mutedUntil: string | null;
+  rulesAcceptedAt?: string | null;
 }
 
 export interface Category {
@@ -59,10 +119,14 @@ export interface Category {
   serverId: string;
   position: number;
   channels: Channel[];
+  /** One emoji shown before the name */
+  emoji?: string;
+  /** Channels with the same overrides are synced and follow changes here */
+  permissionOverrides?: PermissionOverride[];
   createdAt: string;
 }
 
-export type ChannelType = 'text' | 'voice';
+export type ChannelType = 'text' | 'voice' | 'thread';
 
 export interface Channel {
   _id: string;
@@ -71,6 +135,8 @@ export interface Channel {
   serverId: string;
   categoryId: string | null;
   topic: string;
+  /** Seconds between one person's messages; 0 = off. */
+  slowModeSeconds?: number;
   position: number;
   /** Per-role overrides; a deny of View Channel on the Member role makes the channel private. */
   permissionOverrides?: PermissionOverride[];
@@ -84,7 +150,14 @@ export interface PermissionOverride {
   deny: number;
 }
 
-export type MessageType = 'default' | 'reply' | 'system';
+export type MessageType = 'default' | 'reply' | 'system' | 'poll';
+
+export interface Poll {
+  question: string;
+  options: { _id: string; text: string; votes: string[] }[];
+  allowMultiple: boolean;
+  endsAt: string;
+}
 
 export interface Message {
   _id: string;
@@ -99,9 +172,28 @@ export interface Message {
   mentions?: string[];
   pinned: boolean;
   editedAt: string | null;
+  /** Posted by a webhook: shown with its name and picture and an APP tag */
+  webhook?: { id: string; name: string; avatar: string };
+  /** Set on poll messages. */
+  poll?: Poll;
+  /** Summary of the thread started from this message. */
+  thread?: { _id: string; name: string; messageCount: number; lastMessageAt: string };
   deleted: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+/** A thread: a channel of type 'thread' hanging off one message. */
+export interface ThreadInfo {
+  _id: string;
+  name: string;
+  parentId: string;
+  serverId: string;
+  starterMessageId: string;
+  messageCount: number;
+  lastMessageAt: string | null;
+  createdBy: string | null;
+  createdAt: string;
 }
 
 export interface Attachment {
@@ -110,6 +202,10 @@ export interface Attachment {
   name: string;
   size: number;
   spoiler?: boolean;
+  /** smaller copy shown in the chat (pictures); the full file opens on click */
+  thumb?: string;
+  width?: number;
+  height?: number;
 }
 
 export interface Reaction {
@@ -145,7 +241,8 @@ export interface AuditLogEntry {
   serverId: string;
   action: string;
   moderatorId: { _id: string; username: string; displayName: string };
-  targetId: { _id: string; username: string; displayName: string };
+  /** null for server-wide changes (AutoMod, onboarding settings) */
+  targetId: { _id: string; username: string; displayName: string } | null;
   reason: string;
   metadata: Record<string, unknown>;
   createdAt: string;
@@ -167,6 +264,8 @@ export const Permissions = {
   CONNECT_VOICE: 1 << 12,
   SPEAK_VOICE: 1 << 13,
   VIDEO_VOICE: 1 << 14,
+  MENTION_EVERYONE: 1 << 15,
+  MANAGE_EVENTS: 1 << 16,
 } as const;
 
 export const PERMISSION_LABELS: Record<number, string> = {
@@ -185,11 +284,15 @@ export const PERMISSION_LABELS: Record<number, string> = {
   [Permissions.CONNECT_VOICE]: 'Connect to Voice',
   [Permissions.SPEAK_VOICE]: 'Speak in Voice',
   [Permissions.VIDEO_VOICE]: 'Use Video',
+  [Permissions.MENTION_EVERYONE]: 'Mention @everyone',
+  [Permissions.MANAGE_EVENTS]: 'Manage Events',
 };
 
 export interface Conversation {
   _id: string;
   participants: User[];
+  /** Messages from the other person you haven't read. */
+  unreadCount?: number;
   lastMessage: {
     _id: string;
     content: string;

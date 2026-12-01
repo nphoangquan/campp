@@ -152,8 +152,11 @@
     box-sizing: border-box;
   }
 
+  /* app-shell: the signed-in app is a fixed frame; only its own lists scroll, never the page. */
   html.app-loading,
-  html.app-loading body {
+  html.app-loading body,
+  html.app-shell,
+  html.app-shell body {
     margin: 0;
     padding: 0;
     overflow: hidden !important;
@@ -165,11 +168,18 @@
     display: none;
   }
 
-  html.app-loading {
+  html.app-loading,
+  html.app-shell {
     scrollbar-width: none;
   }
 
-  html.app-loading #root {
+  html.app-shell::-webkit-scrollbar,
+  html.app-shell body::-webkit-scrollbar {
+    display: none;
+  }
+
+  html.app-loading #root,
+  html.app-shell #root {
     overflow: hidden;
     height: 100%;
   }
@@ -279,6 +289,20 @@
     box-shadow:
       0 0 0 1px var(--line-strong),
       var(--shadow-pop);
+  }
+  /* Toasts: plain toast() calls get the same 28px icon well as typed ones (a neutral bell) */
+  .camp-toast-default:is([data-type='default'], :not([data-type]))::before {
+    content: '';
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    border-radius: 8px;
+    background: var(--surface-2)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2346494e' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9'/%3E%3Cpath d='M10.3 21a1.94 1.94 0 0 0 3.4 0'/%3E%3C/svg%3E")
+      center / 16px no-repeat;
+  }
+  [data-theme='dark'] .camp-toast-default:is([data-type='default'], :not([data-type]))::before {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c9ccd1' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9'/%3E%3Cpath d='M10.3 21a1.94 1.94 0 0 0 3.4 0'/%3E%3C/svg%3E");
   }
   [data-theme='dark'] .pop .hover\:bg-surface-2:hover,
   [data-theme='dark'] .pop .bg-surface-2 {
@@ -632,4 +656,45 @@ img.emoji-jumbo {
   to {
     opacity: 1;
   }
+}
+
+/* Appearance (utils/appearance.ts): message spacing and motion, set on <html> */
+[data-density='compact'] .msg-row.msg-head {
+  margin-top: 0.375rem;
+  padding-top: 0.125rem;
+}
+[data-density='compact'] .msg-row {
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+[data-density='compact'] .msg-row .leading-\[1\.55\] {
+  line-height: 1.4;
+}
+[data-motion='reduce'] *,
+[data-motion='reduce'] *::before,
+[data-motion='reduce'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* Notice card (components/ui/NotifyToast.tsx): the time-left line shrinks to nothing */
+@keyframes nt-time {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+.camp-toast-bare.pop,
+.camp-toast-bare {
+  padding: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  width: auto !important;
+}
+.camp-toast-bare::before {
+  content: none !important;
 }

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { enforceAutomod } from '../utils/automod';
 import { Request, Response } from 'express';
 import { Message } from '../models/Message';
 import { Channel } from '../models/Channel';
@@ -7,7 +8,11 @@ import { sendMessageSchema, editMessageSchema } from '../validators/server.valid
 import { getMemberChannelPermissions, hasChannelPermission } from '../utils/channelPermission';
 import { Permissions } from '../utils/permissions';
 import { getIO } from '../socket';
+import { applyEdit } from '../utils/editHistory';
 import { resolveMentions, createMentionNotifications } from '../services/notification.service';
+import { slowModeMessage, slowModeWait } from '../utils/slowMode';
+import { noteThreadMessage } from './thread.controller';
+import { softDeleteMessage } from '../utils/softDelete';
 
 export async function getMessages(req: Request, res: Response): Promise<void> {
   const { channelId } = req.params;
@@ -105,6 +110,16 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
       res.status(403).json({ error: "You can't attach files in this channel" });
       return;
     }
+    const wait = await slowModeWait(channel, userId, perms);
+    if (wait > 0) {
+      res.status(429).json({ error: slowModeMessage(wait), retryAfter: wait });
+      return;
+    }
+    const blocked = await enforceAutomod(server, channel, userId, result.data.content);
+    if (blocked) {
+      res.status(422).json({ error: blocked, automod: true });
+      return;
+    }
 
     // Same mention handling as the socket path, so REST-sent messages reach the inbox too.
     const content = result.data.content;
@@ -145,6 +160,7 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
 
     // Same event the socket path sends, so people in the channel see it live.
     getIO()?.to(`channel:${channelId}`).emit('messageReceived', populated);
+    void noteThreadMessage(channel);
     res.status(201).json({ message: populated });
   } catch (error) {
     console.error('Send message error:', error);
@@ -181,11 +197,18 @@ export async function editMessage(req: Request, res: Response): Promise<void> {
         res.status(403).json({ error: 'You do not have permission to send messages in this channel' });
         return;
       }
+      const blocked = await enforceAutomod(server, channel, userId, result.data.content);
+      if (blocked) {
+        res.status(422).json({ error: blocked, automod: true });
+        return;
+      }
     }
 
-    message.content = result.data.content;
-    message.editedAt = new Date();
-    await message.save();
+    if (message.poll || message.webhook) {
+      res.status(400).json({ error: message.poll ? "Polls can't be edited" : "Webhook posts can't be edited" });
+      return;
+    }
+    await applyEdit(message, result.data.content);
 
     const populated = await Message.findById(messageId)
       .populate('authorId', 'username displayName avatar banner status')
@@ -228,15 +251,45 @@ export async function deleteMessage(req: Request, res: Response): Promise<void> 
       return;
     }
 
-    message.deleted = true;
-    message.content = '';
-    await message.save();
-
-    // same event the socket path sends, so open clients drop it and mark replies to it
-    getIO()?.to(`channel:${message.channelId}`).emit('messageDeleted', { messageId, channelId: message.channelId });
+    // same as the socket path: open clients drop it and mark replies to it; inboxes lose its pings
+    await softDeleteMessage(message);
     res.json({ message: { _id: messageId, deleted: true, channelId: message.channelId } });
   } catch (error) {
     console.error('Delete message error:', error);
     res.status(500).json({ error: 'Failed to delete message' });
+  }
+}
+
+/** Earlier versions of a message (oldest first), then the current one. Anyone who can read the channel. */
+export async function getEditHistory(req: Request, res: Response): Promise<void> {
+  const { messageId } = req.params;
+  const userId = req.user!.userId;
+  try {
+    const message = await Message.findById(messageId).select('+editHistory');
+    if (!message || message.deleted) {
+      res.status(404).json({ error: 'Message not found' });
+      return;
+    }
+    const [channel, server] = await Promise.all([
+      Channel.findById(message.channelId),
+      Server.findById(message.serverId),
+    ]);
+    if (!channel || !server || !server.members.some((m) => m.userId.toString() === userId)) {
+      res.status(404).json({ error: 'Message not found' });
+      return;
+    }
+    const perms = await getMemberChannelPermissions(userId, channel, server);
+    if (!hasChannelPermission(perms, Permissions.READ_MESSAGES)) {
+      res.status(403).json({ error: 'You do not have permission to read this channel' });
+      return;
+    }
+    const versions = [
+      ...(message.editHistory ?? []).map((v) => ({ content: v.content, editedAt: v.editedAt })),
+      { content: message.content, editedAt: message.editedAt ?? message.createdAt, current: true },
+    ];
+    res.json({ versions });
+  } catch (error) {
+    console.error('Get edit history error:', error);
+    res.status(500).json({ error: 'Failed to load edit history' });
   }
 }

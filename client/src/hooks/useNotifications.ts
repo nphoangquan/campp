@@ -42,21 +42,29 @@ export function useNotifications() {
     setEnabled(false);
   }, []);
 
-  const showNotification = useCallback((title: string, options?: { body?: string; tag?: string }) => {
-    if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    if (!getDesktopNotificationsEnabled()) return;
-    if (document.visibilityState === 'visible') return;
+  const showNotification = useCallback(
+    (title: string, options?: { body?: string; tag?: string; onClick?: () => void }) => {
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      if (!getDesktopNotificationsEnabled()) return;
+      if (document.visibilityState === 'visible') return;
 
-    try {
-      new Notification(title, {
-        body: options?.body,
-        tag: options?.tag ?? 'camp-message',
-        icon: '/favicon.ico',
-      });
-    } catch {
-      // Ignore notification errors
-    }
-  }, []);
+      try {
+        const n = new Notification(title, {
+          body: options?.body,
+          tag: options?.tag ?? 'camp-message',
+          icon: '/favicon.ico',
+        });
+        n.onclick = () => {
+          window.focus();
+          options?.onClick?.();
+          n.close();
+        };
+      } catch {
+        // Ignore notification errors
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     if (!('Notification' in window)) return;
