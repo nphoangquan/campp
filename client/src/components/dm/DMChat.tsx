@@ -1,16 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import {
-  Paperclip,
-  X,
-  FileText,
-  ChevronLeft,
-  Check,
-  CheckCheck,
-  Smile,
-  ArrowUp,
-  UserRound,
-  SmilePlus,
-} from '../ui/icons';
+import { AttachmentTray, FileCard, pictureBox, useAttachmentUploads } from '../ui/AttachmentUploads';
+import ImageViewer, { type ViewerState } from '../ui/ImageViewer';
+import StillGif from '../ui/StillGif';
+import { formatClock, gutterClock, useAppearance } from '../../utils/appearance';
+import { Paperclip, ChevronLeft, Check, CheckCheck, Smile, ArrowUp, UserRound, SmilePlus } from '../ui/icons';
 import EmojiPicker from '../emoji/EmojiPicker';
 import EmojiAutocomplete from '../emoji/EmojiAutocomplete';
 import ReactionChips from '../emoji/ReactionChips';
@@ -22,7 +15,6 @@ import InboxButton from '../ui/InboxButton';
 import { useDMStore } from '../../stores/useDMStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { dmApi } from '../../services/api/dm.api';
-import { messageApi } from '../../services/api/message.api';
 import { getSocket, stayInRoom, SOCKET_RECONNECTED_EVENT } from '../../services/socket/socketService';
 import { toast } from 'sonner';
 import type { DirectMessage, Attachment, User } from '../../types';
@@ -37,14 +29,7 @@ const DM_TYPING_TIMEOUT_MS = 5000;
 import CharCounter, { MESSAGE_MAX } from '../ui/CharCounter';
 import { avatarStyle, nameStyle } from '../../utils/identity';
 
-/** The same clock as the header time without AM/PM, so it fits the gutter on one line (the full time is in its title). */
-const gutterTime = (d: string) =>
-  new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
-    .formatToParts(new Date(d))
-    .filter((p) => p.type !== 'dayPeriod')
-    .map((p) => p.value)
-    .join('')
-    .trim();
+const gutterTime = gutterClock;
 
 interface Props {
   conversationId: string;
@@ -60,7 +45,7 @@ const STATUS_LABEL: Record<string, string> = {
   invisible: 'Offline',
 };
 
-const formatTime = (d: string) => new Date(d).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+const formatTime = (d: string) => formatClock(d);
 const formatDate = (d: string) =>
   new Date(d).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
 const sameDay = (a: string, b: string) => new Date(a).toDateString() === new Date(b).toDateString();
@@ -83,6 +68,7 @@ function Avatar({ user, size }: { user: Pick<User, '_id' | 'avatar' | 'displayNa
 }
 
 export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton }: Props) {
+  useAppearance((s) => s.clock); // times follow the 12/24-hour setting
   const {
     messages,
     loading,
@@ -97,8 +83,8 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
   const user = useAuthStore((s) => s.user);
   const [input, setInput] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<Attachment[]>([]);
-  const [uploading, setUploading] = useState(false);
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const uploads = useAttachmentUploads((a) => setPendingAttachments((prev) => [...prev, a]));
+  const [viewer, setViewer] = useState<ViewerState | null>(null);
   const [emojiAt, setEmojiAt] = useState<DOMRect | null>(null);
   const [reactPicker, setReactPicker] = useState<{ id: string; rect: DOMRect } | null>(null);
   const quickReactions = useQuickReactions(3, null);
@@ -254,14 +240,21 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
         content: content || '',
         attachments: pendingAttachments.length > 0 ? pendingAttachments : undefined,
       },
-      (res: { success?: boolean; error?: string }) => {
+      (res: { success?: boolean; error?: string; retryAfter?: number; tooFast?: boolean }) => {
         if (!res?.success) {
           // Put the words back so nothing typed is lost.
           setInput((now) => (now ? now : draft));
           setPendingAttachments((now) => (now.length ? now : draftAttachments));
+          if (res?.tooFast) {
+            toast.warning('Easy there!', {
+              id: 'too-fast',
+              description: `You're sending messages quickly. Your message is back in the box, send it again in ${res.retryAfter ?? 5}s.`,
+            });
+            return;
+          }
           toast.error(
             res?.error
-              ? `${res.error}. Your message is back in the box.`
+              ? `${res.error.replace(/\.$/, '')}. Your message is back in the box.`
               : "Couldn't send. Your message is back in the box."
           );
         }
@@ -271,19 +264,9 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
     setPendingAttachments([]);
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    setUploading(true);
-    try {
-      const { attachments } = await messageApi.uploadFiles(Array.from(files));
-      setPendingAttachments((prev) => [...prev, ...attachments]);
-    } catch {
-      toast.error("Couldn't upload that file. Try a smaller one.");
-    } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    uploads.add(Array.from(e.target.files ?? []));
+    e.target.value = '';
   };
 
   const openProfile = (e: React.MouseEvent, u: User) => {
@@ -413,7 +396,7 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
                     </div>
                   )}
                   <div
-                    className={`group/msg relative rounded-lg px-3 transition-colors duration-100 hover:bg-surface/70 ${showHeader ? 'mt-3 pt-1 pb-0.5' : 'py-0.5'}`}
+                    className={`group/msg relative rounded-lg px-3 transition-colors duration-100 hover:bg-surface/70 msg-row ${showHeader ? 'msg-head mt-3 pt-1 pb-0.5' : 'py-0.5'}`}
                   >
                     <div
                       role="toolbar"
@@ -485,7 +468,7 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
                         )}
                         {msg.content && (
                           <>
-                            <div className="text-fg text-[15px] leading-[1.55] break-words [overflow-wrap:anywhere]">
+                            <div className="text-fg text-[length:var(--chat-font,15px)] leading-[1.55] break-words [overflow-wrap:anywhere]">
                               <MarkdownContent content={msg.content} />
                             </div>
                             {extractUrls(msg.content)
@@ -496,7 +479,18 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
                           </>
                         )}
                         {msg.attachments?.length > 0 && (
-                          <AttachmentList attachments={msg.attachments} onClickImage={setLightboxUrl} />
+                          <AttachmentList
+                            attachments={msg.attachments}
+                            onOpenImage={(att) => {
+                              const pics = msg.attachments.filter((a) => a.type === 'image');
+                              setViewer({
+                                items: pics,
+                                index: pics.indexOf(att),
+                                author: msg.authorId,
+                                sentAt: msg.createdAt,
+                              });
+                            }}
+                          />
                         )}
                         <ReactionChips
                           reactions={msg.reactions ?? []}
@@ -545,50 +539,26 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
       </div>
 
       {/* Pending attachments */}
-      {pendingAttachments.length > 0 && (
-        <div className="px-4 pt-2 flex flex-wrap gap-3">
-          {pendingAttachments.map((att, i) => (
-            <div key={i} className="relative group bg-surface rounded-xl overflow-hidden shadow-[var(--shadow-soft)]">
-              {att.type === 'image' ? (
-                <img
-                  src={att.url}
-                  alt={att.name}
-                  onClick={() => setLightboxUrl(att.url)}
-                  className="max-w-[200px] max-h-[150px] object-cover cursor-pointer hover:brightness-105 transition-all"
-                />
-              ) : (
-                <div className="w-[180px] h-[60px] flex items-center gap-2 px-3">
-                  <FileText className="w-6 h-6 text-fg-3 shrink-0" />
-                  <span className="text-fg-2 text-xs truncate">{att.name}</span>
-                </div>
-              )}
-              <button
-                onClick={() => setPendingAttachments((prev) => prev.filter((_, j) => j !== i))}
-                aria-label={`Remove ${att.name}`}
-                className="absolute top-1.5 right-1.5 w-7 h-7 rounded-lg bg-surface/90 text-fg-2 hover:text-mention flex items-center justify-center cursor-pointer shadow-[var(--shadow-soft)]"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      <AttachmentTray
+        uploading={uploads.items}
+        pending={pendingAttachments}
+        onRemove={(i) => setPendingAttachments((prev) => prev.filter((_, j) => j !== i))}
+        onOpen={(i) => {
+          const pics = pendingAttachments.filter((a) => a.type === 'image');
+          setViewer({ items: pics, index: pics.indexOf(pendingAttachments[i]), author: user ?? undefined });
+        }}
+      />
 
       {/* Composer */}
       <div className="px-4 pb-4 pt-2 flex-shrink-0">
         <div className="bg-surface shadow-[var(--shadow-soft)] ring-1 ring-line focus-within:ring-line-strong transition-shadow duration-150 flex items-center gap-1 pl-2 pr-2 min-h-[52px] rounded-xl">
           <button
             onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
             aria-label="Attach a file"
             title="Attach a file"
             className="w-9 h-9 shrink-0 flex items-center justify-center rounded-lg text-fg-3 hover:text-fg hover:bg-surface-2 transition-colors cursor-pointer disabled:opacity-50"
           >
-            {uploading ? (
-              <span className="w-5 h-5 border-2 border-fg-3 border-t-transparent rounded-full animate-spin" />
-            ) : (
-              <Paperclip className="w-5 h-5" />
-            )}
+            <Paperclip className="w-5 h-5" />
           </button>
           <input
             ref={fileInputRef}
@@ -596,7 +566,7 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
             multiple
             className="hidden"
             onChange={handleFileUpload}
-            accept="image/*,video/*,.pdf,.txt,.zip,.rar"
+            accept="image/*,video/*,audio/*,.pdf,.txt,.md,.csv,.json,.zip,.rar,.7z,.docx,.xlsx,.pptx,.odt,.epub"
           />
           <input
             ref={inputRef}
@@ -676,66 +646,45 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
 
       {profile && <UserProfilePopup user={profile.user} position={profile.position} onClose={() => setProfile(null)} />}
 
-      {lightboxUrl && (
-        <div
-          className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 cursor-pointer"
-          onClick={() => setLightboxUrl(null)}
-        >
-          <button
-            aria-label="Close preview"
-            className="absolute top-4 right-4 w-10 h-10 rounded-lg flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 cursor-pointer"
-            onClick={() => setLightboxUrl(null)}
-          >
-            <X className="w-6 h-6" />
-          </button>
-          <img
-            src={lightboxUrl}
-            alt="Preview"
-            className="max-w-[90vw] max-h-[90vh] object-contain rounded-lg"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
-      )}
+      {viewer && <ImageViewer state={viewer} onClose={() => setViewer(null)} />}
     </div>
   );
 }
 
 function AttachmentList({
   attachments,
-  onClickImage,
+  onOpenImage,
 }: {
   attachments: Attachment[];
-  onClickImage: (url: string) => void;
+  onOpenImage: (att: Attachment) => void;
 }) {
   return (
     <div className="flex flex-wrap gap-2 mt-1">
       {attachments.map((att, i) => {
         if (att.type === 'image') {
           return (
-            <img
+            <StillGif
               key={i}
-              src={att.url}
+              src={att.thumb || att.url}
               alt={att.name}
-              onClick={() => onClickImage(att.url)}
+              style={pictureBox(att, 400, 300)}
+              onClick={() => onOpenImage(att)}
               className="max-w-[400px] max-h-[300px] object-cover rounded-xl cursor-pointer hover:brightness-105 transition-all"
             />
           );
         }
         if (att.type === 'video') {
-          return <video key={i} src={att.url} controls className="max-w-[400px] max-h-[300px] rounded-xl" />;
+          return (
+            <video
+              key={i}
+              src={att.url}
+              controls
+              preload="metadata"
+              className="max-w-[400px] max-h-[300px] rounded-xl"
+            />
+          );
         }
-        return (
-          <a
-            key={i}
-            href={att.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-2.5 bg-surface rounded-xl px-3 py-2.5 shadow-[var(--shadow-soft)] hover:bg-surface-2 transition-colors"
-          >
-            <FileText className="w-5 h-5 text-fg-3" />
-            <span className="text-link text-sm hover:underline">{att.name}</span>
-          </a>
-        );
+        return <FileCard key={i} att={att} />;
       })}
     </div>
   );

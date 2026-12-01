@@ -95,87 +95,146 @@ export async function buildFromBlueprint(
  * permissions), categories and channels (names, emoji, topics, slow mode, permission overrides with
  * roles mapped across). No members, messages, invites or emoji are copied.
  */
+/** Which role an override in a snapshot means: a built-in one by type, or the Nth custom role. */
+type RoleRef = `sys:${'admin' | 'moderator' | 'member'}` | `custom:${number}`;
+interface SnapOverride {
+  role: RoleRef;
+  allow: number;
+  deny: number;
+}
+interface SnapChannel {
+  name: string;
+  type: 'text' | 'voice';
+  topic: string;
+  slowModeSeconds: number;
+  overrides: SnapOverride[];
+}
+/**
+ * A server's structure without any of its people or messages: custom roles, categories and
+ * channels with their permission overrides. Used for remixing and for shareable templates.
+ */
+export interface ServerSnapshot {
+  version: 1;
+  description: string;
+  roles: { name: string; color: string; permissions: number }[];
+  categories: { name: string; emoji: string; overrides: SnapOverride[]; channels: SnapChannel[] }[];
+  loose: SnapChannel[];
+}
+
+export const SNAPSHOT_LIMITS = { roles: 50, categories: 50, channels: 200 };
+
+export async function snapshotOf(source: IServer): Promise<ServerSnapshot> {
+  const roles = await Role.find({ serverId: source._id }).lean();
+  const custom = roles.filter((r) => !r.isSystemRole).sort((a, b) => a.position - b.position);
+  const refOf = new Map<string, RoleRef>();
+  for (const r of roles.filter((r) => r.isSystemRole)) refOf.set(String(r._id), `sys:${r.type}` as RoleRef);
+  custom.forEach((r, i) => refOf.set(String(r._id), `custom:${i}`));
+  const overrides = (list: { roleId: unknown; allow: number; deny: number }[] = []): SnapOverride[] =>
+    copyOverrides(list)
+      .filter((o) => refOf.has(o.roleId))
+      .map((o) => ({ role: refOf.get(o.roleId)!, allow: o.allow, deny: o.deny }));
+  const channel = (ch: {
+    name: string;
+    type: string;
+    topic?: string;
+    slowModeSeconds?: number;
+    permissionOverrides?: { roleId: unknown; allow: number; deny: number }[];
+  }): SnapChannel => ({
+    name: ch.name,
+    type: ch.type === 'voice' ? 'voice' : 'text',
+    topic: ch.topic ?? '',
+    slowModeSeconds: ch.slowModeSeconds ?? 0,
+    overrides: overrides(ch.permissionOverrides),
+  });
+
+  const categories = await Category.find({ serverId: source._id }).sort('position').lean();
+  // threads are conversations, not structure: never copied
+  const channels = await Channel.find({ serverId: source._id, parentId: null }).sort('position').lean();
+  return {
+    version: 1,
+    description: source.description ?? '',
+    roles: custom
+      .slice(0, SNAPSHOT_LIMITS.roles)
+      // never hand out Administrator through a copy
+      .map((r) => ({ name: r.name, color: r.color, permissions: r.permissions & ~Permissions.ADMINISTRATOR })),
+    categories: categories.slice(0, SNAPSHOT_LIMITS.categories).map((c) => ({
+      name: c.name,
+      emoji: c.emoji ?? '',
+      overrides: overrides(c.permissionOverrides),
+      channels: channels.filter((ch) => String(ch.categoryId) === String(c._id)).map(channel),
+    })),
+    loose: channels.filter((ch) => !ch.categoryId).map(channel),
+  };
+}
+
+/** Build a snapshot into a freshly created server (which already has its built-in roles). */
+export async function applySnapshot(server: IServer, snap: ServerSnapshot): Promise<void> {
+  const sid = server._id as Id;
+  const system = await Role.find({ serverId: sid, isSystemRole: true }).lean();
+  const custom = await Role.insertMany(
+    snap.roles.slice(0, SNAPSHOT_LIMITS.roles).map((r, i) => ({
+      name: String(r.name).slice(0, 100),
+      type: 'member',
+      color: r.color,
+      permissions: r.permissions & ~Permissions.ADMINISTRATOR,
+      position: 3 + i,
+      serverId: sid,
+      isSystemRole: false,
+    }))
+  );
+  server.roles.push(...(custom.map((r) => r._id) as never[]));
+  const idOf = (ref: RoleRef): string | null => {
+    if (ref.startsWith('sys:')) {
+      const r = system.find((x) => x.type === ref.slice(4));
+      return r ? String(r._id) : null;
+    }
+    const r = custom[Number(ref.slice(7))];
+    return r ? String(r._id) : null;
+  };
+  const mapOverrides = (list: SnapOverride[] = []): Override[] =>
+    list.map((o) => ({ roleId: idOf(o.role), allow: o.allow, deny: o.deny })).filter((o): o is Override => !!o.roleId);
+  let budget = SNAPSHOT_LIMITS.channels;
+  const makeChannel = async (ch: SnapChannel, categoryId: Id | null, position: number) => {
+    if (budget-- <= 0) return null;
+    const channel = await Channel.create({
+      name: String(ch.name).slice(0, 100),
+      type: ch.type === 'voice' ? 'voice' : 'text',
+      topic: String(ch.topic ?? '').slice(0, 1024),
+      slowModeSeconds: ch.slowModeSeconds ?? 0,
+      serverId: sid,
+      categoryId,
+      position,
+      permissionOverrides: mapOverrides(ch.overrides),
+    });
+    server.channels.push(channel._id as never);
+    return channel;
+  };
+  for (const [catPos, c] of snap.categories.slice(0, SNAPSHOT_LIMITS.categories).entries()) {
+    const category = await Category.create({
+      name: String(c.name).slice(0, 100),
+      emoji: c.emoji ?? '',
+      serverId: sid,
+      position: catPos,
+      permissionOverrides: mapOverrides(c.overrides),
+    });
+    for (const [chPos, ch] of c.channels.entries()) {
+      const channel = await makeChannel(ch, category._id as Id, chPos);
+      if (channel) category.channels.push(channel._id as never);
+    }
+    await category.save();
+    server.categories.push(category._id as never);
+  }
+  for (const [i, ch] of snap.loose.entries()) await makeChannel(ch, null, i);
+  if (snap.description && !server.description) server.description = snap.description.slice(0, 500);
+  await server.save();
+}
+
 export async function remixInto(server: IServer, sourceId: string, userId: string): Promise<string | null> {
   if (!mongoose.isValidObjectId(sourceId)) return 'Pick one of your servers to remix';
   const source = await Server.findById(sourceId);
   if (!source) return 'That server no longer exists';
   const access = await getMemberAccess(source, userId);
   if (!access.can(Permissions.MANAGE_SERVER)) return 'You need Manage Server on a server to remix it';
-
-  const sid = server._id as Id;
-  const [srcRoles, newSystem] = await Promise.all([
-    Role.find({ serverId: source._id }).lean(),
-    Role.find({ serverId: sid, isSystemRole: true }).lean(),
-  ]);
-  const roleMap = new Map<string, string>();
-  for (const r of srcRoles.filter((r) => r.isSystemRole)) {
-    const twin = newSystem.find((n) => n.type === r.type);
-    if (twin) roleMap.set(String(r._id), String(twin._id));
-  }
-  const customSrc = srcRoles.filter((r) => !r.isSystemRole).sort((a, b) => a.position - b.position);
-  const customNew = await Role.insertMany(
-    customSrc.map((r, i) => ({
-      name: r.name,
-      type: 'member',
-      color: r.color,
-      permissions: r.permissions & ~Permissions.ADMINISTRATOR, // never hand out Administrator by copy
-      position: 3 + i,
-      serverId: sid,
-      isSystemRole: false,
-    }))
-  );
-  customSrc.forEach((r, i) => roleMap.set(String(r._id), String(customNew[i]._id)));
-  server.roles.push(...(customNew.map((r) => r._id) as never[]));
-  const mapOverrides = (list: { roleId: unknown; allow: number; deny: number }[] = []) =>
-    copyOverrides(list)
-      .filter((o) => roleMap.has(o.roleId))
-      .map((o) => ({ ...o, roleId: roleMap.get(o.roleId)! }));
-
-  const srcCategories = await Category.find({ serverId: source._id }).sort('position').lean();
-  const srcChannels = await Channel.find({ serverId: source._id, type: { $ne: 'thread' } })
-    .sort('position')
-    .lean();
-  for (const [catPos, c] of srcCategories.entries()) {
-    const category = await Category.create({
-      name: c.name,
-      emoji: c.emoji ?? '',
-      serverId: sid,
-      position: catPos,
-      permissionOverrides: mapOverrides(c.permissionOverrides),
-    });
-    const inCat = srcChannels.filter((ch) => String(ch.categoryId) === String(c._id));
-    for (const [chPos, ch] of inCat.entries()) {
-      const channel = await Channel.create({
-        name: ch.name,
-        type: ch.type,
-        topic: ch.topic ?? '',
-        slowModeSeconds: ch.slowModeSeconds ?? 0,
-        serverId: sid,
-        categoryId: category._id,
-        position: chPos,
-        permissionOverrides: mapOverrides(ch.permissionOverrides),
-      });
-      category.channels.push(channel._id as never);
-      server.channels.push(channel._id as never);
-    }
-    await category.save();
-    server.categories.push(category._id as never);
-  }
-  const loose = srcChannels.filter((ch) => !ch.categoryId);
-  for (const [i, ch] of loose.entries()) {
-    const channel = await Channel.create({
-      name: ch.name,
-      type: ch.type,
-      topic: ch.topic ?? '',
-      slowModeSeconds: ch.slowModeSeconds ?? 0,
-      serverId: sid,
-      categoryId: null,
-      position: i,
-      permissionOverrides: mapOverrides(ch.permissionOverrides),
-    });
-    server.channels.push(channel._id as never);
-  }
-  if (source.description && !server.description) server.description = source.description;
-  await server.save();
+  await applySnapshot(server, await snapshotOf(source));
   return null;
 }

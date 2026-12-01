@@ -1,4 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { matches } from '../../utils/keybinds';
+import { MARK_SERVER_READ_EVENT } from './hotkeyEvents';
+import { showNotifyToast, type NotifyPayload } from '../ui/NotifyToast';
+import ViewAsBanner from './ViewAsBanner';
+import { formatClock } from '../../utils/appearance';
+import WelcomeDialog from './WelcomeDialog';
+import { inQuietHours } from '../../utils/quietHours';
+import { playPing } from '../../utils/sounds';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { Maximize2, Minimize2 } from '../ui/icons';
 import ConnectionStatus from '../ui/ConnectionStatus';
@@ -11,7 +19,8 @@ import { useEmojiStore } from '../../stores/useEmojiStore';
 import { useMessageStore } from '../../stores/useMessageStore';
 import { useDMStore } from '../../stores/useDMStore';
 import { useVoiceStore, type VoiceUser } from '../../stores/useVoiceStore';
-import { leaveVoiceChannel } from '../../services/voice/webrtcService';
+import { leaveVoiceChannel, toggleDeafen, toggleMute } from '../../services/voice/webrtcService';
+import { useUIStore } from '../../stores/useUIStore';
 import { serverApi } from '../../services/api/server.api';
 import { messageApi } from '../../services/api/message.api';
 import { dmApi } from '../../services/api/dm.api';
@@ -220,32 +229,31 @@ export default function AppLayout() {
             place: where.name,
           });
         }
-        const meId = authStore.user?._id;
-        const isMentioned = (message.mentions ?? []).some(
-          (id) => id === meId || (typeof id === 'object' && (id as { _id?: string })?._id === meId)
-        );
-        if (message.authorId._id !== meId && isMentioned) {
-          // The server writes the notification right after the message; give it a beat, then recount.
-          setTimeout(() => window.dispatchEvent(new Event(INBOX_REFRESH_EVENT)), 600);
-          const who = (message.authorId as { displayName?: string }).displayName || 'Someone';
-          offerNotificationsRef.current(`${who} mentioned you.`);
-        }
-        if (message.authorId._id !== meId && isMentioned && document.visibilityState === 'hidden') {
-          const author = (message.authorId as { displayName?: string }).displayName || 'Someone';
-          const allChannels = [
-            ...serverStore.uncategorizedChannels,
-            ...serverStore.categories.flatMap((c) => c.channels || []),
-          ];
-          const ch = allChannels.find((c) => c._id === message.channelId);
-          const channelName = ch?.name ?? 'channel';
-          const body = message.content
-            ? message.content.length > 80
-              ? `${message.content.slice(0, 77)}...`
-              : message.content
-            : 'Sent an attachment';
-          showNotification(`${author} mentioned you in #${channelName}`, { body });
-        }
       }
+    });
+
+    // The server decided I should hear about a message (mention, @everyone, keyword, or "all
+    // messages" on this channel), already honouring my levels; this tab picks how to tell me.
+    socket.on('notify', (n: NotifyPayload & { quiet: boolean; channelId: string }) => {
+      if (n.kind !== 'all') window.dispatchEvent(new Event(INBOX_REFRESH_EVENT));
+      if (n.quiet) return; // quiet hours: the inbox has it, nothing pops or pings
+      const looking =
+        document.visibilityState === 'visible' &&
+        document.hasFocus() &&
+        useServerStore.getState().currentChannel?._id === n.channelId;
+      if (looking) return;
+      if (useAuthStore.getState().user?.notificationSound !== false && n.kind !== 'reaction') playPing(n.kind);
+      if (document.visibilityState === 'hidden') {
+        showNotification(n.title, {
+          body: n.body,
+          tag: `camp:${n.channelId}`,
+          onClick: () => navigateRef.current(n.url),
+        });
+      } else {
+        // faces and places, and the whole card jumps there
+        showNotifyToast(n, (url) => navigateRef.current(url));
+      }
+      if (n.kind === 'mention') offerNotificationsRef.current('Someone mentioned you.');
     });
 
     socket.on('messageUpdated', (message: Message) => {
@@ -299,6 +307,36 @@ export default function AppLayout() {
         dmStore.setUnread(message.conversationId);
       }
       dmStore.updateConversationLastMessage(message.conversationId, message);
+      // a DM from someone else that I'm not looking at: ping, and a desktop pop-up if Camp is hidden
+      const me = useAuthStore.getState().user;
+      const looking =
+        document.visibilityState === 'visible' &&
+        document.hasFocus() &&
+        message.conversationId === dmStore.currentConversation?._id;
+      if (sender?._id && sender._id !== me?._id && !looking && !inQuietHours(me?.notificationPrefs)) {
+        if (me?.notificationSound !== false) playPing('dm');
+        const url = `/channels/@me/${message.conversationId}`;
+        const body = message.content ? message.content.slice(0, 140) : 'Sent an attachment';
+        if (document.visibilityState === 'hidden') {
+          showNotification(sender.displayName || 'New message', {
+            body,
+            tag: `camp:dm:${message.conversationId}`,
+            onClick: () => navigateRef.current(url),
+          });
+        } else {
+          showNotifyToast(
+            {
+              kind: 'dm',
+              title: `${sender.displayName} sent you a message`,
+              body,
+              url,
+              author: { id: sender._id, name: sender.displayName || sender.username, avatar: sender.avatar ?? '' },
+              server: null,
+            },
+            (u) => navigateRef.current(u)
+          );
+        }
+      }
     });
 
     socket.on('voiceStateUpdate', (data: { channelId: string; users: VoiceUser[] }) => {
@@ -390,6 +428,45 @@ export default function AppLayout() {
         },
       });
     });
+    // AutoMod stopped a message here (moderators who can see that channel)
+    socket.on(
+      'automodAlert',
+      (p: {
+        serverId: string;
+        serverName: string;
+        channelName: string;
+        authorName: string;
+        rule: string;
+        muted: boolean;
+      }) => {
+        toast(`AutoMod stopped ${p.authorName} in #${p.channelName}`, {
+          description: `${p.rule}${p.muted ? ' · muted' : ''} · ${p.serverName}`,
+          action: {
+            label: 'Audit log',
+            onClick: () =>
+              window.dispatchEvent(
+                new CustomEvent(OPEN_SERVER_SETTINGS_EVENT, { detail: { serverId: p.serverId, page: 'audit-log' } })
+              ),
+          },
+        });
+      }
+    );
+
+    // Raid protection paused joins somewhere I help run
+    socket.on('raidAlert', (p: { serverId: string; serverName: string; joins: number; until: string }) => {
+      toast.warning(`Joins paused in ${p.serverName}`, {
+        description: `${p.joins} people joined within a minute. New joins are off until ${formatClock(p.until)}.`,
+        duration: 15000,
+        action: {
+          label: 'Safety',
+          onClick: () =>
+            window.dispatchEvent(
+              new CustomEvent(OPEN_SERVER_SETTINGS_EVENT, { detail: { serverId: p.serverId, page: 'safety' } })
+            ),
+        },
+      });
+    });
+
     socket.on('reportReviewed', ({ serverName, status }: { serverName: string; status: string }) => {
       toast.success(
         status === 'resolved'
@@ -450,11 +527,16 @@ export default function AppLayout() {
       }
     );
 
-    socket.on('memberUpdated', (data: { serverId: string; userId: string; nickname: string }) => {
-      const st = useServerStore.getState();
-      if (st.currentServer?._id !== data.serverId) return;
-      st.setMembers(st.members.map((m) => (m._id === data.userId ? { ...m, nickname: data.nickname } : m)));
-    });
+    socket.on(
+      'memberUpdated',
+      (data: { serverId: string; userId: string; nickname?: string; serverAvatar?: string }) => {
+        const st = useServerStore.getState();
+        if (st.currentServer?._id !== data.serverId) return;
+        const { serverId: _s, userId, ...patch } = data;
+        void _s;
+        st.setMembers(st.members.map((m) => (m._id === userId ? { ...m, ...patch } : m)));
+      }
+    );
 
     socket.on('serverEmojisUpdated', ({ serverId }: { serverId: string }) => {
       useEmojiStore.getState().loadServer(serverId, true);
@@ -873,6 +955,27 @@ export default function AppLayout() {
     return () => document.removeEventListener('keydown', onKey);
   }, [showLogoutConfirm, channelSidebarOpen, memberListOpen]);
 
+  // App-wide shortcuts (Settings › Keybinds): inbox, mark the server read, mic and sound
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (matches(e, 'inbox')) {
+        e.preventDefault();
+        const ui = useUIStore.getState();
+        ui.setShowInbox(!ui.showInbox);
+      } else if (matches(e, 'markServerRead') && useServerStore.getState().currentServer) {
+        e.preventDefault();
+        window.dispatchEvent(new Event(MARK_SERVER_READ_EVENT));
+      } else if ((matches(e, 'toggleMute') || matches(e, 'toggleDeafen')) && useVoiceStore.getState().connected) {
+        e.preventDefault();
+        if (matches(e, 'toggleMute')) void toggleMute();
+        else toggleDeafen();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const [membersVisible, setMembersVisible] = useState(() => localStorage.getItem('camp-members') !== 'hidden');
   const toggleMembers = () =>
     setMembersVisible((v) => {
@@ -911,6 +1014,8 @@ export default function AppLayout() {
       <ConnectionStatus />
       <ShortcutSheet />
       <CampMenuHost />
+      <WelcomeDialog />
+      <ViewAsBanner />
       {/* Phones move the server rail into the drawers so the chat gets the full width */}
       {isTabletOrLarger && <ServerList onSelectServer={handleSelectServer} isHome={appView === 'dm'} />}
 

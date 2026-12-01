@@ -1,4 +1,5 @@
 import type React from 'react';
+import { useChatPrefs } from '../../utils/chatPrefs';
 import { CustomEmojiGlyph, renderEmojiText, useEmojiNames } from '../emoji/Emoji';
 import { isJumbo } from '../emoji/emojiCore';
 
@@ -8,7 +9,7 @@ import { isJumbo } from '../emoji/emojiCore';
  * @mentions, and emoji (Twemoji art for unicode, `<:name:id>` for server emoji).
  * React escapes text itself, so strings are passed through as-is.
  */
-function parseMarkdown(text: string, jumbo: boolean): React.ReactNode[] {
+function parseMarkdown(text: string, jumbo: boolean, reveal = false): React.ReactNode[] {
   if (!text || typeof text !== 'string') return [text];
   const parts: React.ReactNode[] = [];
   let remaining = text;
@@ -77,15 +78,20 @@ function parseMarkdown(text: string, jumbo: boolean): React.ReactNode[] {
     // Spoiler ||...||
     {
       regex: /\|\|(.+?)\|\|/,
-      render: ([, s]) => (
-        <span
-          key={key++}
-          className="spoiler bg-fg-4 text-transparent hover:bg-surface-2 hover:text-fg rounded-md px-0.5 cursor-default"
-          title="Spoiler - click to reveal"
-        >
-          {s}
-        </span>
-      ),
+      render: ([, s]) =>
+        reveal ? (
+          <span key={key++} className="rounded-md px-0.5 bg-surface-2" title="Spoiler">
+            {s}
+          </span>
+        ) : (
+          <span
+            key={key++}
+            className="spoiler bg-fg-4 text-transparent hover:bg-surface-2 hover:text-fg rounded-md px-0.5 cursor-default"
+            title="Spoiler - click to reveal"
+          >
+            {s}
+          </span>
+        ),
     },
     // Links [text](url)
     {
@@ -151,7 +157,8 @@ interface Props {
 export default function MarkdownContent({ content, className = '' }: Props) {
   useEmojiNames();
   const jumbo = isJumbo(content);
-  const nodes = parseMarkdown(content, jumbo);
+  const reveal = useChatPrefs((s) => s.revealSpoilers);
+  const nodes = parseMarkdown(content, jumbo, reveal);
   return (
     <span className={`text-fg-2 text-sm break-words ${jumbo ? 'block leading-[3.25rem]' : ''} ${className}`}>
       {nodes}

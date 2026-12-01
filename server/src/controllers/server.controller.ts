@@ -1,4 +1,8 @@
 import mongoose from 'mongoose';
+import { canUsePicture, HEX_COLOR, PICTURE_ERROR } from '../utils/pictureRef';
+import { escapeRegex } from '../utils/paging';
+import { checkRaid, joinsPausedUntil, pausedMessage } from '../utils/safety';
+import { announceJoin } from './community.controller';
 import { Request, Response } from 'express';
 import { Server } from '../models/Server';
 import { Category } from '../models/Category';
@@ -20,7 +24,9 @@ import { initDefaultRoles } from './role.controller';
 import crypto from 'crypto';
 import { createServerSchema, updateServerSchema } from '../validators/server.validator';
 import { BLUEPRINTS, BLUEPRINT_GROUPS, MODULES, mergeBlueprint } from '../config/blueprints';
-import { buildFromBlueprint, remixInto } from '../services/serverBuilder';
+import { applySnapshot, buildFromBlueprint, remixInto } from '../services/serverBuilder';
+import { ServerTemplate } from '../models/ServerTemplate';
+import { TEMPLATE_MISSING } from './template.controller';
 import { purgeServer } from '../utils/cleanup';
 import { LIMITS } from '../utils/limits';
 
@@ -42,11 +48,15 @@ export async function createServer(req: Request, res: Response): Promise<void> {
   }
 
   const userId = req.user!.userId;
-  const { templateId, modules, remixFrom, icon, description } = result.data;
+  const { templateId, modules, remixFrom, fromTemplate, icon, description } = result.data;
   const blueprint = BLUEPRINTS.find((t) => t.id === templateId) ?? BLUEPRINTS[0];
   const moduleIds = (modules ?? blueprint.modules).filter((id) => MODULES.some((m) => m.id === id));
 
   try {
+    if (icon && !(await canUsePicture(icon, userId, ['server_icon']))) {
+      res.status(400).json({ error: PICTURE_ERROR });
+      return;
+    }
     if ((await User.findById(userId).select('servers').lean())!.servers.length >= LIMITS.SERVERS_PER_USER) {
       res
         .status(400)
@@ -74,7 +84,17 @@ export async function createServer(req: Request, res: Response): Promise<void> {
     server.roles = roleIds as any;
     await server.save();
 
-    if (remixFrom) {
+    const shared = fromTemplate ? await ServerTemplate.findOne({ code: fromTemplate }) : null;
+    if (fromTemplate && !shared) {
+      await purgeServer(server._id as never);
+      await Server.deleteOne({ _id: server._id });
+      res.status(404).json({ error: TEMPLATE_MISSING });
+      return;
+    }
+    if (shared) {
+      await applySnapshot(server, shared.snapshot);
+      await ServerTemplate.updateOne({ _id: shared._id }, { $inc: { uses: 1 } });
+    } else if (remixFrom) {
       const problem = await remixInto(server, remixFrom, userId);
       if (problem) {
         await purgeServer(server._id as never);
@@ -104,7 +124,9 @@ export async function getServer(req: Request, res: Response): Promise<void> {
     const server = await Server.findById(serverId)
       .populate('categories')
       .populate('channels')
-      .select('name description icon banner ownerId members categories channels roles inviteCode createdAt updatedAt')
+      .select(
+        'name description icon banner ownerId members categories channels roles inviteCode discoverable category tags onboarding safety createdAt updatedAt'
+      )
       .lean();
 
     if (!server) {
@@ -151,8 +173,21 @@ export async function updateServer(req: Request, res: Response): Promise<void> {
     const updates: Record<string, unknown> = {};
     if (result.data.name !== undefined) updates.name = result.data.name;
     if (result.data.description !== undefined) updates.description = result.data.description;
-    if (result.data.icon !== undefined) updates.icon = result.data.icon;
-    if (result.data.banner !== undefined) updates.banner = result.data.banner;
+    const { icon, banner } = result.data;
+    if (icon !== undefined) {
+      if (!(await canUsePicture(icon, userId, ['server_icon'], server.icon))) {
+        res.status(400).json({ error: PICTURE_ERROR });
+        return;
+      }
+      updates.icon = icon;
+    }
+    if (banner !== undefined) {
+      if (!HEX_COLOR.test(banner) && !(await canUsePicture(banner, userId, ['server_banner'], server.banner))) {
+        res.status(400).json({ error: PICTURE_ERROR });
+        return;
+      }
+      updates.banner = banner;
+    }
     if (result.data.category !== undefined) updates.category = result.data.category;
     if (result.data.tags !== undefined) updates.tags = [...new Set(result.data.tags)];
     if (result.data.discoverable !== undefined) {
@@ -251,6 +286,11 @@ export async function joinServerByInvite(req: Request, res: Response): Promise<v
       res.status(403).json({ error: 'You are banned from this server' });
       return;
     }
+    const paused = joinsPausedUntil(server);
+    if (paused && !server.members.some((m) => m.userId.toString() === userId)) {
+      res.status(403).json({ error: pausedMessage(paused), paused: true });
+      return;
+    }
 
     const alreadyMember = server.members.some((m) => m.userId.toString() === userId);
     if (alreadyMember) {
@@ -278,9 +318,12 @@ export async function joinServerByInvite(req: Request, res: Response): Promise<v
       joinedAt: new Date(),
       nickname: '',
       mutedUntil: null,
+      joinedVia: { kind: 'invite', code: invite?.code ?? server.inviteCode, inviterId: invite?.createdBy ?? null },
     });
     await server.save();
     await User.findByIdAndUpdate(userId, { $push: { servers: server._id } });
+    void announceJoin(server._id, userId);
+    void checkRaid(server._id);
 
     res.json({ server, alreadyMember: false });
   } catch (error) {
@@ -337,8 +380,9 @@ export async function getServerMembers(req: Request, res: Response): Promise<voi
 
     const memberIds = server.members.map((m) => m.userId);
     const baseMatch = { _id: { $in: memberIds } };
+    const safe = search ? escapeRegex(String(search).slice(0, 50)) : '';
     const searchMatch = search
-      ? { $or: [{ displayName: { $regex: search, $options: 'i' } }, { username: { $regex: search, $options: 'i' } }] }
+      ? { $or: [{ displayName: { $regex: safe, $options: 'i' } }, { username: { $regex: safe, $options: 'i' } }] }
       : {};
     const match = search ? { $and: [baseMatch, searchMatch] } : baseMatch;
 
@@ -381,24 +425,25 @@ export async function getServerMembers(req: Request, res: Response): Promise<voi
     ]);
 
     // Build role/attribute map from server members
-    const memberMap = new Map<string, { role: string; nickname: string }>();
+    const memberMap = new Map<string, { role: string; nickname: string; serverAvatar: string }>();
     for (const m of server.members) {
-      memberMap.set(m.userId.toString(), { role: m.role, nickname: m.nickname ?? '' });
+      memberMap.set(m.userId.toString(), { role: m.role, nickname: m.nickname ?? '', serverAvatar: m.avatar ?? '' });
     }
 
     const members = users.map((u) => {
       const obj = u as { _id: unknown; status?: string };
       const info = memberMap.get(String(obj._id));
+      const extra = { role: info?.role, nickname: info?.nickname ?? '', serverAvatar: info?.serverAvatar ?? '' };
       if (String(obj._id) !== userId && obj.status === 'invisible') {
-        return { ...obj, status: 'offline', role: info?.role, nickname: info?.nickname ?? '' };
+        return { ...obj, status: 'offline', ...extra };
       }
-      return { ...obj, role: info?.role, nickname: info?.nickname ?? '' };
+      return { ...obj, ...extra };
     });
 
     const total = search
       ? await User.countDocuments({
           _id: { $in: memberIds },
-          $or: [{ displayName: { $regex: search, $options: 'i' } }, { username: { $regex: search, $options: 'i' } }],
+          $or: [{ displayName: { $regex: safe, $options: 'i' } }, { username: { $regex: safe, $options: 'i' } }],
         })
       : memberIds.length;
 
@@ -516,5 +561,40 @@ export async function setMyNickname(req: Request, res: Response): Promise<void> 
   } catch (error) {
     console.error('Set nickname error:', error);
     res.status(500).json({ error: 'Failed to change nickname' });
+  }
+}
+
+/**
+ * PATCH /servers/:serverId/members/me/avatar { avatar } — a picture for this server only
+ * ('' goes back to your account picture). Everyone here sees it on your messages and in lists.
+ */
+export async function setMyServerAvatar(req: Request, res: Response): Promise<void> {
+  const serverId = String(req.params.serverId);
+  const userId = req.user!.userId;
+  const avatar = req.body?.avatar;
+  if (typeof avatar !== 'string') {
+    res.status(400).json({ error: PICTURE_ERROR });
+    return;
+  }
+  try {
+    const current = (await Server.findOne({ _id: serverId }, { members: { $elemMatch: { userId } } }).lean())
+      ?.members?.[0]?.avatar;
+    if (!(await canUsePicture(avatar, userId, ['avatar'], current))) {
+      res.status(400).json({ error: PICTURE_ERROR });
+      return;
+    }
+    const updated = await Server.updateOne(
+      { _id: serverId, 'members.userId': userId },
+      { $set: { 'members.$.avatar': avatar } }
+    );
+    if (!updated.matchedCount) {
+      res.status(403).json({ error: 'You are not a member of this server' });
+      return;
+    }
+    getIO()?.to(`server:${serverId}`).emit('memberUpdated', { serverId, userId, serverAvatar: avatar });
+    res.json({ avatar });
+  } catch (error) {
+    console.error('Set server avatar error:', error);
+    res.status(500).json({ error: 'Failed to change the picture' });
   }
 }

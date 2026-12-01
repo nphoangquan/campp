@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useViewAsStore } from '../stores/useViewAsStore';
 import { roleApi } from '../services/api/moderation.api';
 import { useServerStore } from '../stores/useServerStore';
 import { useAuthStore } from '../stores/useAuthStore';
@@ -45,7 +46,10 @@ export function usePermissions() {
   });
   const { bits } = state;
 
-  const isOwner = !!currentServer && !!me && currentServer.ownerId === me._id;
+  // "Preview as role" (Roles settings): answer as that role would, not as me
+  const viewAs = useViewAsStore((s) => s.active);
+  const previewing = viewAs && currentServer && viewAs.serverId === currentServer._id ? viewAs : null;
+  const isOwner = !previewing && !!currentServer && !!me && currentServer.ownerId === me._id;
   const membership = currentServer?.members.find((m) => m.userId === me?._id);
 
   // A mute (timeout) takes away talking, reacting and voice until it runs out; re-render then.
@@ -57,6 +61,31 @@ export function usePermissions() {
     return () => clearTimeout(t);
   }, [muteEnds]);
   const mutedUntil = !isOwner && muteEnds > Math.max(now, Date.now()) ? new Date(muteEnds) : null;
+  // the server asks newcomers to agree to its rules first, and I haven't yet
+  const ob = currentServer?.onboarding;
+  const pendingRules = !isOwner && !!membership && !!ob?.enabled && ob.requireAgreement && !membership.rulesAcceptedAt;
+
+  // The server's verification bar (plain members only, same rule as the server): a verified
+  // email, an account old enough, time in the server. Re-render when a wait runs out.
+  const safety = currentServer?.safety;
+  const plain = !!membership && membership.role === 'member' && !(membership.customRoleIds?.length ?? 0);
+  let pendingVerification: { reason: 'email' | 'account' | 'member'; until?: Date } | null = null;
+  if (!isOwner && plain && safety && me) {
+    const t = Math.max(now, Date.now());
+    const accountUntil = me.createdAt ? new Date(me.createdAt).getTime() + safety.minAccountAgeMinutes * 60_000 : 0;
+    const memberUntil = new Date(membership!.joinedAt).getTime() + safety.minMemberAgeMinutes * 60_000;
+    if (safety.requireVerifiedEmail && !me.emailVerified) pendingVerification = { reason: 'email' };
+    else if (safety.minAccountAgeMinutes && accountUntil > t)
+      pendingVerification = { reason: 'account', until: new Date(accountUntil) };
+    else if (safety.minMemberAgeMinutes && memberUntil > t)
+      pendingVerification = { reason: 'member', until: new Date(memberUntil) };
+  }
+  const waitEnds = pendingVerification?.until?.getTime() ?? 0;
+  useEffect(() => {
+    if (waitEnds <= Date.now()) return;
+    const t = setTimeout(() => setNow(Date.now()), Math.min(waitEnds - Date.now() + 500, 2 ** 31 - 1));
+    return () => clearTimeout(t);
+  }, [waitEnds]);
 
   useEffect(() => {
     let alive = true;
@@ -66,11 +95,13 @@ export function usePermissions() {
     }
     rolesFor(currentServer._id).then((roles) => {
       if (!alive) return;
-      const held = roles.filter((r) =>
-        r.isSystemRole
-          ? r.type === membership.role || r.type === 'member'
-          : (membership.customRoleIds ?? []).includes(r._id)
-      );
+      const held = previewing
+        ? roles.filter((r) => r._id === previewing.roleId || (r.isSystemRole && r.type === 'member'))
+        : roles.filter((r) =>
+            r.isSystemRole
+              ? r.type === membership.role || r.type === 'member'
+              : (membership.customRoleIds ?? []).includes(r._id)
+          );
       setState({
         bits: held.reduce((acc, r) => acc | (r.permissions ?? 0), 0),
         held: held.map((r) => r._id),
@@ -81,7 +112,7 @@ export function usePermissions() {
     return () => {
       alive = false;
     };
-  }, [currentServer, membership]);
+  }, [currentServer, membership, previewing?.roleId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const can = (perm: number) => isOwner || (bits & Permissions.ADMINISTRATOR) !== 0 || (bits & perm) !== 0;
 
@@ -95,7 +126,7 @@ export function usePermissions() {
     (channel?: Pick<Channel, 'permissionOverrides'> | null) =>
     (perm: number): boolean => {
       if (isOwner || (bits & Permissions.ADMINISTRATOR) !== 0) return true;
-      if (mutedUntil && perm & MUTED_DENY) return false;
+      if ((mutedUntil || pendingRules || pendingVerification) && perm & MUTED_DENY) return false;
       if (!state.ready) return true;
       let p = bits;
       const overrides = channel?.permissionOverrides ?? [];
@@ -116,7 +147,10 @@ export function usePermissions() {
 
   return {
     isOwner,
+    previewing,
     mutedUntil,
+    pendingRules,
+    pendingVerification,
     can,
     inChannel,
     canManageChannels: can(Permissions.MANAGE_CHANNELS),

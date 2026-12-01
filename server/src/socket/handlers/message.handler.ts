@@ -1,4 +1,7 @@
 import { Server, Socket } from 'socket.io';
+import { notifyReaction } from '../../services/notification.service';
+import { sendWait, slowDownMessage } from '../../utils/sendRate';
+import { enforceAutomod } from '../../utils/automod';
 import { Message } from '../../models/Message';
 import { Channel } from '../../models/Channel';
 import { Server as ServerModel } from '../../models/Server';
@@ -10,21 +13,6 @@ import { slowModeMessage, slowModeWait } from '../../utils/slowMode';
 import { noteThreadMessage } from '../../controllers/thread.controller';
 import { socketMessageSchema } from '../../validators/server.validator';
 import { softDeleteMessage } from '../../utils/softDelete';
-
-const MESSAGE_RATE_LIMIT = 5;
-const MESSAGE_RATE_WINDOW_MS = 5000;
-const messageRateMap = new Map<string, { count: number; resetAt: number }>();
-
-function checkMessageRateLimit(userId: string): boolean {
-  const now = Date.now();
-  const entry = messageRateMap.get(userId);
-  if (!entry || now >= entry.resetAt) {
-    messageRateMap.set(userId, { count: 1, resetAt: now + MESSAGE_RATE_WINDOW_MS });
-    return true;
-  }
-  entry.count++;
-  return entry.count <= MESSAGE_RATE_LIMIT;
-}
 
 export function registerMessageHandlers(io: Server, socket: Socket, userId: string): void {
   socket.on(
@@ -39,8 +27,9 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
       callback?: (res: { success: boolean; message?: unknown; error?: string }) => void
     ) => {
       try {
-        if (!checkMessageRateLimit(userId)) {
-          callback?.({ success: false, error: 'Rate limit exceeded. Please slow down.' });
+        const tooFast = sendWait(`msg:${userId}`);
+        if (tooFast) {
+          callback?.({ success: false, error: slowDownMessage(tooFast), retryAfter: tooFast, tooFast: true } as never);
           return;
         }
         const parsed = socketMessageSchema.safeParse(data);
@@ -80,6 +69,11 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
         const wait = await slowModeWait(channel, userId, perms);
         if (wait > 0) {
           callback?.({ success: false, error: slowModeMessage(wait), retryAfter: wait } as never);
+          return;
+        }
+        const blocked = await enforceAutomod(server, channel, userId, data.content ?? '');
+        if (blocked) {
+          callback?.({ success: false, error: blocked, automod: true } as never);
           return;
         }
 
@@ -167,6 +161,11 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
             callback?.({ success: false, error: 'No permission to send in this channel' });
             return;
           }
+          const blocked = await enforceAutomod(server, channel, userId, data.content ?? '');
+          if (blocked) {
+            callback?.({ success: false, error: blocked, automod: true } as never);
+            return;
+          }
         }
 
         if (!data.content || data.content.trim().length === 0 || data.content.length > 2000) {
@@ -174,8 +173,11 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
           return;
         }
 
-        if (message.poll) {
-          callback?.({ success: false, error: "Polls can't be edited" });
+        if (message.poll || message.webhook) {
+          callback?.({
+            success: false,
+            error: message.poll ? "Polls can't be edited" : "Webhook posts can't be edited",
+          });
           return;
         }
         if (!(await applyEdit(message, data.content.trim()))) {
@@ -261,6 +263,7 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
           }
         }
 
+        let added = false;
         const existingReaction = message.reactions.find((r) => r.emoji === data.emoji);
         if (existingReaction) {
           const userIndex = existingReaction.users.findIndex((u) => u.toString() === userId);
@@ -271,12 +274,15 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
             }
           } else {
             existingReaction.users.push(userId as any);
+            added = true;
           }
         } else {
           message.reactions.push({ emoji: data.emoji, users: [userId as any] });
+          added = true;
         }
 
         await message.save();
+        if (added) void notifyReaction(message, userId, data.emoji);
         io.to(`channel:${message.channelId}`).emit('reactionUpdated', {
           messageId: data.messageId,
           reactions: message.reactions,

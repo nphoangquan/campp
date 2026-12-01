@@ -657,3 +657,44 @@ img.emoji-jumbo {
     opacity: 1;
   }
 }
+
+/* Appearance (utils/appearance.ts): message spacing and motion, set on <html> */
+[data-density='compact'] .msg-row.msg-head {
+  margin-top: 0.375rem;
+  padding-top: 0.125rem;
+}
+[data-density='compact'] .msg-row {
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+[data-density='compact'] .msg-row .leading-\[1\.55\] {
+  line-height: 1.4;
+}
+[data-motion='reduce'] *,
+[data-motion='reduce'] *::before,
+[data-motion='reduce'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* Notice card (components/ui/NotifyToast.tsx): the time-left line shrinks to nothing */
+@keyframes nt-time {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+.camp-toast-bare.pop,
+.camp-toast-bare {
+  padding: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  width: auto !important;
+}
+.camp-toast-bare::before {
+  content: none !important;
+}

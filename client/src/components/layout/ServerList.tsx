@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { serverNotifyItem } from '../../utils/notifyMenu';
 import { Plus, Compass, CheckCheck, UserPlus, Bell, BellOff, Settings, LogOut, Fingerprint } from '../ui/icons';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useServerStore } from '../../stores/useServerStore';
@@ -134,6 +135,7 @@ export default function ServerList({ onSelectServer, isHome }: Props) {
         { label: 'Mark as read', icon: CheckCheck, onSelect: markRead },
         { label: 'Copy invite link', icon: UserPlus, onSelect: copyInvite },
         { label: muted ? 'Unmute server' : 'Mute server', icon: muted ? Bell : BellOff, onSelect: toggleMute },
+        serverNotifyItem(server._id, server.name),
         'separator',
         { label: 'Server settings', icon: Settings, onSelect: () => goThen(OPEN_SERVER_SETTINGS_EVENT) },
         'separator',

@@ -3,6 +3,16 @@ import bcrypt from 'bcryptjs';
 
 export type UserStatus = 'online' | 'idle' | 'dnd' | 'offline' | 'invisible';
 
+export type NotifyLevel = 'all' | 'mentions' | 'nothing';
+export interface INotificationPrefs {
+  servers: { serverId: mongoose.Types.ObjectId; level: NotifyLevel; suppressEveryone: boolean }[];
+  channels: { channelId: mongoose.Types.ObjectId; level: NotifyLevel }[];
+  /** Words that notify like a mention (case and accents ignored) */
+  keywords: string[];
+  /** No push or desktop pop-ups in this window (the inbox still fills); times in timeZone */
+  quietHours: { enabled: boolean; start: string; end: string; timeZone: string };
+}
+
 export interface IUser extends Document {
   username: string;
   email: string;
@@ -28,6 +38,8 @@ export interface IUser extends Document {
   // Notification settings
   notificationSound: boolean;
   desktopNotifications: boolean;
+  /** Per-server / per-channel levels, keywords and quiet hours (utils/notifyPrefs.ts) */
+  notificationPrefs: INotificationPrefs;
   emailVerified: boolean;
   tokenVersion: number;
   /** Two-factor sign-in (utils/twoFactor.ts); the secret fields are never selected by default. */
@@ -71,6 +83,40 @@ const userSchema = new Schema<IUser>(
     // Notifications
     notificationSound: { type: Boolean, default: true },
     desktopNotifications: { type: Boolean, default: true },
+    notificationPrefs: {
+      servers: {
+        type: [
+          new Schema(
+            {
+              serverId: { type: Schema.Types.ObjectId, ref: 'Server', required: true },
+              level: { type: String, enum: ['all', 'mentions', 'nothing'], default: 'mentions' },
+              suppressEveryone: { type: Boolean, default: false },
+            },
+            { _id: false }
+          ),
+        ],
+        default: [],
+      },
+      channels: {
+        type: [
+          new Schema(
+            {
+              channelId: { type: Schema.Types.ObjectId, ref: 'Channel', required: true },
+              level: { type: String, enum: ['all', 'mentions', 'nothing'], required: true },
+            },
+            { _id: false }
+          ),
+        ],
+        default: [],
+      },
+      keywords: { type: [String], default: [] },
+      quietHours: {
+        enabled: { type: Boolean, default: false },
+        start: { type: String, default: '23:00' },
+        end: { type: String, default: '07:00' },
+        timeZone: { type: String, default: 'UTC' },
+      },
+    },
     emailVerified: { type: Boolean, default: false },
     tokenVersion: { type: Number, default: 0 },
   },

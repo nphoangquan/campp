@@ -1,4 +1,9 @@
 import mongoose from 'mongoose';
+import { releaseUploads } from '../services/media';
+import { Server } from '../models/Server';
+import { Webhook } from '../models/Webhook';
+import { Category } from '../models/Category';
+import { ServerTemplate } from '../models/ServerTemplate';
 import { Message } from '../models/Message';
 import { ReadState } from '../models/ReadState';
 import { Notification } from '../models/Notification';
@@ -23,11 +28,20 @@ type Id = string | mongoose.Types.ObjectId;
 export async function purgeChannels(channelIds: Id[]): Promise<void> {
   if (!channelIds.length) return;
   try {
+    // their files go 7 days later, like a deleted message's (services/media.ts)
+    const inChannels = { channelId: { $in: channelIds } };
+    const [files, hookPics, oldHookPics] = await Promise.all([
+      Message.distinct('attachments.url', inChannels),
+      Webhook.distinct('avatar', inChannels),
+      Message.distinct('webhook.avatar', inChannels),
+    ]);
+    await releaseUploads([...files, ...hookPics, ...oldHookPics]);
     await Promise.all([
       Message.deleteMany({ channelId: { $in: channelIds } }),
       ReadState.deleteMany({ channelId: { $in: channelIds } }),
       Notification.deleteMany({ channelId: { $in: channelIds } }),
       Report.deleteMany({ channelId: { $in: channelIds } }),
+      Webhook.deleteMany({ channelId: { $in: channelIds } }),
     ]);
   } catch (error) {
     console.error('Channel cleanup error:', error);
@@ -36,6 +50,13 @@ export async function purgeChannels(channelIds: Id[]): Promise<void> {
 
 export async function purgeServer(serverId: Id): Promise<void> {
   try {
+    const server = await Server.findById(serverId).select('icon banner members.avatar').lean();
+    await releaseUploads([
+      server?.icon ?? '',
+      server?.banner ?? '',
+      ...(server?.members ?? []).map((m) => m.avatar ?? ''),
+      ...(await Webhook.distinct('avatar', { serverId })),
+    ]);
     const channelIds = (await Channel.find({ serverId }).select('_id').lean()).map((c) => c._id);
     await purgeChannels(channelIds);
     await Promise.all([
@@ -48,7 +69,14 @@ export async function purgeServer(serverId: Id): Promise<void> {
       Notification.deleteMany({ serverId }),
       Report.deleteMany({ serverId }),
       Event.deleteMany({ serverId }),
+      Category.deleteMany({ serverId }),
+      ServerTemplate.deleteMany({ serverId }),
+      Webhook.deleteMany({ serverId }),
       User.updateMany({ mutedServers: serverId }, { $pull: { mutedServers: serverId } }),
+      User.updateMany(
+        { 'notificationPrefs.servers.serverId': serverId },
+        { $pull: { 'notificationPrefs.servers': { serverId } } }
+      ),
     ]);
   } catch (error) {
     console.error('Server cleanup error:', error);

@@ -2,6 +2,8 @@ import webpush from 'web-push';
 import { env } from '../config/env';
 import { PushSubscription } from '../models/PushSubscription';
 import { getIO } from '../socket';
+import { User } from '../models/User';
+import { inQuietHours } from '../utils/notifyPrefs';
 
 /**
  * Web push for mentions and DMs, to devices that turned it on. Only sent to people with no Camp
@@ -62,7 +64,19 @@ export async function sendPush(userIds: string[], payload: PushPayload): Promise
     const away: string[] = [];
     for (const id of new Set(userIds)) if (!(await isConnected(id))) away.push(id);
     if (!away.length) return;
-    const subs = await PushSubscription.find({ userId: { $in: away } }).lean();
+    // quiet hours: nothing buzzes (the inbox still has it in the morning)
+    const quiet = new Set(
+      (
+        await User.find({ _id: { $in: away }, 'notificationPrefs.quietHours.enabled': true })
+          .select('notificationPrefs.quietHours')
+          .lean()
+      )
+        .filter((u) => inQuietHours(u.notificationPrefs))
+        .map((u) => String(u._id))
+    );
+    const send = away.filter((id) => !quiet.has(id));
+    if (!send.length) return;
+    const subs = await PushSubscription.find({ userId: { $in: send } }).lean();
     const body = JSON.stringify(payload);
     await Promise.all(
       subs.map((s) =>

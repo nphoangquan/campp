@@ -15,11 +15,25 @@ const envSchema = z.object({
   CLIENT_URL: z.string().default('http://localhost:5173'),
   /** How many proxies sit in front of the API (see utils/lifecycle.ts parseTrustProxy). */
   TRUST_PROXY: z.string().optional(),
-  CLOUDINARY_CLOUD_NAME: z.string().optional(),
-  CLOUDINARY_API_KEY: z.string().optional(),
-  CLOUDINARY_API_SECRET: z.string().optional(),
-  /** Without Cloudinary, uploads are stored here (default ./uploads) and served at /api/uploads. */
+  /**
+   * Where uploads live (services/storage.ts): "local" = UPLOAD_DIR on this server, served at
+   * /api/uploads (dev, tests, one-box setups); "s3" = any S3-compatible bucket: Cloudflare R2,
+   * AWS S3, Backblaze B2, MinIO.
+   */
+  STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
+  /** local driver: folder for files (default ./uploads) */
   UPLOAD_DIR: z.string().optional(),
+  /** s3 driver: e.g. https://<account>.r2.cloudflarestorage.com, or http://minio:9000 */
+  S3_ENDPOINT: z.string().optional(),
+  /** "auto" for R2 */
+  S3_REGION: z.string().default('auto'),
+  S3_BUCKET: z.string().optional(),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  /** "true" for MinIO (bucket in the path instead of the host name) */
+  S3_FORCE_PATH_STYLE: z.string().optional(),
+  /** Public base URL files are served from (the bucket's custom domain / CDN), no trailing slash */
+  STORAGE_PUBLIC_URL: z.string().optional(),
   /** Web push (mentions and DMs on closed tabs). Generate with `npx web-push generate-vapid-keys`. */
   VAPID_PUBLIC_KEY: z.string().optional(),
   VAPID_PRIVATE_KEY: z.string().optional(),

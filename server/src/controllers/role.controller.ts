@@ -14,7 +14,7 @@ import { getMemberAccess, notifyPermissionsChanged, outranks, type MemberAccess 
 import { LIMITS } from '../utils/limits';
 
 /** Permission bits this person may hand out: their own, never Administrator unless they own the server. */
-function grantable(access: MemberAccess): number {
+export function grantable(access: MemberAccess): number {
   return access.isOwner ? ALL_PERMISSIONS : access.perms & ~Permissions.ADMINISTRATOR;
 }
 

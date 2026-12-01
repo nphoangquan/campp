@@ -249,8 +249,10 @@ describe('updateProfileSchema', () => {
   });
 
   /** Avatar URL không hợp lệ */
-  it('should reject invalid avatar URL', () => {
-    const result = updateProfileSchema.safeParse({ avatar: 'not-a-url' });
+  // whether the picture is one of your own uploads is checked by the controller
+  // (tests/integration/upload/pictures.test.ts); the schema only bounds the value
+  it('should reject an overlong avatar value', () => {
+    const result = updateProfileSchema.safeParse({ avatar: `/api/uploads/${'a'.repeat(600)}` });
     expect(result.success).toBe(false);
   });
 

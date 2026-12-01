@@ -25,6 +25,10 @@ export interface MemberAccess {
   everyoneRoleId: string | null;
   /** Set while a moderator has muted (timed out) this member */
   mutedUntil?: Date | null;
+  /** The server asks new members to agree to its rules and this one hasn't yet */
+  pendingRules?: boolean;
+  /** Not yet past the server's verification bar (email / account age / time in server) */
+  pendingVerification?: VerificationBlock | null;
   can: (perm: number) => boolean;
 }
 
@@ -80,6 +84,7 @@ function accessFrom(server: IServer, roles: LeanRole[], userId: string): MemberA
     roleIds: held.map((r) => String(r._id)),
     everyoneRoleId,
     mutedUntil: member.mutedUntil ? new Date(member.mutedUntil) : null,
+    pendingRules: !!(server.onboarding?.enabled && server.onboarding.requireAgreement && !member.rulesAcceptedAt),
     can: (perm: number) => hasPermission(perms, perm),
   };
 }
@@ -90,7 +95,48 @@ function accessFrom(server: IServer, roles: LeanRole[], userId: string): MemberA
  * Administrator implies every permission.
  */
 export async function getMemberAccess(server: IServer, userId: string): Promise<MemberAccess> {
-  return accessFrom(server, await loadRoles(server._id), userId);
+  const access = accessFrom(server, await loadRoles(server._id), userId);
+  const member = server.members.find((m) => m.userId.toString() === userId);
+  if (member && !access.isOwner && needsVerificationCheck(server, member)) {
+    const { User } = await import('../models/User');
+    const user = await User.findById(userId).select('emailVerified createdAt').lean();
+    if (user) access.pendingVerification = verificationBlock(server, member, user);
+  }
+  return access;
+}
+
+export interface VerificationBlock {
+  reason: 'email' | 'account' | 'member';
+  /** When the wait is over (account / member age) */
+  until?: Date;
+}
+
+/** Only plain members are held back; anyone given a staff or custom role is trusted. */
+function needsVerificationCheck(server: IServer, member: IServer['members'][number]): boolean {
+  const s = server.safety;
+  if (!s || (!s.requireVerifiedEmail && !s.minAccountAgeMinutes && !s.minMemberAgeMinutes)) return false;
+  return member.role === 'member' && !(member.customRoleIds?.length ?? 0);
+}
+
+/** What still stands between this member and talking, if anything (first unmet rule). */
+export function verificationBlock(
+  server: Pick<IServer, 'safety'>,
+  member: { joinedAt: Date },
+  user: { emailVerified?: boolean; createdAt?: Date },
+  now = Date.now()
+): VerificationBlock | null {
+  const s = server.safety;
+  if (!s) return null;
+  if (s.requireVerifiedEmail && !user.emailVerified) return { reason: 'email' };
+  if (s.minAccountAgeMinutes && user.createdAt) {
+    const until = new Date(new Date(user.createdAt).getTime() + s.minAccountAgeMinutes * 60_000);
+    if (until.getTime() > now) return { reason: 'account', until };
+  }
+  if (s.minMemberAgeMinutes && member.joinedAt) {
+    const until = new Date(new Date(member.joinedAt).getTime() + s.minMemberAgeMinutes * 60_000);
+    if (until.getTime() > now) return { reason: 'member', until };
+  }
+  return null;
 }
 
 /**
@@ -114,7 +160,8 @@ export function channelPermsFor(access: MemberAccess, channel: Pick<IChannel, 'p
     deny |= o.deny;
   }
   perms = (perms & ~deny) | allow;
-  if (isMuted(access)) perms &= ~MUTED_DENY;
+  // muted, or hasn't agreed to the rules yet: can read, can't talk
+  if (isMuted(access) || access.pendingRules || access.pendingVerification) perms &= ~MUTED_DENY;
   return perms & VIEW_CHANNEL ? perms : 0;
 }
 

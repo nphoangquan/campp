@@ -1,5 +1,22 @@
-import { useState, useEffect, useRef } from 'react';
-import { User as UserIcon, Smile, Lock, ImagePlus, Bell, Shield, Volume2 } from '../ui/icons';
+import { useState, useEffect } from 'react';
+import { usePicturePicker } from '../ui/PicturePicker';
+import { isPictureValue } from '../../utils/picture';
+import DataExportCard from '../settings/DataExportCard';
+import ChatPrefsPage from '../settings/ChatPrefsPage';
+import KeybindsPage from '../settings/KeybindsPage';
+import {
+  User as UserIcon,
+  Smile,
+  Lock,
+  ImagePlus,
+  Bell,
+  Shield,
+  Volume2,
+  Palette,
+  Mic,
+  MessageSquare,
+  Keyboard,
+} from '../ui/icons';
 import {
   SettingsShell,
   NavSection,
@@ -19,7 +36,6 @@ import { useAuthStore } from '../../stores/useAuthStore';
 import { useServerStore } from '../../stores/useServerStore';
 import { useNotifications, setDesktopNotificationsEnabled } from '../../hooks/useNotifications';
 import { userApi } from '../../services/api/user.api';
-import { messageApi } from '../../services/api/message.api';
 import { authApi } from '../../services/api/auth.api';
 import { disablePush, enablePush, getPushState, type PushState } from '../../services/push';
 import { toast } from 'sonner';
@@ -27,9 +43,21 @@ import BlockedCard from '../settings/BlockedCard';
 import DevicesCard from '../settings/DevicesCard';
 import TwoFactorCard from '../settings/TwoFactorCard';
 import ReadAloudCard from '../settings/ReadAloudCard';
+import AppearancePage from '../settings/AppearancePage';
+import { KeywordsCard, QuietHoursCard, ServerLevelsCard } from '../settings/NotificationPrefsCards';
+import VoiceVideoPage from '../settings/VoiceVideoPage';
 import type { User, FriendRequestLevel } from '../../types';
 
-type Page = 'my-account' | 'profile' | 'notifications' | 'privacy' | 'accessibility';
+type Page =
+  | 'my-account'
+  | 'profile'
+  | 'appearance'
+  | 'chat'
+  | 'voice'
+  | 'notifications'
+  | 'keybinds'
+  | 'privacy'
+  | 'accessibility';
 
 interface Props {
   onClose: () => void;
@@ -61,7 +89,11 @@ export default function UserSettings({ onClose }: Props) {
             {item('profile', 'Profile', <Smile className="w-4 h-4" />)}
           </NavSection>
           <NavSection title="App">
+            {item('appearance', 'Appearance', <Palette className="w-4 h-4" />)}
+            {item('chat', 'Chat', <MessageSquare className="w-4 h-4" />)}
+            {item('voice', 'Voice & Video', <Mic className="w-4 h-4" />)}
             {item('notifications', 'Notifications', <Bell className="w-4 h-4" />)}
+            {item('keybinds', 'Keybinds', <Keyboard className="w-4 h-4" />)}
             {item('privacy', 'Privacy', <Shield className="w-4 h-4" />)}
             {item('accessibility', 'Accessibility', <Volume2 className="w-4 h-4" />)}
           </NavSection>
@@ -74,6 +106,14 @@ export default function UserSettings({ onClose }: Props) {
         <ProfilePage user={user} onUpdate={setUser} />
       ) : page === 'notifications' ? (
         <NotificationsPage user={user} onUpdate={setUser} />
+      ) : page === 'appearance' ? (
+        <AppearancePage />
+      ) : page === 'chat' ? (
+        <ChatPrefsPage />
+      ) : page === 'keybinds' ? (
+        <KeybindsPage />
+      ) : page === 'voice' ? (
+        <VoiceVideoPage />
       ) : page === 'accessibility' ? (
         <Page title="Accessibility" description="Make Camp easier to listen to.">
           <ReadAloudCard />
@@ -91,8 +131,7 @@ function MyAccountPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => 
   const [displayName, setDisplayName] = useState(user.displayName);
   const [avatar, setAvatar] = useState(user.avatar || '');
   const [saving, setSaving] = useState(false);
-  const [uploadingAvatar, setUploadingAvatar] = useState(false);
-  const avatarInputRef = useRef<HTMLInputElement>(null);
+  const avatarPicker = usePicturePicker('avatar', (url) => setAvatar(url));
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -129,31 +168,6 @@ function MyAccountPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => 
       toast.error(msg);
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const fileList = e.target.files;
-    const files = fileList ? Array.from(fileList) : [];
-    e.target.value = '';
-    if (!files.length) return;
-    setUploadingAvatar(true);
-    try {
-      const { attachments } = await messageApi.uploadFiles(files);
-      const img = attachments.find((a) => a.type === 'image');
-      if (img) {
-        setAvatar(img.url);
-      } else {
-        toast.error("That file isn't an image. Pick a PNG, JPG or GIF.");
-      }
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
-      toast.error(msg);
-    } finally {
-      setUploadingAvatar(false);
     }
   };
 
@@ -204,20 +218,14 @@ function MyAccountPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => 
               round
             />
             <div className="flex flex-wrap gap-2">
-              <input
-                ref={avatarInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={handleAvatarUpload}
-              />
+              {avatarPicker.ui}
               <button
-                onClick={() => avatarInputRef.current?.click()}
-                disabled={uploadingAvatar}
+                onClick={avatarPicker.open}
+                disabled={avatarPicker.busy}
                 className="btn-primary text-sm h-9 py-0 inline-flex items-center gap-1.5"
               >
                 <ImagePlus className="w-4 h-4" />
-                {uploadingAvatar ? 'Uploading…' : 'Change avatar'}
+                {avatarPicker.busy ? 'Uploading…' : 'Change avatar'}
               </button>
               {avatar && (
                 <button onClick={() => setAvatar('')} className="btn-secondary text-sm h-9 py-0">
@@ -319,6 +327,7 @@ function MyAccountPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => 
         <TwoFactorCard />
 
         <DevicesCard />
+        <DataExportCard />
 
         <DeleteAccountSection />
       </Page>
@@ -460,8 +469,7 @@ function ProfilePage({ user, onUpdate }: { user: User; onUpdate: (u: User) => vo
   const [activityStatus, setActivityStatus] = useState(user.activityStatus || '');
   const [banner, setBanner] = useState(user.banner || '');
   const [saving, setSaving] = useState(false);
-  const [uploadingBanner, setUploadingBanner] = useState(false);
-  const bannerInputRef = useRef<HTMLInputElement>(null);
+  const bannerPicker = usePicturePicker('banner', (url) => setBanner(url));
 
   useEffect(() => {
     setActivityStatus(user.activityStatus || '');
@@ -493,32 +501,7 @@ function ProfilePage({ user, onUpdate }: { user: User; onUpdate: (u: User) => vo
     }
   };
 
-  const handleBannerUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const fileList = e.target.files;
-    const files = fileList ? Array.from(fileList) : [];
-    e.target.value = '';
-    if (!files.length) return;
-    setUploadingBanner(true);
-    try {
-      const { attachments } = await messageApi.uploadFiles(files);
-      const img = attachments.find((a) => a.type === 'image');
-      if (img) {
-        setBanner(img.url);
-      } else {
-        toast.error("That file isn't an image. Pick a PNG, JPG or GIF.");
-      }
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : (err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Upload failed';
-      toast.error(msg);
-    } finally {
-      setUploadingBanner(false);
-    }
-  };
-
-  const isImage = banner.startsWith('http') || banner.startsWith('data:');
+  const isImage = isPictureValue(banner);
   const previewBanner: React.CSSProperties = isImage
     ? { backgroundImage: `url(${banner})`, backgroundSize: 'cover', backgroundPosition: 'center' }
     : banner
@@ -542,20 +525,14 @@ function ProfilePage({ user, onUpdate }: { user: User; onUpdate: (u: User) => vo
                 ))}
               </div>
               <div className="flex flex-wrap gap-2 items-center">
-                <input
-                  ref={bannerInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={handleBannerUpload}
-                />
+                {bannerPicker.ui}
                 <button
-                  onClick={() => bannerInputRef.current?.click()}
-                  disabled={uploadingBanner}
+                  onClick={bannerPicker.open}
+                  disabled={bannerPicker.busy}
                   className="btn-secondary text-sm h-9 py-0 inline-flex items-center gap-1.5"
                 >
                   <ImagePlus className="w-4 h-4" />
-                  {uploadingBanner ? 'Uploading…' : 'Upload image'}
+                  {bannerPicker.busy ? 'Uploading…' : 'Upload image'}
                 </button>
                 {banner && (
                   <button
@@ -710,15 +687,12 @@ function PrivacyPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => vo
 
 function NotificationsPage({ user, onUpdate }: { user: User; onUpdate: (u: User) => void }) {
   const { requestPermission, disableNotifications } = useNotifications();
-  const servers = useServerStore((s) => s.servers);
 
   useEffect(() => {
     if (user.desktopNotifications === false) {
       setDesktopNotificationsEnabled(false);
     }
   }, [user.desktopNotifications]);
-  const mutedIds = user.mutedServers ?? [];
-  const mutedServers = servers.filter((s) => mutedIds.includes(s._id));
   const [savingNotif, setSavingNotif] = useState(false);
   const [savingSound, setSavingSound] = useState(false);
 
@@ -730,16 +704,6 @@ function NotificationsPage({ user, onUpdate }: { user: User; onUpdate: (u: User)
       : false;
   const isDenied =
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission === 'denied' : false;
-
-  const handleToggleMute = async (serverId: string) => {
-    try {
-      const { mutedServers: next } = await userApi.toggleMuteServer(serverId);
-      onUpdate({ ...user, mutedServers: next });
-      toast.success(next.includes(serverId) ? 'Server muted' : 'Server unmuted');
-    } catch {
-      toast.error("Couldn't save that. Try again.");
-    }
-  };
 
   const handleEnableNotifications = async () => {
     const ok = await requestPermission();
@@ -810,7 +774,7 @@ function NotificationsPage({ user, onUpdate }: { user: User; onUpdate: (u: User)
             description={
               isDenied
                 ? 'Your browser is blocking notifications. Allow them for this site in the browser, then come back.'
-                : 'Show a system notification for mentions, even when Camp is in the background.'
+                : 'Show a system notification for mentions, keywords and DMs while Camp is in the background.'
             }
             control={
               <Switch
@@ -825,39 +789,9 @@ function NotificationsPage({ user, onUpdate }: { user: User; onUpdate: (u: User)
         </div>
       </Card>
 
-      <Card
-        title="Muted servers"
-        description="Muted servers never notify you, not even for @everyone. Mute one from its server menu."
-      >
-        {mutedServers.length === 0 ? (
-          <p className="text-fg-3 text-sm">Nothing muted. Every server can reach you.</p>
-        ) : (
-          <ul className="space-y-1">
-            {mutedServers.map((s) => (
-              <li
-                key={s._id}
-                className="flex items-center justify-between gap-3 px-2 h-12 rounded-lg hover:bg-surface-2 transition-colors"
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <Tile
-                    src={s.icon}
-                    letter={s.name.charAt(0).toUpperCase()}
-                    style={{ background: 'var(--surface-2)', color: 'var(--fg)' }}
-                    size={32}
-                  />
-                  <span className="text-fg text-sm font-medium truncate">{s.name}</span>
-                </span>
-                <button
-                  onClick={() => handleToggleMute(s._id)}
-                  className="h-8 px-3 rounded-lg bg-surface-2 text-fg-2 hover:text-fg hover:bg-raised text-[13px] font-medium cursor-pointer transition-colors"
-                >
-                  Unmute
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+      <ServerLevelsCard user={user} onUpdate={onUpdate} />
+      <KeywordsCard user={user} onUpdate={onUpdate} />
+      <QuietHoursCard user={user} onUpdate={onUpdate} />
     </Page>
   );
 }

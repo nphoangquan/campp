@@ -18,3 +18,16 @@ export function useServerNames() {
     [nicknames]
   );
 }
+
+/** The picture to show for someone in the open server: their server picture, else their own. */
+export function useServerAvatars() {
+  const members = useServerStore((s) => s.members);
+  const pictures = useMemo(
+    () => new Map(members.filter((m) => m.serverAvatar).map((m) => [m._id, m.serverAvatar as string])),
+    [members]
+  );
+  return useCallback(
+    (id: string | undefined, fallback?: string) => (id ? pictures.get(String(id)) : undefined) || fallback || '',
+    [pictures]
+  );
+}

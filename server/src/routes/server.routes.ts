@@ -15,6 +15,7 @@ import {
   getTemplates,
   transferOwnership,
   setMyNickname,
+  setMyServerAvatar,
 } from '../controllers/server.controller';
 import {
   createCategory,
@@ -54,6 +55,7 @@ router.post('/:serverId/leave', leaveServer);
 router.get('/:serverId/members', getServerMembers);
 router.post('/:serverId/transfer-ownership', transferOwnership);
 router.patch('/:serverId/members/me/nickname', setMyNickname);
+router.patch('/:serverId/members/me/avatar', setMyServerAvatar);
 
 // Invites
 router.get('/:serverId/invites', listInvites);
