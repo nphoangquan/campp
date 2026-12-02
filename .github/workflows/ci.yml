@@ -1,7 +1,7 @@
 # ============================================================
 # CI — kiểm tra mọi PR và mọi push lên main / develop
 #
-# Client: lint, type-check, kiểm tra format, build
+# Client: lint, kiểm tra format, build (build tự type-check)
 # Server: lint, type-check, kiểm tra format, test
 # ============================================================
 
@@ -38,9 +38,9 @@ jobs:
 
       - run: npm ci
       - run: npm run lint
-      - run: npm run typecheck
       - run: npm run format:check
-      # prebuild bundles the Twemoji art (scripts/build-emoji.mjs), so this also checks that step
+      # build is `tsc && vite build`, so it type-checks too; prebuild bundles the Twemoji art
+      # (scripts/build-emoji.mjs), so this also checks that step
       - run: npm run build
 
   server:
