@@ -1,14 +1,20 @@
 import { getSocket } from '../socket/socketService';
+import apiClient from '../api/client';
 import { useVoiceStore, type VoiceUser } from '../../stores/useVoiceStore';
 import { toast } from 'sonner';
 import { cameraConstraints, getMic, routeToOutput, useVoiceSettings } from './voiceSettings';
 
-const ICE_SERVERS: RTCConfiguration = {
-  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }],
-};
+/** Fetched when joining (GET /voice/ice): STUN, plus a short-lived TURN login when the server has one */
+let iceConfig: RTCConfiguration = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 
-/** Loudness (0–100, see levelMeter) above which someone counts as speaking */
+/** Loudness (0–100 ≈ dBFS + 100, see levelMeter) above which someone you hear counts as speaking */
 const SPEAKING_LEVEL = 38;
+/**
+ * Automatic sensitivity, like Discord's: speech has to stand this far (dB) above the room's
+ * background noise, and never below AUTO_MIN, so a fan or hiss doesn't keep you "talking".
+ */
+const AUTO_MARGIN = 12;
+const AUTO_MIN = 45;
 /** How long the mic stays open after the voice drops below the sensitivity line */
 const GATE_HOLD_MS = 400;
 const SPEAKING_CHECK_INTERVAL = 100;
@@ -33,6 +39,24 @@ let inputGainNode: GainNode | null = null;
 let inputAudioContext: AudioContext | null = null;
 
 /**
+ * Chrome starts an AudioContext "suspended" when it's made without a recent click (here: after
+ * waiting for the mic prompt). A suspended context outputs silence: the call would send nothing
+ * and every level meter would read 0. Resume it now, and on the next click or key if the
+ * browser still says no.
+ */
+export function wake(ctx: AudioContext): void {
+  if (ctx.state !== 'suspended') return;
+  void ctx.resume().catch(() => {});
+  const retry = () => {
+    void ctx.resume().catch(() => {});
+    window.removeEventListener('pointerdown', retry, true);
+    window.removeEventListener('keydown', retry, true);
+  };
+  window.addEventListener('pointerdown', retry, true);
+  window.addEventListener('keydown', retry, true);
+}
+
+/**
  * Ask for the microphone and route it through the input-gain node into localStream.
  * Returns false when there's no mic or the person said no (they can still listen).
  */
@@ -46,6 +70,7 @@ async function openMic(): Promise<boolean> {
 
   const inputVol = useVoiceStore.getState().inputVolume;
   inputAudioContext = new AudioContext();
+  wake(inputAudioContext);
   const source = inputAudioContext.createMediaStreamSource(rawStream);
   inputGainNode = inputAudioContext.createGain();
   inputGainNode.gain.value = inputVol;
@@ -90,22 +115,50 @@ export async function joinVoiceChannel(
   const socket = getSocket();
   if (!socket) throw new Error('Socket not connected');
 
-  const hasMic = opts.listenOnly ? false : await openMic();
+  const [hasMic] = await Promise.all([
+    opts.listenOnly ? false : openMic(),
+    apiClient
+      .get<RTCConfiguration>('/voice/ice')
+      .then((r) => (iceConfig = r.data))
+      .catch(() => undefined), // keep the last config: most calls connect without TURN
+  ]);
 
   socket.emit(
     'joinVoice',
     channelId,
-    (res: { success: boolean; users?: VoiceUser[]; error?: string; canSpeak?: boolean }) => {
+    (res: {
+      success: boolean;
+      users?: VoiceUser[];
+      error?: string;
+      canSpeak?: boolean;
+      serverMuted?: boolean;
+      serverDeafened?: boolean;
+    }) => {
       if (!res.success) {
         cleanupLocal();
         if (res.error) toast.error(res.error);
         return;
       }
 
-      useVoiceStore.getState().setConnected(channelId, channelName, serverId);
+      const vs = useVoiceStore.getState();
+      vs.setConnected(channelId, channelName, serverId);
+      if (res.serverDeafened) applyServerDeafened(true);
+      else if (vs.selfDeaf) {
+        vs.setDeafened(true);
+        socket.emit('voiceToggleDeafen', true);
+      }
+      if ((vs.selfMute || vs.selfDeaf) && hasMic && res.canSpeak !== false) {
+        vs.setMuted(true);
+        localStream?.getAudioTracks().forEach((t) => (t.enabled = false));
+        socket.emit('voiceToggleMute', true);
+      }
       if (res.canSpeak === false) {
         applySuppressed(true);
-        toast("You can listen here, but you can't speak in this channel.");
+        toast(
+          res.serverMuted
+            ? 'A moderator has server-muted you. You can listen.'
+            : "You can listen here, but you can't speak in this channel."
+        );
       } else if (!hasMic) {
         useVoiceStore.getState().setMuted(true);
         socket.emit('voiceToggleMute', true);
@@ -147,14 +200,41 @@ export async function joinVoiceChannel(
       })
       .catch((err) => console.error('voiceRequestOffer createOffer error:', err));
   });
-  socket.on('voiceSuppressed', ({ suppressed }: { suppressed: boolean }) => {
+  socket.on('voiceSuppressed', ({ suppressed, serverMuted }: { suppressed: boolean; serverMuted?: boolean }) => {
     applySuppressed(suppressed);
-    toast(suppressed ? 'You can no longer speak in this channel.' : 'You can speak again. Unmute when ready.');
+    toast(
+      suppressed
+        ? serverMuted
+          ? 'A moderator server-muted you.'
+          : 'You can no longer speak in this channel.'
+        : 'You can speak again. Unmute when ready.'
+    );
   });
-  socket.on('voiceKicked', ({ channelId: kickedChannelId }: { channelId: string }) => {
+  socket.on('voiceServerDeafened', ({ deafened }: { deafened: boolean }) => {
+    applyServerDeafened(deafened);
+    toast(deafened ? "A moderator server-deafened you: you can't hear the call." : 'You can hear the call again.');
+  });
+  socket.on(
+    'voiceMoved',
+    ({
+      channelId: to,
+      channelName: name,
+      serverId: sid,
+    }: {
+      channelId: string;
+      channelName: string;
+      serverId: string;
+    }) => {
+      toast(`A moderator moved you to ${name}.`);
+      leaveVoiceChannel();
+      void joinVoiceChannel(to, name, sid);
+    }
+  );
+  socket.on('voiceKicked', ({ channelId: kickedChannelId, elsewhere }: { channelId: string; elsewhere?: boolean }) => {
     const store = useVoiceStore.getState();
     if (!store.connected || store.channelId !== kickedChannelId) return;
-    toast.error('You have been kicked from the voice channel');
+    if (elsewhere) toast('You joined voice from another tab or device, so this one left.');
+    else toast.error('You have been kicked from the voice channel');
     leaveVoiceChannel();
   });
 }
@@ -170,6 +250,8 @@ export function leaveVoiceChannel(): void {
     socket.off('voiceRequestOffer');
     socket.off('voiceKicked');
     socket.off('voiceSuppressed');
+    socket.off('voiceServerDeafened');
+    socket.off('voiceMoved');
   }
   window.removeEventListener('keydown', onPttKey, true);
   window.removeEventListener('keyup', onPttKey, true);
@@ -191,6 +273,11 @@ function applySuppressed(suppressed: boolean): void {
 
 export async function toggleMute(): Promise<void> {
   const store = useVoiceStore.getState();
+  if (!store.connected) {
+    // undeafening by unmuting, like Discord
+    store.setSelf(store.selfDeaf ? { selfMute: false, selfDeaf: false } : { selfMute: !store.selfMute });
+    return;
+  }
   if (store.suppressed && store.muted) {
     toast("You don't have permission to speak in this channel.");
     return;
@@ -207,6 +294,7 @@ export async function toggleMute(): Promise<void> {
   }
   const newMuted = !store.muted;
   store.setMuted(newMuted);
+  store.setSelf({ selfMute: newMuted });
 
   if (localStream) {
     localStream.getAudioTracks().forEach((track) => {
@@ -219,8 +307,17 @@ export async function toggleMute(): Promise<void> {
 
 export function toggleDeafen(): void {
   const store = useVoiceStore.getState();
+  if (!store.connected) {
+    store.setSelf({ selfDeaf: !store.selfDeaf });
+    return;
+  }
+  if (store.serverDeafened && store.deafened) {
+    toast('A moderator server-deafened you. Only they can lift it.');
+    return;
+  }
   const newDeafened = !store.deafened;
   store.setDeafened(newDeafened);
+  store.setSelf({ selfDeaf: newDeafened });
 
   if (localStream) {
     localStream.getAudioTracks().forEach((track) => {
@@ -374,19 +471,46 @@ function stopScreenShare(): void {
   }
 }
 
-export function kickVoiceUser(targetSocketId: string): void {
-  getSocket()?.emit('voiceKickUser', { targetSocketId });
+export type VoiceModAction = 'mute' | 'unmute' | 'deafen' | 'undeafen' | 'disconnect' | 'move';
+
+/** Server mute / deafen, disconnect or move someone (the server checks the permission). */
+export function moderateVoice(targetUserId: string, action: VoiceModAction, channelId?: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = getSocket();
+    if (!socket) return resolve(false);
+    socket.emit('voiceModerate', { targetUserId, action, channelId }, (res: { success: boolean; error?: string }) => {
+      if (!res?.success) toast.error(res?.error || "Couldn't do that. Try again.");
+      resolve(!!res?.success);
+    });
+  });
+}
+
+/** Mute someone for yourself only (they still talk to everyone else) */
+export function setLocalMute(userId: string, muted: boolean): void {
+  useVoiceStore.getState().setLocalMute(userId, muted);
+  applyVolumesToRemoteAudios();
+}
+
+/** A moderator's server deafen: you hear nothing and can't undeafen until it's lifted */
+function applyServerDeafened(on: boolean): void {
+  const store = useVoiceStore.getState();
+  store.setServerDeafened(on);
+  if (on !== store.deafened) {
+    store.setDeafened(on);
+    for (const audio of remoteAudios.values()) audio.muted = on;
+    getSocket()?.emit('voiceToggleDeafen', on);
+  }
 }
 
 function applyVolumesToRemoteAudios(): void {
   const store = useVoiceStore.getState();
-  const { masterVolume, userVolumes, channelId, voiceStates } = store;
+  const { masterVolume, userVolumes, localMutes, channelId, voiceStates } = store;
   const participants = channelId ? voiceStates[channelId] || [] : [];
   const socketIdToUserId = new Map(participants.map((p) => [p.socketId, p.userId]));
 
   for (const [socketId, audio] of remoteAudios) {
     const userId = socketIdToUserId.get(socketId);
-    const userVol = userId != null ? (userVolumes[userId] ?? 1) : 1;
+    const userVol = userId == null ? 1 : localMutes[userId] ? 0 : (userVolumes[userId] ?? 1);
     audio.volume = Math.max(0, Math.min(1, masterVolume * userVol));
   }
 }
@@ -462,10 +586,9 @@ export async function restartMic(): Promise<void> {
 }
 
 function stopMicGraph(): void {
-  if (speakingInterval) clearInterval(speakingInterval);
-  speakingInterval = null;
-  audioContext?.close().catch(() => {});
-  audioContext = null;
+  // the meter context keeps running: it also measures the people you hear
+  localMeterSource?.disconnect();
+  localMeterSource = null;
   analyser = null;
   inputAudioContext?.close().catch(() => {});
   inputAudioContext = null;
@@ -493,7 +616,7 @@ function createPeerConnection(targetSocketId: string, isInitiator: boolean): RTC
     peerConnections.get(targetSocketId)!.close();
   }
 
-  const pc = new RTCPeerConnection(ICE_SERVERS);
+  const pc = new RTCPeerConnection(iceConfig);
   peerConnections.set(targetSocketId, pc);
 
   if (localStream) {
@@ -553,6 +676,7 @@ function createPeerConnection(targetSocketId: string, isInitiator: boolean): RTC
 
     if (track.kind === 'audio') {
       const stream = (event.streams && event.streams[0]) || new MediaStream([track]);
+      watchRemote(targetSocketId, stream);
       const audio = new Audio();
       audio.srcObject = stream;
       audio.autoplay = true;
@@ -579,6 +703,7 @@ function createPeerConnection(targetSocketId: string, isInitiator: boolean): RTC
       peerMainStreams.delete(targetSocketId);
       remoteAudios.get(targetSocketId)?.pause();
       remoteAudios.delete(targetSocketId);
+      unwatchRemote(targetSocketId);
       useVoiceStore.getState().setRemoteStream(targetSocketId, null);
       useVoiceStore.getState().setRemoteScreenStream(targetSocketId, null);
     }
@@ -690,58 +815,119 @@ function handleVoiceStateUpdate(data: { channelId: string; users: VoiceUser[] })
       peerMainStreams.delete(socketId);
       remoteAudios.get(socketId)?.pause();
       remoteAudios.delete(socketId);
+      unwatchRemote(socketId);
       useVoiceStore.getState().setRemoteStream(socketId, null);
       useVoiceStore.getState().setRemoteScreenStream(socketId, null);
     }
   }
 }
 
+/** The context the level meters run in (yours and each person you hear) */
+function meterContext(): AudioContext {
+  if (!audioContext) audioContext = new AudioContext();
+  wake(audioContext);
+  return audioContext;
+}
+
+/** People you hear, measured to light them up while they talk (by socket id) */
+const remoteMeters = new Map<
+  string,
+  { source: MediaStreamAudioSourceNode; analyser: AnalyserNode; speaking: boolean }
+>();
+
+function watchRemote(socketId: string, stream: MediaStream): void {
+  unwatchRemote(socketId);
+  const ctx = meterContext();
+  const source = ctx.createMediaStreamSource(stream);
+  const a = ctx.createAnalyser();
+  a.fftSize = 1024;
+  source.connect(a);
+  remoteMeters.set(socketId, { source, analyser: a, speaking: false });
+  startMeterLoop();
+}
+
+function unwatchRemote(socketId: string): void {
+  const m = remoteMeters.get(socketId);
+  if (!m) return;
+  m.source.disconnect();
+  remoteMeters.delete(socketId);
+  if (m.speaking) useVoiceStore.getState().setSpeaking(socketId, false);
+}
+
+const meterBuf = new Float32Array(1024);
+/** Loudness 0–100 (≈ dBFS + 100), the scale the sensitivity setting uses */
+function levelOf(a: AnalyserNode): number {
+  a.getFloatTimeDomainData(meterBuf);
+  let sum = 0;
+  for (const v of meterBuf) sum += v * v;
+  const rms = Math.sqrt(sum / meterBuf.length);
+  return Math.max(0, Math.min(100, (rms > 0 ? 20 * Math.log10(rms) : -100) + 100));
+}
+
+let wasSpeaking = false;
+let lastLoud = 0;
+/** The room's background level, learned while you're quiet (drops at once, creeps up slowly) */
+let noiseFloor = 30;
+
+/**
+ * One 100 ms step of the background estimate: a quieter reading becomes the floor at once; a
+ * louder one raises it slowly (0.5 dB/s), and slower while you're talking (0.3 dB/s), so a
+ * long sentence isn't learned as noise but a fan that starts up still is, after a while.
+ */
+export function nextNoiseFloor(floor: number, level: number, threshold: number): number {
+  if (level < floor) return level;
+  return Math.min(floor + (level < threshold ? 0.05 : 0.03), level);
+}
+let localMeterSource: MediaStreamAudioSourceNode | null = null;
+
 function startSpeakingDetection(micStream: MediaStream): void {
   if (!micStream) return;
-
-  audioContext = new AudioContext();
-  const source = audioContext.createMediaStreamSource(micStream);
-  analyser = audioContext.createAnalyser();
+  const ctx = meterContext();
+  localMeterSource = ctx.createMediaStreamSource(micStream);
+  analyser = ctx.createAnalyser();
   analyser.fftSize = 1024;
-  source.connect(analyser);
+  localMeterSource.connect(analyser);
+  wasSpeaking = false;
+  startMeterLoop();
+}
 
-  const buf = new Float32Array(analyser.fftSize);
-  const { setSpeaking } = useVoiceStore.getState();
-  const userId = getSocket()?.id;
-
-  let wasSpeaking = false;
-  let lastLoud = 0;
-
-  // Every tick: how loud the mic is, whether the gate lets it through (sensitivity or
-  // push-to-talk), and whether to show me as speaking.
+/**
+ * Every tick: how loud your mic is, whether the gate lets it through (sensitivity or
+ * push-to-talk), whether you're speaking; and who of the people you hear is speaking.
+ */
+function startMeterLoop(): void {
+  if (speakingInterval) return;
   speakingInterval = setInterval(() => {
-    if (!analyser) return;
-    analyser.getFloatTimeDomainData(buf);
-    let sum = 0;
-    for (const v of buf) sum += v * v;
-    const rms = Math.sqrt(sum / buf.length);
-    const level = Math.max(0, Math.min(100, (rms > 0 ? 20 * Math.log10(rms) : -100) + 100));
-
-    const settings = useVoiceSettings.getState();
-    const now = Date.now();
-    let open: boolean;
-    if (settings.mode === 'ptt') open = pttHeld;
-    else if (settings.sensitivity === 'auto') open = true;
-    else {
-      if (level >= settings.sensitivity) lastLoud = now;
-      open = now - lastLoud < GATE_HOLD_MS;
+    const store = useVoiceStore.getState();
+    if (analyser) {
+      // what others actually get: the mic level after your input volume (0% = silence)
+      const level = levelOf(analyser) + 20 * Math.log10(Math.max(store.inputVolume, 1e-4));
+      const settings = useVoiceSettings.getState();
+      const threshold =
+        settings.sensitivity === 'auto' ? Math.max(noiseFloor + AUTO_MARGIN, AUTO_MIN) : settings.sensitivity;
+      noiseFloor = nextNoiseFloor(noiseFloor, level, threshold);
+      const now = Date.now();
+      if (level >= threshold) lastLoud = now;
+      const loud = now - lastLoud < GATE_HOLD_MS; // held a moment so word endings aren't clipped
+      // the gate decides what is sent: push-to-talk, or loud enough to be speech
+      const open = settings.mode === 'ptt' ? pttHeld : loud;
+      if (open !== gateOpen) {
+        gateOpen = open;
+        applyGain();
+      }
+      const isSpeaking = open && loud && !store.muted;
+      const me = getSocket()?.id;
+      if (isSpeaking !== wasSpeaking && me) {
+        wasSpeaking = isSpeaking;
+        store.setSpeaking(me, isSpeaking);
+      }
     }
-    if (open !== gateOpen) {
-      gateOpen = open;
-      applyGain();
-    }
-
-    const threshold =
-      settings.mode === 'voice' && settings.sensitivity !== 'auto' ? settings.sensitivity : SPEAKING_LEVEL;
-    const isSpeaking = open && !useVoiceStore.getState().muted && level >= Math.min(threshold, SPEAKING_LEVEL + 10);
-    if (isSpeaking !== wasSpeaking) {
-      wasSpeaking = isSpeaking;
-      if (userId) setSpeaking(userId, isSpeaking);
+    for (const [socketId, m] of remoteMeters) {
+      const speaking = levelOf(m.analyser) >= SPEAKING_LEVEL;
+      if (speaking !== m.speaking) {
+        m.speaking = speaking;
+        store.setSpeaking(socketId, speaking);
+      }
     }
   }, SPEAKING_CHECK_INTERVAL);
 }
@@ -786,6 +972,7 @@ function cleanupLocal(): void {
 }
 
 function cleanupAll(): void {
+  for (const id of [...remoteMeters.keys()]) unwatchRemote(id);
   cleanupLocal();
 
   for (const pc of peerConnections.values()) {

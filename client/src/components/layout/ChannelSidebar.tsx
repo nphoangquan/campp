@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useRef } from 'react';
+import SidebarResizer, { useSidebarWidth } from './SidebarResizer';
 import { isPictureValue } from '../../utils/picture';
 import { matches } from '../../utils/keybinds';
 import { MARK_SERVER_READ_EVENT } from './hotkeyEvents';
@@ -46,10 +47,7 @@ import { userApi } from '../../services/api/user.api';
 import { getSocket } from '../../services/socket/socketService';
 import { joinVoiceChannel } from '../../services/voice/webrtcService';
 import { toast } from 'sonner';
-import ServerSettings from './ServerSettings';
-import UserSettings from './UserSettings';
-import VoicePanel from '../voice/VoicePanel';
-import UserVolumeContextMenu from '../voice/UserVolumeContextMenu';
+import VoiceUserMenu, { type VoiceUserMenuTarget } from '../voice/VoiceUserMenu';
 import type { Channel, Category } from '../../types';
 import { Permissions } from '../../types';
 
@@ -74,6 +72,10 @@ import { AnyEmoji } from '../emoji/Emoji';
 import { copyText, openContextMenu, openMenuAt, type MenuSpec } from '../ui/CampMenu';
 import { safetyApi } from '../../services/api/safety.api';
 import type { Page as SettingsPage } from './ServerSettings';
+
+// settings open rarely: loaded on first use
+const ServerSettings = lazy(() => import('./ServerSettings'));
+const UserSettings = lazy(() => import('./UserSettings'));
 
 const SLOW_MODE_OPTIONS: [number, string][] = [
   [0, 'Off'],
@@ -116,7 +118,7 @@ export default function ChannelSidebar({
     members,
     unreadCounts,
   } = useServerStore();
-  const { voiceStates, connected: voiceConnected, channelId: voiceChannelId } = useVoiceStore();
+  const { voiceStates, channelId: voiceChannelId, speakingUsers } = useVoiceStore();
   // Collapsed categories and the "unread only" filter are remembered per server, per browser
   const collapseKey = `camp-collapsed:${currentServer?._id}`;
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(new Set());
@@ -143,6 +145,7 @@ export default function ChannelSidebar({
   const [catPermTarget, setCatPermTarget] = useState<Category | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const showUserSettings = useUIStore((s) => s.showUserSettings);
+  const sidebarWidth = useSidebarWidth((s) => s.width);
   const setShowUserSettings = useUIStore((s) => s.setShowUserSettings);
 
   // Create channel modal
@@ -192,12 +195,7 @@ export default function ChannelSidebar({
   );
 
   // User volume context menu (for voice participants in sidebar)
-  const [userVolumeMenu, setUserVolumeMenu] = useState<{
-    userId: string;
-    displayName: string;
-    x: number;
-    y: number;
-  } | null>(null);
+  const [userVolumeMenu, setUserVolumeMenu] = useState<VoiceUserMenuTarget | null>(null);
 
   // Edit channel/category
   const [editTarget, setEditTarget] = useState<{
@@ -206,10 +204,13 @@ export default function ChannelSidebar({
     name: string;
     topic?: string;
     slowModeSeconds?: number;
+    /** voice channels only */
+    userLimit?: number;
   } | null>(null);
   const [editName, setEditName] = useState('');
   const [editTopic, setEditTopic] = useState('');
   const [editSlow, setEditSlow] = useState(0);
+  const [editLimit, setEditLimit] = useState(0);
 
   // Server header dropdown
   const [showServerMenu, setShowServerMenu] = useState(false);
@@ -572,10 +573,12 @@ export default function ChannelSidebar({
       name: ch.name,
       topic: ch.topic,
       slowModeSeconds: ch.slowModeSeconds ?? 0,
+      userLimit: ch.type === 'voice' ? (ch.userLimit ?? 0) : undefined,
     });
     setEditName(ch.name);
     setEditTopic(ch.topic || '');
     setEditSlow(ch.slowModeSeconds ?? 0);
+    setEditLimit(ch.userLimit ?? 0);
   };
 
   const refreshChannels = async () => {
@@ -616,6 +619,7 @@ export default function ChannelSidebar({
         name: editName.trim().toLowerCase().replace(/\s+/g, '-'),
         topic: editTopic.trim() || undefined,
         slowModeSeconds: editSlow,
+        ...(editTarget.userLimit !== undefined ? { userLimit: editLimit } : {}),
       });
       await refreshChannels();
       toast.success('Channel saved');
@@ -707,6 +711,14 @@ export default function ChannelSidebar({
               )}
             </span>
             <span className="truncate flex-1">{channel.name}</span>
+            {isVoice && (channel.userLimit ?? 0) > 0 && (
+              <span
+                className="shrink-0 h-[18px] px-1.5 rounded-md bg-surface-2 text-fg-3 text-[11px] font-semibold tabular-nums flex items-center"
+                aria-label={`${voiceParticipants.length} of ${channel.userLimit} people`}
+              >
+                {String(voiceParticipants.length).padStart(2, '0')}/{String(channel.userLimit).padStart(2, '0')}
+              </span>
+            )}
             {!isVoice && (unreadCounts[channel._id] ?? 0) > 0 ? (
               <span
                 aria-hidden="true"
@@ -738,30 +750,31 @@ export default function ChannelSidebar({
         {isVoice && voiceParticipants.length > 0 && (
           <div className="ml-6 mt-0.5 mb-1.5 pl-2 border-l border-line space-y-px">
             {voiceParticipants.map((p) => {
-              const isSelf = p.userId === user?._id;
               return (
                 <div
                   key={p.userId}
                   className="flex items-center gap-2 px-2 h-7 rounded-lg hover:bg-surface-2 transition-colors cursor-pointer"
-                  onContextMenu={
-                    !isSelf
-                      ? (e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          setUserVolumeMenu({
-                            userId: p.userId,
-                            displayName: p.displayName,
-                            x: e.clientX,
-                            y: e.clientY,
-                          });
-                        }
-                      : undefined
-                  }
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setUserVolumeMenu({
+                      userId: p.userId,
+                      displayName: p.displayName,
+                      channelId: channel._id,
+                      x: e.clientX,
+                      y: e.clientY,
+                    });
+                  }}
                 >
                   <div className="relative">
                     <div
                       style={avatarStyle(p.userId)}
-                      className={`w-5 h-5 rounded-full flex items-center justify-center overflow-hidden shrink-0 ${p.muted ? 'opacity-60' : ''}`}
+                      className={`w-5 h-5 rounded-full flex items-center justify-center overflow-hidden shrink-0 transition-shadow ${p.muted ? 'opacity-60' : ''} ${
+                        // talking right now (measured by your own call, so only while you're in it)
+                        speakingUsers.has(p.socketId) || speakingUsers.has(p.userId)
+                          ? 'ring-2 ring-online ring-offset-1 ring-offset-[var(--surface)]'
+                          : ''
+                      }`}
                     >
                       {p.avatar ? (
                         <img src={p.avatar} alt="" className="w-full h-full object-cover" />
@@ -796,8 +809,10 @@ export default function ChannelSidebar({
 
   return (
     <div
-      className={`${fill ? 'flex-1 min-w-0 rounded-tl-2xl overflow-hidden' : 'w-60 shrink-0'} h-full bg-surface flex flex-col`}
+      className={`${fill ? 'flex-1 min-w-0 rounded-tl-2xl overflow-hidden' : 'shrink-0'} relative h-full bg-surface flex flex-col`}
+      style={fill ? undefined : { width: sidebarWidth }}
     >
+      {!fill && <SidebarResizer />}
       {hasBanner && (
         <div className="w-full h-24 shrink-0 overflow-hidden">
           {isBannerImage ? (
@@ -1143,10 +1158,7 @@ export default function ChannelSidebar({
         )}
       </div>
 
-      {/* Voice panel */}
-      {voiceConnected && <VoicePanel callVisible={callVisible} onOpen={onReopenVoicePanel} />}
-
-      <UserBar onLogout={onLogout} />
+      <UserBar onLogout={onLogout} overRail={!fill} callVisible={callVisible} onOpenCall={onReopenVoicePanel} />
 
       {/* Create Channel Modal */}
       {showCreateChannel &&
@@ -1443,6 +1455,30 @@ export default function ChannelSidebar({
                         </p>
                       </>
                     )}
+                    {editTarget.userLimit !== undefined && (
+                      <>
+                        <label
+                          htmlFor="edit-user-limit"
+                          className="block text-[11px] font-semibold text-fg-3 uppercase tracking-[0.08em] mt-4 mb-1.5"
+                        >
+                          User limit
+                        </label>
+                        <Select
+                          id="edit-user-limit"
+                          ariaLabel="User limit"
+                          value={editLimit}
+                          onChange={setEditLimit}
+                          options={[
+                            { value: 0, label: 'No limit (up to 8)' },
+                            ...[2, 3, 4, 5, 6, 7].map((n) => ({ value: n, label: `${n} people` })),
+                          ]}
+                        />
+                        <p className="text-fg-4 text-xs mt-1.5">
+                          Most people in the call at once. People with Move Members can still join. A call holds 8 at
+                          most.
+                        </p>
+                      </>
+                    )}
                   </>
                 )}
               </div>
@@ -1463,7 +1499,8 @@ export default function ChannelSidebar({
                       : !editName.trim() ||
                         (editName.trim() === editTarget.name &&
                           editTopic.trim() === (editTarget.topic || '') &&
-                          editSlow === (editTarget.slowModeSeconds ?? 0))
+                          editSlow === (editTarget.slowModeSeconds ?? 0) &&
+                          editLimit === (editTarget.userLimit ?? 0))
                   }
                   className="btn-primary text-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
@@ -1592,26 +1629,24 @@ export default function ChannelSidebar({
           document.body
         )}
 
-      {userVolumeMenu && (
-        <UserVolumeContextMenu
-          userId={userVolumeMenu.userId}
-          displayName={userVolumeMenu.displayName}
-          x={userVolumeMenu.x}
-          y={userVolumeMenu.y}
-          onClose={() => setUserVolumeMenu(null)}
-        />
-      )}
+      {userVolumeMenu && <VoiceUserMenu target={userVolumeMenu} onClose={() => setUserVolumeMenu(null)} />}
 
       {showSettings && (
-        <ServerSettings
-          initialPage={settingsPage}
-          onClose={() => {
-            setShowSettings(false);
-            setSettingsPage(undefined);
-          }}
-        />
+        <Suspense fallback={null}>
+          <ServerSettings
+            initialPage={settingsPage}
+            onClose={() => {
+              setShowSettings(false);
+              setSettingsPage(undefined);
+            }}
+          />
+        </Suspense>
       )}
-      {showUserSettings && <UserSettings onClose={() => setShowUserSettings(false)} />}
+      {showUserSettings && (
+        <Suspense fallback={null}>
+          <UserSettings onClose={() => setShowUserSettings(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

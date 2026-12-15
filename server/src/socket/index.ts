@@ -83,7 +83,7 @@ export function initSocket(io: Server): void {
 
     // Disconnect cleanup
     socket.on('disconnect', async () => {
-      handleVoiceDisconnect(io, userId);
+      handleVoiceDisconnect(io, userId, socket.id);
       await handlePresenceDisconnect(io, socket, userId);
     });
 

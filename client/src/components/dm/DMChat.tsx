@@ -667,6 +667,8 @@ function AttachmentList({
               key={i}
               src={att.thumb || att.url}
               alt={att.name}
+              loading="lazy"
+              decoding="async"
               style={pictureBox(att, 400, 300)}
               onClick={() => onOpenImage(att)}
               className="max-w-[400px] max-h-[300px] object-cover rounded-xl cursor-pointer hover:brightness-105 transition-all"

@@ -25,6 +25,11 @@ ARG VITE_API_URL=/api
 ARG VITE_SOCKET_URL=
 ENV VITE_API_URL=$VITE_API_URL
 ENV VITE_SOCKET_URL=$VITE_SOCKET_URL
+# Báo lỗi Sentry (docs/monitoring.md); để trống = tắt
+ARG VITE_SENTRY_DSN=
+ARG VITE_SENTRY_RELEASE=
+ENV VITE_SENTRY_DSN=$VITE_SENTRY_DSN
+ENV VITE_SENTRY_RELEASE=$VITE_SENTRY_RELEASE
 
 # Build React → file tĩnh (HTML, JS, CSS) trong dist/
 RUN npm run build
@@ -41,6 +46,13 @@ COPY --from=build /app/dist /usr/share/nginx/html
 # - SPA routing: mọi path → index.html (để React Router xử lý)
 # - Proxy /api → backend container
 # - Proxy /socket.io → backend container (WebSocket)
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Chép làm template: lúc chạy, image nginx thay ${CSP_*} bằng biến môi trường rồi ghi ra
+# /etc/nginx/conf.d/default.conf. Chỉ thay biến CSP_*, nên $uri, $host... của nginx giữ nguyên.
+COPY nginx.conf /etc/nginx/templates/default.conf.template
+ENV NGINX_ENVSUBST_FILTER=^CSP_
+# Nguồn thêm cho CSP (nơi lưu file, Sentry); để trống khi mọi thứ cùng domain
+ENV CSP_EXTRA_ORIGINS=
+# Thêm bản ws:// / wss:// của các nguồn trên (socket), chạy trước bước điền biến
+COPY --chmod=755 csp-origins.envsh /docker-entrypoint.d/19-csp-origins.envsh
 
 EXPOSE 80

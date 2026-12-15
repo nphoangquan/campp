@@ -1,4 +1,5 @@
 import { Server, Socket } from 'socket.io';
+import { Conversation } from '../../models/Conversation';
 import { User } from '../../models/User';
 
 export function registerPresenceHandlers(io: Server, socket: Socket, userId: string): void {
@@ -16,27 +17,45 @@ export function registerPresenceHandlers(io: Server, socket: Socket, userId: str
     const updates: { status: string; invisibleMode?: boolean } = { status };
     updates.invisibleMode = status === 'invisible';
     await User.findByIdAndUpdate(userId, updates).catch(() => null);
+    const rooms = await presenceRooms(userId);
+    const self = `user:${userId}`;
     if (status === 'invisible') {
-      socket.broadcast.emit('userStatusChanged', { userId, status: 'offline' });
-      socket.emit('initialStatus', { status: 'invisible' });
-    } else {
-      io.emit('userStatusChanged', { userId, status });
-      socket.emit('initialStatus', { status });
+      // everyone else sees you offline; your own tabs (also in those rooms) must not
+      if (rooms.length) io.to(rooms).except(self).emit('userStatusChanged', { userId, status: 'offline' });
+    } else if (rooms.length) {
+      io.to(rooms).emit('userStatusChanged', { userId, status });
     }
+    io.to(self).emit('initialStatus', { status }); // every tab of yours follows the change
   });
+}
+
+/**
+ * Who sees someone's status: their servers, friends and DM partners. Not the whole app: one
+ * status change used to go to every connected person.
+ */
+export async function presenceRooms(userId: string): Promise<string[]> {
+  const [user, partners] = await Promise.all([
+    User.findById(userId).select('servers friends').lean(),
+    Conversation.find({ participants: userId }).distinct('participants'),
+  ]);
+  const people = new Set([...(user?.friends ?? []), ...partners].map(String));
+  people.delete(userId);
+  return [...(user?.servers ?? []).map((s) => `server:${String(s)}`), ...[...people].map((id) => `user:${id}`)];
 }
 
 export async function handlePresenceConnect(io: Server, socket: Socket, userId: string): Promise<void> {
   const user = await User.findById(userId).catch(() => null);
   const isInvisible = user?.invisibleMode === true;
 
+  const rooms = await presenceRooms(userId);
   if (isInvisible) {
     await User.findByIdAndUpdate(userId, { status: 'invisible' }).catch(() => null);
-    socket.broadcast.emit('userStatusChanged', { userId, status: 'offline' });
+    if (rooms.length)
+      socket.to(rooms).except(`user:${userId}`).emit('userStatusChanged', { userId, status: 'offline' });
     socket.emit('initialStatus', { status: 'invisible' });
   } else {
     await User.findByIdAndUpdate(userId, { status: 'online' }).catch(() => null);
-    io.emit('userStatusChanged', { userId, status: 'online' });
+    if (rooms.length) io.to(rooms).emit('userStatusChanged', { userId, status: 'online' });
     socket.emit('initialStatus', { status: 'online' });
   }
 
@@ -52,5 +71,6 @@ export async function handlePresenceDisconnect(io: Server, socket: Socket, userI
   // still connected elsewhere (another tab, or a reload that reconnected first): stay as you are
   if ((await io.in(`user:${userId}`).fetchSockets()).length) return;
   await User.findByIdAndUpdate(userId, { status: 'offline' }).catch(() => null);
-  socket.broadcast.emit('userStatusChanged', { userId, status: 'offline' });
+  const rooms = await presenceRooms(userId);
+  if (rooms.length) socket.to(rooms).emit('userStatusChanged', { userId, status: 'offline' });
 }

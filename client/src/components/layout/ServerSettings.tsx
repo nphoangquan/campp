@@ -140,7 +140,9 @@ const PERMISSION_DESCRIPTIONS: Record<number, string> = {
   [Permissions.READ_MESSAGES]: 'See channels and read their messages. Channels can override this.',
   [Permissions.ATTACH_FILES]: 'Upload files and media in messages.',
   [Permissions.ADD_REACTIONS]: 'Add emoji reactions to messages.',
-  [Permissions.MUTE_MEMBERS]: 'Temporarily mute members in the server.',
+  [Permissions.MUTE_MEMBERS]: 'Time out members, and server-mute them in voice.',
+  [Permissions.DEAFEN_MEMBERS]: 'Server-deafen people in voice so they hear nothing.',
+  [Permissions.MOVE_MEMBERS]: 'Disconnect people from voice, move them between voice channels, join full ones.',
 };
 
 interface Props {

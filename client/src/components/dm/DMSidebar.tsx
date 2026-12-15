@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import SidebarResizer, { useSidebarWidth } from '../layout/SidebarResizer';
 import { Users, X, Search, ChevronRight, MessageSquare, CheckCheck, Copy, Ban, Fingerprint } from '../ui/icons';
 import { useDMStore } from '../../stores/useDMStore';
 import { useAuthStore } from '../../stores/useAuthStore';
@@ -7,7 +8,6 @@ import { dmApi } from '../../services/api/dm.api';
 import { friendApi } from '../../services/api/friend.api';
 import InboxButton from '../ui/InboxButton';
 import { formatDistanceToNowStrict } from 'date-fns';
-import UserSettings from '../layout/UserSettings';
 import UserBar from '../layout/UserBar';
 import StatusDot from '../ui/StatusDot';
 import { avatarStyle } from '../../utils/identity';
@@ -15,6 +15,9 @@ import { copyText, openContextMenu, type MenuSpec } from '../ui/CampMenu';
 import { safetyApi } from '../../services/api/safety.api';
 import { getSocket } from '../../services/socket/socketService';
 import { toast } from 'sonner';
+
+// settings open rarely: loaded on first use
+const UserSettings = lazy(() => import('../layout/UserSettings'));
 
 interface Props {
   view: 'friends' | 'dm' | 'conversation';
@@ -39,6 +42,7 @@ export default function DMSidebar({
   const { conversations, setConversations, incoming, friends, setFriends } = useDMStore();
   const user = useAuthStore((s) => s.user);
   const showUserSettings = useUIStore((s) => s.showUserSettings);
+  const sidebarWidth = useSidebarWidth((s) => s.width);
   const setShowUserSettings = useUIStore((s) => s.setShowUserSettings);
   const [query, setQuery] = useState('');
   const [loaded, setLoaded] = useState(false);
@@ -141,7 +145,11 @@ export default function DMSidebar({
     : conversations;
 
   return (
-    <div className={`${fill ? 'flex-1 min-w-0 rounded-tl-2xl' : 'w-60 shrink-0'} h-full bg-surface flex flex-col`}>
+    <div
+      className={`${fill ? 'flex-1 min-w-0 rounded-tl-2xl' : 'shrink-0'} relative h-full bg-surface flex flex-col`}
+      style={fill ? undefined : { width: sidebarWidth }}
+    >
+      {!fill && <SidebarResizer />}
       {fill && (
         <div className="h-14 pl-4 pr-2 flex items-center gap-2 shrink-0">
           <h1 className="text-fg text-[20px] font-bold tracking-[-0.02em]">Messages</h1>
@@ -328,8 +336,12 @@ export default function DMSidebar({
         )}
       </div>
 
-      <UserBar onLogout={onLogout} />
-      {showUserSettings && <UserSettings onClose={() => setShowUserSettings(false)} />}
+      <UserBar onLogout={onLogout} overRail={!fill} />
+      {showUserSettings && (
+        <Suspense fallback={null}>
+          <UserSettings onClose={() => setShowUserSettings(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

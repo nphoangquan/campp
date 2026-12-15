@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
-import { Check, Folder, Hash, Lock, Volume2, X } from '../ui/icons';
+import { Check, Folder, Hash, Lock, Minus, Volume2, X } from '../ui/icons';
+import { useServerStore } from '../../stores/useServerStore';
 import { Switch } from '../settings/kit';
 import { rolesFor } from '../../hooks/usePermissions';
 import { serverApi } from '../../services/api/server.api';
@@ -31,6 +32,9 @@ const CHANNEL_PERMS: Record<'text' | 'voice' | 'category', { bit: number; hint: 
     { bit: Permissions.CONNECT_VOICE, hint: 'Join the call.' },
     { bit: Permissions.SPEAK_VOICE, hint: 'Talk once joined.' },
     { bit: Permissions.VIDEO_VOICE, hint: 'Turn on camera or share screen.' },
+    { bit: Permissions.MUTE_MEMBERS, hint: 'Server-mute people in the call.' },
+    { bit: Permissions.DEAFEN_MEMBERS, hint: 'Server-deafen people in the call.' },
+    { bit: Permissions.MOVE_MEMBERS, hint: 'Disconnect or move people, and join when it is full.' },
   ],
   // A category can set anything its text and voice channels can
   category: [
@@ -43,19 +47,25 @@ const CHANNEL_PERMS: Record<'text' | 'voice' | 'category', { bit: number; hint: 
     { bit: Permissions.CONNECT_VOICE, hint: 'Join its voice rooms.' },
     { bit: Permissions.SPEAK_VOICE, hint: 'Talk in its voice rooms.' },
     { bit: Permissions.VIDEO_VOICE, hint: 'Use camera or screen share in its voice rooms.' },
+    { bit: Permissions.MUTE_MEMBERS, hint: 'Server-mute people in the call.' },
+    { bit: Permissions.DEAFEN_MEMBERS, hint: 'Server-deafen people in the call.' },
+    { bit: Permissions.MOVE_MEMBERS, hint: 'Disconnect or move people, and join when it is full.' },
   ],
 };
 
 /** Same overrides regardless of order: a channel "synced" with its category. */
 export function sameOverrides(a: PermissionOverride[] = [], b: PermissionOverride[] = []): boolean {
   if (a.length !== b.length) return false;
-  const key = (o: PermissionOverride) => `${String(o.roleId)}:${o.allow}:${o.deny}`;
+  const key = (o: PermissionOverride) => `${o.member ? 'm' : 'r'}:${String(o.roleId)}:${o.allow}:${o.deny}`;
   const set = new Set(a.map(key));
   return b.every((o) => set.has(key(o)));
 }
 
 type State = 'deny' | 'inherit' | 'allow';
+/** Keyed by role id, or "m:<userId>" for one person (a member override, which beats role ones) */
 type Draft = Record<string, { allow: number; deny: number }>;
+const MEMBER = 'm:';
+const isMemberKey = (k: string) => k.startsWith(MEMBER);
 
 const isEveryone = (r: Role) => r.isSystemRole && r.type === 'member';
 const roleLabel = (r: Role) => (isEveryone(r) ? 'Everyone' : r.name);
@@ -66,7 +76,9 @@ export function isPrivateChannel(
   everyoneRoleId: string | null | undefined
 ): boolean {
   if (!everyoneRoleId) return false;
-  return !!channel.permissionOverrides?.some((o) => String(o.roleId) === everyoneRoleId && (o.deny & VIEW) !== 0);
+  return !!channel.permissionOverrides?.some(
+    (o) => !o.member && String(o.roleId) === everyoneRoleId && (o.deny & VIEW) !== 0
+  );
 }
 
 /** The server's Member role id (Discord's @everyone), for lock icons. */
@@ -87,7 +99,8 @@ export function useEveryoneRoleId(serverId: string | undefined): string | null {
 
 function toDraft(channel: { permissionOverrides?: PermissionOverride[] }): Draft {
   const d: Draft = {};
-  for (const o of channel.permissionOverrides ?? []) d[String(o.roleId)] = { allow: o.allow, deny: o.deny };
+  for (const o of channel.permissionOverrides ?? [])
+    d[(o.member ? MEMBER : '') + String(o.roleId)] = { allow: o.allow, deny: o.deny };
   return d;
 }
 
@@ -147,6 +160,8 @@ export default function ChannelPermissionsDialog({
   const [draft, setDraft] = useState<Draft>(() => toDraft(channel));
   const [selected, setSelected] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const members = useServerStore((s) => s.members);
+  const ownerId = useServerStore((s) => s.currentServer?.ownerId);
   const initial = useMemo(() => toDraft(channel), [channel]);
   const kind = isCategory ? 'category' : channel.type === 'voice' ? 'voice' : 'text';
   const synced =
@@ -197,7 +212,11 @@ export default function ChannelPermissionsDialog({
     try {
       const overrides: PermissionOverride[] = Object.entries(draft)
         .filter(([, o]) => o.allow || o.deny)
-        .map(([roleId, o]) => ({ roleId, allow: o.allow, deny: o.deny }));
+        .map(([k, o]) =>
+          isMemberKey(k)
+            ? { roleId: k.slice(MEMBER.length), member: true, allow: o.allow, deny: o.deny }
+            : { roleId: k, allow: o.allow, deny: o.deny }
+        );
       if (isCategory) {
         const r = await serverApi.updateCategoryPermissions(channel._id, overrides);
         toast.success(
@@ -219,6 +238,22 @@ export default function ChannelPermissionsDialog({
 
   const ChannelIcon = isCategory ? Folder : channel.type === 'voice' ? Volume2 : Hash;
   const sel = roles?.find((r) => r._id === selected) ?? null;
+  // people with their own entry here, plus anyone just added
+  const nameOf = (id: string) => {
+    const m = members.find((x) => x._id === id);
+    return m ? m.nickname || m.displayName : 'Someone who left';
+  };
+  const people = Object.keys(draft)
+    .filter(isMemberKey)
+    .map((k) => k.slice(MEMBER.length));
+  const addable = members.filter((m) => !people.includes(m._id) && m._id !== ownerId);
+  const addPerson = (id: string, bit?: number) => {
+    setDraft((d) =>
+      bit ? setState(d, MEMBER + id, bit, 'allow') : { ...d, [MEMBER + id]: d[MEMBER + id] ?? { allow: 0, deny: 0 } }
+    );
+    setSelected(MEMBER + id);
+  };
+  const selPerson = selected && isMemberKey(selected) ? selected : null;
 
   return createPortal(
     <div
@@ -298,7 +333,7 @@ export default function ChannelPermissionsDialog({
                       {isCategory ? 'Private category' : 'Private channel'}
                     </p>
                     <p className="text-fg-3 text-[13px]">
-                      Only the roles you pick can see it. Admins and the owner always can.
+                      Only the roles and people you pick can see it. Admins and the owner always can.
                     </p>
                   </div>
                   <Switch checked={isPrivate} onChange={setPrivate} label="Private channel" disabled={!everyone} />
@@ -342,7 +377,36 @@ export default function ChannelPermissionsDialog({
                             </li>
                           );
                         })}
+                      {people
+                        .filter((id) => stateOf(draft, MEMBER + id, VIEW) === 'allow')
+                        .map((id) => (
+                          <li key={id}>
+                            <label className="flex items-center gap-3 h-10 px-2 rounded-lg cursor-pointer hover:bg-surface">
+                              <input
+                                type="checkbox"
+                                checked
+                                onChange={() => setDraft((d) => setState(d, MEMBER + id, VIEW, 'inherit'))}
+                                className="peer sr-only"
+                              />
+                              <span
+                                aria-hidden="true"
+                                className="w-[18px] h-[18px] rounded-md flex items-center justify-center shrink-0 bg-fg text-bg peer-focus-visible:ring-2 peer-focus-visible:ring-link"
+                              >
+                                <Check className="w-3 h-3" />
+                              </span>
+                              <span className="flex-1 min-w-0 text-sm text-fg truncate">{nameOf(id)}</span>
+                              <span className="text-xs text-fg-3">Person</span>
+                            </label>
+                          </li>
+                        ))}
                     </ul>
+                    {addable.length > 0 && (
+                      <PersonPicker
+                        people={addable}
+                        label="Add a person who can see it"
+                        onPick={(id) => addPerson(id, VIEW)}
+                      />
+                    )}
                   </div>
                 )}
               </section>
@@ -381,7 +445,43 @@ export default function ChannelPermissionsDialog({
                       </button>
                     );
                   })}
+                  {people.map((id) => (
+                    <button
+                      key={id}
+                      role="tab"
+                      aria-selected={selected === MEMBER + id}
+                      onClick={() => setSelected(MEMBER + id)}
+                      className={`h-8 px-3 rounded-full text-[13px] font-medium inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                        selected === MEMBER + id
+                          ? 'bg-fg text-bg'
+                          : 'bg-surface-2 text-fg-2 hover:text-fg hover:bg-raised'
+                      }`}
+                    >
+                      @{nameOf(id)}
+                    </button>
+                  ))}
                 </div>
+                {addable.length > 0 && (
+                  <PersonPicker people={addable} label="Add a person" onPick={(id) => addPerson(id)} />
+                )}
+
+                {selPerson && (
+                  <ul className="rounded-xl bg-surface-2 divide-y divide-line mt-2">
+                    {CHANNEL_PERMS[kind].map(({ bit, hint }) => (
+                      <li key={bit} className="flex items-center gap-3 px-4 py-2.5">
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm text-fg font-medium">{PERMISSION_LABELS[bit]}</p>
+                          <p className="text-xs text-fg-3">{hint}</p>
+                        </div>
+                        <TriState
+                          value={stateOf(draft, selPerson, bit)}
+                          label={`${PERMISSION_LABELS[bit]} for ${nameOf(selPerson.slice(MEMBER.length))}`}
+                          onChange={(s) => setDraft((d) => setState(d, selPerson, bit, s))}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
 
                 {sel &&
                   (isAdminRole(sel) ? (
@@ -410,8 +510,8 @@ export default function ChannelPermissionsDialog({
                     </ul>
                   ))}
                 <p className="text-xs text-fg-3 mt-2">
-                  ✕ denies, – follows the role's server settings, ✓ allows. Between roles, allow wins; Everyone is
-                  applied first.
+                  Deny, Default (follows the server settings) or Allow. Everyone is applied first, then roles (allow
+                  wins between roles), then a person's own entry, which beats their roles.
                 </p>
               </section>
             </>
@@ -442,10 +542,10 @@ export default function ChannelPermissionsDialog({
 
 /** Deny / default / allow, as one segmented control. */
 function TriState({ value, onChange, label }: { value: State; onChange: (s: State) => void; label: string }) {
-  const opts: { v: State; glyph: string; name: string; on: string }[] = [
-    { v: 'deny', glyph: '✕', name: 'Deny', on: 'bg-danger-500 text-white' },
-    { v: 'inherit', glyph: '–', name: 'Default', on: 'bg-surface text-fg shadow-[var(--shadow-soft)]' },
-    { v: 'allow', glyph: '✓', name: 'Allow', on: 'bg-online text-white' },
+  const opts: { v: State; Icon: typeof X; name: string; on: string }[] = [
+    { v: 'deny', Icon: X, name: 'Deny', on: 'bg-danger-500 text-white' },
+    { v: 'inherit', Icon: Minus, name: 'Default', on: 'bg-surface text-fg shadow-[var(--shadow-soft)]' },
+    { v: 'allow', Icon: Check, name: 'Allow', on: 'bg-online text-white' },
   ];
   return (
     <div
@@ -466,9 +566,38 @@ function TriState({ value, onChange, label }: { value: State; onChange: (s: Stat
             value === o.v ? o.on : 'text-fg-3 hover:text-fg'
           }`}
         >
-          {o.glyph}
+          <o.Icon className="w-3.5 h-3.5" />
         </button>
       ))}
     </div>
+  );
+}
+
+/** Pick someone in the server to give their own entry (Discord's member overrides). */
+function PersonPicker({
+  people,
+  label,
+  onPick,
+}: {
+  people: { _id: string; displayName: string; nickname?: string }[];
+  label: string;
+  onPick: (id: string) => void;
+}) {
+  return (
+    <select
+      aria-label={label}
+      value=""
+      onChange={(e) => e.target.value && onPick(e.target.value)}
+      className="input h-9 mt-2 text-sm w-full cursor-pointer"
+    >
+      <option value="">{label}…</option>
+      {[...people]
+        .sort((a, b) => (a.nickname || a.displayName).localeCompare(b.nickname || b.displayName))
+        .map((m) => (
+          <option key={m._id} value={m._id}>
+            {m.nickname || m.displayName}
+          </option>
+        ))}
+    </select>
   );
 }

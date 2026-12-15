@@ -1331,6 +1331,8 @@ export default function ChatArea({
                           <StillGif
                             src={att.thumb || att.url}
                             alt={att.name}
+                            loading="lazy"
+                            decoding="async"
                             className={`w-full h-full object-contain transition-all ${isSpoiler ? 'blur-2xl pointer-events-none' : 'hover:brightness-110'}`}
                           />
                           {isSpoiler && (

@@ -8,7 +8,7 @@ export interface ICategory extends Document {
   /** A single emoji shown before the name (optional). */
   emoji: string;
   /** Role overrides; channels whose overrides match are "synced" and follow changes here. */
-  permissionOverrides: { roleId: mongoose.Types.ObjectId; allow: number; deny: number }[];
+  permissionOverrides: { roleId: mongoose.Types.ObjectId; member?: boolean; allow: number; deny: number }[];
   createdAt: Date;
 }
 
@@ -35,6 +35,7 @@ const categorySchema = new Schema<ICategory>(
       {
         _id: false,
         roleId: { type: Schema.Types.ObjectId, ref: 'Role', required: true },
+        member: { type: Boolean, default: false },
         allow: { type: Number, default: 0 },
         deny: { type: Number, default: 0 },
       },

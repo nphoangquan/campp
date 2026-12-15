@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useUIStore } from '../../stores/useUIStore';
 import { usePicturePicker } from '../ui/PicturePicker';
 import { isPictureValue } from '../../utils/picture';
 import DataExportCard from '../settings/DataExportCard';
@@ -66,7 +67,7 @@ interface Props {
 export default function UserSettings({ onClose }: Props) {
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
-  const [page, setPage] = useState<Page>('my-account');
+  const [page, setPage] = useState<Page>(() => (useUIStore.getState().userSettingsPage as Page | null) ?? 'my-account');
 
   if (!user) return null;
 

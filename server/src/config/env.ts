@@ -35,6 +35,13 @@ const envSchema = z.object({
   /** Public base URL files are served from (the bucket's custom domain / CDN), no trailing slash */
   STORAGE_PUBLIC_URL: z.string().optional(),
   /** Web push (mentions and DMs on closed tabs). Generate with `npx web-push generate-vapid-keys`. */
+  /** Cloudflare Realtime TURN key (uid + secret), see .env.example; unset = STUN only */
+  TURN_KEY_ID: z.string().optional(),
+  TURN_KEY_API_TOKEN: z.string().optional(),
+  /** Error reporting (instrument.ts, docs/monitoring.md); unset = off */
+  SENTRY_DSN: z.string().optional(),
+  /** Optional version label shown on each report, e.g. the git commit */
+  SENTRY_RELEASE: z.string().optional(),
   VAPID_PUBLIC_KEY: z.string().optional(),
   VAPID_PRIVATE_KEY: z.string().optional(),
   /** mailto: or https: contact the push services can reach; defaults to CLIENT_URL when https. */

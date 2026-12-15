@@ -235,7 +235,7 @@ export const serverApi = {
 
   updateChannel: async (
     channelId: string,
-    data: { name?: string; topic?: string; slowModeSeconds?: number }
+    data: { name?: string; topic?: string; slowModeSeconds?: number; userLimit?: number }
   ): Promise<{ channel: Channel }> => {
     const res = await apiClient.patch(`/servers/channels/${channelId}`, data);
     return res.data;

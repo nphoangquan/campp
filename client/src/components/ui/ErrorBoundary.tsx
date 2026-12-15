@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { reportError } from '../../services/reportError';
 
 interface State {
   error: Error | null;
@@ -7,7 +8,7 @@ interface State {
 /**
  * Last line of defence: a rendering error anywhere below shows a recovery screen instead of a
  * blank page. Plain markup only (no router, stores or icons), since any of those might be what
- * broke. This is also where an error reporter (e.g. Sentry) would hook in.
+ * broke. The error also goes to the error reporter when one is set up (docs/monitoring.md).
  */
 export default class ErrorBoundary extends Component<{ children: ReactNode }, State> {
   state: State = { error: null };
@@ -18,6 +19,7 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, St
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('Camp crashed while rendering:', error, info.componentStack);
+    reportError(error);
   }
 
   render() {

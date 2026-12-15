@@ -2,7 +2,7 @@ import { Server, Socket } from 'socket.io';
 import { Channel } from '../../models/Channel';
 import { Server as ServerModel } from '../../models/Server';
 import { Server as VoiceServerModel } from '../../models/Server';
-import { channelPermsFor, getMemberAccess } from '../../utils/memberPermissions';
+import { channelPermsFor, getMemberAccess, rankOf } from '../../utils/memberPermissions';
 import { hasPermission, Permissions } from '../../utils/permissions';
 
 export interface VoiceUser {
@@ -14,9 +14,18 @@ export interface VoiceUser {
   screenShare: boolean;
   /** No Speak permission here (channel setting or a moderator's mute): held muted */
   suppressed?: boolean;
+  /** A moderator's server mute / deafen (held until lifted, even after rejoining) */
+  serverMuted?: boolean;
+  serverDeafened?: boolean;
 }
 
 const voiceChannels = new Map<string, VoiceUser[]>();
+/** Which server each voice channel in use belongs to (voice state goes to the whole server) */
+const channelServer = new Map<string, string>();
+
+/** Voice changes go to the whole server, so the sidebar shows who's muted to everyone */
+const roomOf = (channelId: string) =>
+  channelServer.has(channelId) ? `server:${channelServer.get(channelId)}` : `voice:${channelId}`;
 
 export function getVoiceUsers(channelId: string): VoiceUser[] {
   return voiceChannels.get(channelId) || [];
@@ -25,9 +34,21 @@ export function getVoiceUsers(channelId: string): VoiceUser[] {
 export function addVoiceUser(channelId: string, user: VoiceUser): void {
   if (!voiceChannels.has(channelId)) voiceChannels.set(channelId, []);
   const users = voiceChannels.get(channelId)!;
-  if (!users.some((u) => u.userId === user.userId)) {
-    users.push(user);
+  const i = users.findIndex((u) => u.userId === user.userId);
+  if (i >= 0) users[i] = user;
+  else users.push(user);
+}
+
+/** People per voice channel: every caller sends to every other one, so more gets choppy. */
+export const VOICE_CHANNEL_LIMIT = 8;
+
+/** The socket a person is in voice from, if any */
+export function voiceSocketOf(usrId: string): string | null {
+  for (const users of voiceChannels.values()) {
+    const u = users.find((x) => x.userId === usrId);
+    if (u) return u.socketId;
   }
+  return null;
 }
 
 export function removeVoiceUser(channelId: string, usrId: string): void {
@@ -79,15 +100,16 @@ export async function refreshVoiceSpeak(io: Server, serverId: string): Promise<v
     const users = getVoiceUsers(String(ch._id));
     let changed = false;
     for (const u of users) {
-      const canSpeak = hasPermission(
-        channelPermsFor(await getMemberAccess(server, u.userId), ch),
-        Permissions.SPEAK_VOICE
-      );
-      if (!!u.suppressed === !canSpeak) continue;
+      const serverMuted = !!server.members.find((m) => m.userId.toString() === u.userId)?.voiceMuted;
+      const canSpeak =
+        !serverMuted &&
+        hasPermission(channelPermsFor(await getMemberAccess(server, u.userId), ch), Permissions.SPEAK_VOICE);
+      if (!!u.suppressed === !canSpeak && !!u.serverMuted === serverMuted) continue;
       u.suppressed = !canSpeak;
+      u.serverMuted = serverMuted;
       if (u.suppressed) u.muted = true;
       changed = true;
-      io.to(u.socketId).emit('voiceSuppressed', { suppressed: u.suppressed });
+      io.to(u.socketId).emit('voiceSuppressed', { suppressed: u.suppressed, serverMuted });
     }
     if (changed) io.to(`server:${serverId}`).emit('voiceStateUpdate', { channelId: String(ch._id), users });
   }
@@ -110,6 +132,21 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
           return;
         }
 
+        const already = getVoiceUsers(channelId);
+        const own = channel.userLimit > 0 ? Math.min(channel.userLimit, VOICE_CHANNEL_LIMIT) : VOICE_CHANNEL_LIMIT;
+        const limit = hasPermission(vPerms, Permissions.MOVE_MEMBERS) ? VOICE_CHANNEL_LIMIT : own;
+        if (already.length >= limit && !already.some((u) => u.userId === userId)) {
+          callback?.({ success: false, error: `This voice channel is full (${limit} people).` });
+          return;
+        }
+
+        // In voice from another tab or device: that one hands over to this one
+        const oldSocket = voiceSocketOf(userId);
+        if (oldSocket && oldSocket !== socket.id) {
+          io.to(oldSocket).emit('voiceKicked', { channelId: findUserVoiceChannel(userId), elsewhere: true });
+          io.in(oldSocket).socketsLeave(`voice:${findUserVoiceChannel(userId)}`);
+        }
+
         // Leave current voice channel if in one
         const currentChannel = findUserVoiceChannel(userId);
         if (currentChannel && currentChannel !== channelId) {
@@ -121,13 +158,19 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
           });
         }
 
-        const canSpeak = hasPermission(vPerms, Permissions.SPEAK_VOICE);
+        const member = vServer?.members.find((m) => m.userId.toString() === userId);
+        const serverMuted = !!member?.voiceMuted;
+        const serverDeafened = !!member?.voiceDeafened;
+        const canSpeak = hasPermission(vPerms, Permissions.SPEAK_VOICE) && !serverMuted;
+        channelServer.set(channelId, String(channel.serverId));
         addVoiceUser(channelId, {
           socketId: socket.id,
           userId,
           suppressed: !canSpeak,
+          serverMuted,
+          serverDeafened,
           muted: !canSpeak,
-          deafened: false,
+          deafened: serverDeafened,
           camera: false,
           screenShare: false,
         });
@@ -135,7 +178,7 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
 
         const users = getVoiceUsers(channelId);
         io.to(`server:${channel.serverId}`).emit('voiceStateUpdate', { channelId, users });
-        callback?.({ success: true, users, canSpeak } as never);
+        callback?.({ success: true, users, canSpeak, serverMuted, serverDeafened } as never);
       } catch (error) {
         console.error('joinVoice error:', error);
         callback?.({ success: false, error: 'Failed to join voice' });
@@ -144,7 +187,7 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
   );
 
   socket.on('leaveVoice', async (callback?: (res: { success: boolean }) => void) => {
-    const channelId = findUserVoiceChannel(userId);
+    const channelId = voiceSocketOf(userId) === socket.id ? findUserVoiceChannel(userId) : null;
     if (channelId) {
       removeVoiceUser(channelId, userId);
       socket.leave(`voice:${channelId}`);
@@ -159,81 +202,121 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
     callback?.({ success: true });
   });
 
-  socket.on('voiceToggleMute', (muted: boolean) => {
+  /** The voice entry of this socket (another tab of the same person can't change it) */
+  const mine = () => {
     const channelId = findUserVoiceChannel(userId);
-    if (!channelId) return;
-    const users = getVoiceUsers(channelId);
-    const me = users.find((u) => u.userId === userId);
-    if (me) me.muted = muted || !!me.suppressed; // no unmuting without Speak
-    io.to(`voice:${channelId}`).emit('voiceStateUpdate', { channelId, users });
+    const me = channelId ? getVoiceUsers(channelId).find((u) => u.userId === userId) : undefined;
+    return channelId && me?.socketId === socket.id ? { channelId, me, users: getVoiceUsers(channelId) } : null;
+  };
+
+  socket.on('voiceToggleMute', (muted: boolean) => {
+    const v = mine();
+    if (!v) return;
+    v.me.muted = muted || !!v.me.suppressed; // no unmuting without Speak or under a server mute
+    io.to(roomOf(v.channelId)).emit('voiceStateUpdate', { channelId: v.channelId, users: v.users });
   });
 
   socket.on('voiceToggleDeafen', (deafened: boolean) => {
-    const channelId = findUserVoiceChannel(userId);
-    if (!channelId) return;
-    const users = getVoiceUsers(channelId);
-    const me = users.find((u) => u.userId === userId);
-    if (me) {
-      me.deafened = deafened;
-    }
-    io.to(`voice:${channelId}`).emit('voiceStateUpdate', { channelId, users });
+    const v = mine();
+    if (!v) return;
+    v.me.deafened = deafened || !!v.me.serverDeafened;
+    io.to(roomOf(v.channelId)).emit('voiceStateUpdate', { channelId: v.channelId, users: v.users });
   });
 
   // Camera toggle
   socket.on('voiceToggleCamera', (camera: boolean) => {
-    const channelId = findUserVoiceChannel(userId);
-    if (!channelId) return;
-    const users = getVoiceUsers(channelId);
-    const me = users.find((u) => u.userId === userId);
-    if (me) me.camera = camera;
-    io.to(`voice:${channelId}`).emit('voiceStateUpdate', { channelId, users });
+    const v = mine();
+    if (!v) return;
+    v.me.camera = camera;
+    io.to(roomOf(v.channelId)).emit('voiceStateUpdate', { channelId: v.channelId, users: v.users });
   });
 
   // Screen share toggle (so viewers can clear UI when sharer stops)
   socket.on('voiceScreenShare', (enabled: boolean) => {
-    const channelId = findUserVoiceChannel(userId);
-    if (!channelId) return;
-    const users = getVoiceUsers(channelId);
-    const me = users.find((u) => u.userId === userId);
-    if (me) me.screenShare = enabled;
-    io.to(`voice:${channelId}`).emit('voiceStateUpdate', { channelId, users });
+    const v = mine();
+    if (!v) return;
+    v.me.screenShare = enabled;
+    io.to(roomOf(v.channelId)).emit('voiceStateUpdate', { channelId: v.channelId, users: v.users });
   });
 
-  // Kick user from voice channel (Owner/Admin/Moderator)
-  socket.on('voiceKickUser', async (data: { targetSocketId: string }) => {
-    try {
-      const channelId = findUserVoiceChannel(userId);
-      if (!channelId) return;
-      const users = getVoiceUsers(channelId);
-      const target = users.find((u) => u.socketId === data.targetSocketId);
-      if (!target) return;
-      if (target.userId === userId) return;
+  /**
+   * Voice moderation, like Discord: server mute (Mute Members), server deafen (Deafen Members),
+   * disconnect and move to another voice channel (Move Members). Only on people ranked below you.
+   */
+  socket.on(
+    'voiceModerate',
+    async (
+      data: {
+        targetUserId: string;
+        action: 'mute' | 'unmute' | 'deafen' | 'undeafen' | 'disconnect' | 'move';
+        channelId?: string;
+      },
+      callback?: (res: { success: boolean; error?: string }) => void
+    ) => {
+      const fail = (error: string) => callback?.({ success: false, error });
+      try {
+        const targetId = String(data?.targetUserId ?? '');
+        const from = findUserVoiceChannel(targetId);
+        const target = from ? getVoiceUsers(from).find((u) => u.userId === targetId) : undefined;
+        if (!from || !target) return fail("They aren't in voice any more.");
+        const channel = await Channel.findById(from);
+        const server = channel ? await ServerModel.findById(channel.serverId) : null;
+        if (!channel || !server) return fail('Voice channel not found');
+        const actor = await getMemberAccess(server, userId);
+        const perms = channelPermsFor(actor, channel);
+        const need = {
+          mute: Permissions.MUTE_MEMBERS,
+          unmute: Permissions.MUTE_MEMBERS,
+          deafen: Permissions.DEAFEN_MEMBERS,
+          undeafen: Permissions.DEAFEN_MEMBERS,
+          disconnect: Permissions.MOVE_MEMBERS,
+          move: Permissions.MOVE_MEMBERS,
+        }[data.action];
+        if (!need) return fail('Unknown action');
+        if (!hasPermission(perms, need)) return fail("You don't have permission to do that here.");
+        if (targetId !== userId && rankOf(server, targetId) >= rankOf(server, userId))
+          return fail('You can only do that to people ranked below you.');
 
-      const channel = await Channel.findById(channelId).catch(() => null);
-      if (!channel) return;
-      const server = await ServerModel.findById(channel.serverId).catch(() => null);
-      if (!server) return;
-
-      const isOwner = server.ownerId.toString() === userId;
-      const me = server.members.find((m) => m.userId.toString() === userId);
-      const isAdminOrMod = me?.role === 'admin' || me?.role === 'moderator';
-      if (!isOwner && !isAdminOrMod) return;
-
-      // Don't allow kicking the server owner
-      if (target.userId === server.ownerId.toString()) return;
-
-      removeVoiceUser(channelId, target.userId);
-
-      // Force socket to leave room and notify client
-      const targetSocket = io.sockets.sockets.get(data.targetSocketId);
-      await targetSocket?.leave(`voice:${channelId}`);
-      io.to(data.targetSocketId).emit('voiceKicked', { channelId });
-
-      io.to(`voice:${channelId}`).emit('voiceStateUpdate', { channelId, users: getVoiceUsers(channelId) });
-    } catch (err) {
-      console.error('voiceKickUser error:', err);
+        const serverId = String(server._id);
+        if (data.action === 'mute' || data.action === 'unmute') {
+          await ServerModel.updateOne(
+            { _id: server._id, 'members.userId': targetId },
+            { $set: { 'members.$.voiceMuted': data.action === 'mute' } }
+          );
+          await refreshVoiceSpeak(io, serverId);
+        } else if (data.action === 'deafen' || data.action === 'undeafen') {
+          const on = data.action === 'deafen';
+          await ServerModel.updateOne(
+            { _id: server._id, 'members.userId': targetId },
+            { $set: { 'members.$.voiceDeafened': on } }
+          );
+          target.serverDeafened = on;
+          if (on) target.deafened = true;
+          io.to(target.socketId).emit('voiceServerDeafened', { deafened: on });
+          io.to(`server:${serverId}`).emit('voiceStateUpdate', { channelId: from, users: getVoiceUsers(from) });
+        } else if (data.action === 'disconnect') {
+          removeVoiceUser(from, targetId);
+          io.in(target.socketId).socketsLeave(`voice:${from}`);
+          io.to(target.socketId).emit('voiceKicked', { channelId: from });
+          io.to(`server:${serverId}`).emit('voiceStateUpdate', { channelId: from, users: getVoiceUsers(from) });
+        } else {
+          const dest = await Channel.findById(String(data.channelId ?? ''));
+          if (!dest || dest.type !== 'voice' || String(dest.serverId) !== serverId || String(dest._id) === from)
+            return fail('Pick another voice channel in this server.');
+          if (!hasPermission(channelPermsFor(actor, dest), Permissions.MOVE_MEMBERS))
+            return fail("You can't move people into that channel.");
+          if (getVoiceUsers(String(dest._id)).length >= VOICE_CHANNEL_LIMIT)
+            return fail(`That channel is full (${VOICE_CHANNEL_LIMIT} people).`);
+          // their app leaves and joins the new channel (joining checks their own access)
+          io.to(target.socketId).emit('voiceMoved', { channelId: String(dest._id), channelName: dest.name, serverId });
+        }
+        callback?.({ success: true });
+      } catch (err) {
+        console.error('voiceModerate error:', err);
+        fail('Something went wrong. Try again.');
+      }
     }
-  });
+  );
 
   // Legacy signaling support (offer/answer/ICE separately)
   socket.on('voiceOffer', (data: { targetSocketId: string; offer: unknown }) => {
@@ -275,8 +358,9 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
   });
 }
 
-export function handleVoiceDisconnect(io: Server, userId: string): void {
-  const channelId = findUserVoiceChannel(userId);
+export function handleVoiceDisconnect(io: Server, userId: string, socketId: string): void {
+  // closing another tab mustn't drop the one that's in voice
+  const channelId = voiceSocketOf(userId) === socketId ? findUserVoiceChannel(userId) : null;
   if (channelId) {
     removeVoiceUser(channelId, userId);
     Channel.findById(channelId)

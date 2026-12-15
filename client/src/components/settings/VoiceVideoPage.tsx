@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { RadioRow } from '../ui/controls/Checkbox';
 import { Card, Page, SettingRow, Switch, labelCls } from './kit';
 import { Mic, Video } from '../ui/icons';
 import Select from '../ui/controls/Select';
@@ -11,17 +12,14 @@ import {
   keyLabel,
   levelMeter,
   listDevices,
+  INPUT_PROFILES,
+  deviceOptions,
+  setInputProfile,
   useVoiceSettings,
 } from '../../services/voice/voiceSettings';
-import { setInputVolume } from '../../services/voice/webrtcService';
+import { setInputVolume, setMasterVolume } from '../../services/voice/webrtcService';
 
 type Devices = Awaited<ReturnType<typeof listDevices>>;
-const deviceOptions = (list: MediaDeviceInfo[], fallback: string) => [
-  { value: '', label: 'Default', hint: 'Whatever your system uses' },
-  ...list
-    .filter((d) => d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications')
-    .map((d, i) => ({ value: d.deviceId, label: d.label || `${fallback} ${i + 1}` })),
-];
 
 /** Live mic check: a level bar with the sensitivity line on it; plays nothing back. */
 function MicTest() {
@@ -63,7 +61,8 @@ function MicTest() {
   }, [on, s.inputId, s.echoCancellation, s.noiseSuppression, s.autoGainControl]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const threshold = s.sensitivity === 'auto' ? null : s.sensitivity;
-  const passes = threshold === null ? level > 38 : level >= threshold;
+  // shortcut: automatic mode shows the lowest line a call uses (45); a call also learns the room's noise, which this short test doesn't
+  const passes = threshold === null ? level >= 45 : level >= threshold;
   return (
     <div>
       <div className="flex items-center gap-3">
@@ -190,6 +189,7 @@ function KeyRecorder() {
 export default function VoiceVideoPage() {
   const s = useVoiceSettings();
   const inputVolume = useVoiceStore((x) => x.inputVolume);
+  const masterVolume = useVoiceStore((x) => x.masterVolume);
   const [devices, setDevices] = useState<Devices>({ audioinput: [], audiooutput: [], videoinput: [] });
 
   useEffect(() => {
@@ -235,17 +235,31 @@ export default function VoiceVideoPage() {
             Device names show once you allow the microphone (try the mic test below).
           </p>
         )}
-        <div className="mt-4">
-          <span className={labelCls}>Input volume · {Math.round(inputVolume * 100)}%</span>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={Math.round(inputVolume * 100)}
-            onChange={(e) => setInputVolume(Number(e.target.value) / 100)}
-            aria-label="Input volume"
-            className="w-full accent-[var(--fg)] cursor-pointer"
-          />
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div>
+            <span className={labelCls}>Input volume · {Math.round(inputVolume * 100)}%</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(inputVolume * 100)}
+              onChange={(e) => setInputVolume(Number(e.target.value) / 100)}
+              aria-label="Input volume"
+              className="w-full accent-[var(--fg)] cursor-pointer"
+            />
+          </div>
+          <div>
+            <span className={labelCls}>Output volume · {Math.round(masterVolume * 100)}%</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(masterVolume * 100)}
+              onChange={(e) => setMasterVolume(Number(e.target.value) / 100)}
+              aria-label="Output volume"
+              className="w-full accent-[var(--fg)] cursor-pointer"
+            />
+          </div>
         </div>
         <div className="mt-4">
           <MicTest />
@@ -266,7 +280,7 @@ export default function VoiceVideoPage() {
           <div className="mt-4">
             <SettingRow
               title="Set sensitivity myself"
-              description="Only sounds louder than the line come through, so keyboard clicks and fans stay out. Off = everything while unmuted."
+              description="Only sounds louder than the line come through, so keyboard clicks and fans stay out. Off = Camp sets the line itself from your room's background noise."
               control={
                 <Switch
                   checked={s.sensitivity !== 'auto'}
@@ -298,24 +312,42 @@ export default function VoiceVideoPage() {
         )}
       </Card>
 
-      <Card title="Sound clean-up" description="Done by your browser before anyone hears you.">
-        <div className="divide-y divide-line">
-          {(
-            [
-              ['noiseSuppression', 'Noise suppression', 'Cuts steady background noise like fans.'],
-              ['echoCancellation', 'Echo cancellation', 'Stops others hearing themselves through your speakers.'],
-              ['autoGainControl', 'Automatic volume', 'Keeps your voice at an even level.'],
-            ] as const
-          ).map(([key, title, description]) => (
-            <div key={key} className="py-3 first:pt-0 last:pb-0">
-              <SettingRow
-                title={title}
-                description={description}
-                control={<Switch checked={s[key]} onChange={(v) => s.set({ [key]: v })} label={title} />}
-              />
-            </div>
+      <Card
+        title="Input profile"
+        description="How your mic sounds to others. Done by your browser before anyone hears you."
+      >
+        <div className="space-y-1" role="radiogroup" aria-label="Input profile">
+          {INPUT_PROFILES.map((p) => (
+            <RadioRow
+              key={p.value}
+              name="input-profile"
+              value={p.value}
+              checked={s.inputProfile === p.value}
+              onChange={() => setInputProfile(p.value)}
+              label={p.label}
+              description={p.hint}
+            />
           ))}
         </div>
+        {s.inputProfile === 'custom' && (
+          <div className="divide-y divide-line mt-4 pt-1">
+            {(
+              [
+                ['noiseSuppression', 'Noise suppression', 'Cuts steady background noise like fans.'],
+                ['echoCancellation', 'Echo cancellation', 'Stops others hearing themselves through your speakers.'],
+                ['autoGainControl', 'Automatic volume', 'Keeps your voice at an even level.'],
+              ] as const
+            ).map(([key, title, description]) => (
+              <div key={key} className="py-3 first:pt-0 last:pb-0">
+                <SettingRow
+                  title={title}
+                  description={description}
+                  control={<Switch checked={s[key]} onChange={(v) => s.set({ [key]: v })} label={title} />}
+                />
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
 
       <Card title="Camera">

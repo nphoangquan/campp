@@ -1,4 +1,9 @@
+// first: error reporting has to be set up before the modules it watches are loaded
+import './instrument';
+import * as Sentry from '@sentry/node';
 import { createServer } from 'http';
+import { Role } from './models/Role';
+import { Permissions } from './utils/permissions';
 import { startUploadCleanup } from './services/media';
 import mongoose from 'mongoose';
 import { Server } from 'socket.io';
@@ -15,6 +20,16 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 async function main() {
   await connectDatabase();
+  // once: moderator roles made before Move/Deafen Members existed get them (voice moderation)
+  await Role.collection
+    .updateMany(
+      { type: 'moderator', isSystemRole: true, voiceModBits: { $exists: false } },
+      {
+        $bit: { permissions: { or: Permissions.MOVE_MEMBERS | Permissions.DEAFEN_MEMBERS } },
+        $set: { voiceModBits: true },
+      }
+    )
+    .catch((e) => console.error('Role migration error:', e));
 
   const httpServer = createServer(app);
 
@@ -70,6 +85,8 @@ async function main() {
         console.error('Error closing MongoDB:', dbErr);
       }
       console.log('Shutdown complete');
+      // send error reports still queued (a no-op when reporting is off)
+      await Sentry.flush(2000);
       process.exit(exitCode);
     });
     httpServer.closeIdleConnections();
@@ -88,7 +105,8 @@ async function main() {
   });
 }
 
-main().catch((error) => {
+main().catch(async (error) => {
   console.error('Failed to start server:', error);
+  await Sentry.flush(2000);
   process.exit(1);
 });

@@ -111,15 +111,20 @@ import {
   Question as PhQuestion,
   Shuffle as PhShuffle,
   MagnifyingGlassPlus,
+  Minus as PhMinus,
   MagnifyingGlassMinus,
   DownloadSimple,
   ArrowSquareOut,
 } from '@phosphor-icons/react';
 
-/** Lucide-era props (e.g. strokeWidth) are accepted and ignored; weight defaults to bold. */
-type CampIconProps = Omit<IconProps, 'weight'> & { weight?: IconWeight; strokeWidth?: number | string };
+/**
+ * Only bold and fill exist in the build (vite.config.ts drops the other weights), so only those
+ * can be asked for. Lucide-era props (e.g. strokeWidth) are accepted and ignored.
+ */
+type CampWeight = Extract<IconWeight, 'bold' | 'fill'>;
+type CampIconProps = Omit<IconProps, 'weight'> & { weight?: CampWeight; strokeWidth?: number | string };
 
-function make(Icon: ComponentType<IconProps>, defaultWeight: IconWeight = 'bold') {
+function make(Icon: ComponentType<IconProps>, defaultWeight: CampWeight = 'bold') {
   const C = forwardRef<SVGSVGElement, CampIconProps>(function CampIcon({ weight, strokeWidth: _sw, ...rest }, ref) {
     return <Icon ref={ref} weight={weight ?? defaultWeight} {...rest} />;
   });
@@ -183,6 +188,7 @@ export const Reply = make(ArrowBendUpLeft);
 export const ScrollText = make(Scroll);
 export const Search = make(MagnifyingGlass);
 export const ZoomIn = make(MagnifyingGlassPlus);
+export const Minus = make(PhMinus);
 export const ZoomOut = make(MagnifyingGlassMinus);
 export const Download = make(DownloadSimple);
 export const ExternalLink = make(ArrowSquareOut);

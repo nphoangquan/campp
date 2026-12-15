@@ -56,6 +56,7 @@ Camp is a browser-based real-time communication platform for teams and communiti
 - Node.js 20+
 - MongoDB (local or Atlas connection string)
 - Optional: a Cloudflare R2 (or other S3) bucket for uploads in production, see [docs/storage.md](docs/storage.md)
+- Optional: a free Sentry account for error reports, see [docs/monitoring.md](docs/monitoring.md)
 
 ## Local setup
 
@@ -140,6 +141,9 @@ Stop: `docker compose down`. For production-style overrides:
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
+
+The production stack also backs up the database once a day, see [docs/backup.md](docs/backup.md).
+The web app is served with a Content-Security-Policy; outside services it talks to must be listed, see [docs/security.md](docs/security.md).
 
 ## Project structure
 

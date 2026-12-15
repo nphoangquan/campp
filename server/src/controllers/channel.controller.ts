@@ -1,12 +1,11 @@
 import { Request, Response } from 'express';
-import { copyOverrides } from '../utils/overrides';
+import { cleanOverrides, copyOverrides } from '../utils/overrides';
 import { Server } from '../models/Server';
 import { Category } from '../models/Category';
 import { Channel } from '../models/Channel';
 import type { IChannel } from '../models/Channel';
 import { canViewChannel, getMemberAccess, notifyPermissionsChanged } from '../utils/memberPermissions';
-import { Role } from '../models/Role';
-import { ALL_PERMISSIONS, Permissions } from '../utils/permissions';
+import { Permissions } from '../utils/permissions';
 import { createChannelSchema, updateChannelSchema } from '../validators/server.validator';
 import { purgeChannels } from '../utils/cleanup';
 import { LIMITS } from '../utils/limits';
@@ -104,6 +103,7 @@ export async function updateChannel(req: Request, res: Response): Promise<void> 
     if (result.data.name !== undefined) updates.name = result.data.name;
     if (result.data.topic !== undefined) updates.topic = result.data.topic;
     if (result.data.slowModeSeconds !== undefined) updates.slowModeSeconds = result.data.slowModeSeconds;
+    if (result.data.userLimit !== undefined) updates.userLimit = result.data.userLimit;
 
     const updated = await Channel.findByIdAndUpdate(channelId, updates, { returnDocument: 'after' });
     res.json({ channel: updated });
@@ -196,7 +196,8 @@ export async function getServerChannels(req: Request, res: Response): Promise<vo
 }
 
 /**
- * Replace a channel's role overrides. Body: { permissionOverrides: [{ roleId, allow, deny }] }.
+ * Replace a channel's overrides. Body: { permissionOverrides: [{ roleId, member?, allow, deny }] }
+ * (member: true = roleId is a person in the server).
  * Needs Manage Roles (Discord's "Manage Permissions"). Roles must belong to this server; a bit set
  * in both allow and deny counts as deny. Afterwards clients refresh their channel list, and
  * anyone who lost View channel stops receiving the channel's live messages.
@@ -229,23 +230,12 @@ export async function updateChannelPermissions(req: Request, res: Response): Pro
       return;
     }
 
-    const serverRoleIds = new Set(
-      (await Role.find({ serverId: server._id }).select('_id').lean()).map((r) => String(r._id))
-    );
-    const seen = new Set<string>();
-    const clean: { roleId: string; allow: number; deny: number }[] = [];
-    for (const o of permissionOverrides) {
-      const roleId = String(o?.roleId ?? '');
-      if (!serverRoleIds.has(roleId)) {
-        res.status(400).json({ error: 'Every override must use a role from this server' });
-        return;
-      }
-      if (seen.has(roleId)) continue;
-      seen.add(roleId);
-      const deny = (Number(o.deny) || 0) & ALL_PERMISSIONS;
-      const allow = (Number(o.allow) || 0) & ALL_PERMISSIONS & ~deny;
-      if (allow || deny) clean.push({ roleId, allow, deny });
+    const cleaned = await cleanOverrides(permissionOverrides, server._id);
+    if (!cleaned.ok) {
+      res.status(400).json({ error: cleaned.error });
+      return;
     }
+    const clean = cleaned.overrides;
 
     channel.permissionOverrides = clean as unknown as IChannel['permissionOverrides'];
     await channel.save();

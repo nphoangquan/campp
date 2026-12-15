@@ -9,3 +9,7 @@ mongo-data/
 
 # Docker env — chứa secret thật, không commit
 .env.docker
+
+# Database backups copied off the server (docs/backup.md): real user data, never commit
+camp-backups/
+*.archive.gz

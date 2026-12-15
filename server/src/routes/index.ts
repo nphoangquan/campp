@@ -1,4 +1,5 @@
 import { validateIds } from '../middleware/validateIds';
+import { getIceServers } from '../controllers/voice.controller';
 import {
   createWebhook,
   deleteWebhook,
@@ -54,6 +55,7 @@ router.use('/servers', serverRoutes);
 router.use('/channels', messageRoutes);
 router.use('/upload', uploadRoutes);
 router.use('/media', mediaRoutes);
+router.get('/voice/ice', authenticate, getIceServers);
 router.use('/moderation', moderationRoutes);
 router.use('/friends', friendRoutes);
 router.use('/dm', dmRoutes);

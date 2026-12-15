@@ -152,7 +152,7 @@ export default function ServerList({ onSelectServer, isHome }: Props) {
     <>
       <nav
         aria-label="Servers"
-        className="w-[72px] shrink-0 bg-rail flex flex-col items-center pt-3 pb-3 gap-2 overflow-y-auto"
+        className="w-[72px] shrink-0 bg-rail flex flex-col items-center pt-3 pb-[76px] gap-2 overflow-y-auto"
       >
         <RailItem label="Direct messages" active={!!isHome} mentions={dmUnread} onClick={() => onSelectServer('')}>
           <span className="font-bold text-[18px] leading-none">C</span>

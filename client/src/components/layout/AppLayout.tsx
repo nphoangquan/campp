@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { matches } from '../../utils/keybinds';
 import { MARK_SERVER_READ_EVENT } from './hotkeyEvents';
 import { showNotifyToast, type NotifyPayload } from '../ui/NotifyToast';
@@ -8,7 +8,6 @@ import WelcomeDialog from './WelcomeDialog';
 import { inQuietHours } from '../../utils/quietHours';
 import { playPing } from '../../utils/sounds';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
-import { Maximize2, Minimize2 } from '../ui/icons';
 import ConnectionStatus from '../ui/ConnectionStatus';
 import { INBOX_REFRESH_EVENT } from '../ui/InboxButton';
 import ShortcutSheet from '../ui/ShortcutSheet';
@@ -43,7 +42,6 @@ import DMSidebar from '../dm/DMSidebar';
 import DMChat from '../dm/DMChat';
 import FriendsPage from '../dm/FriendsPage';
 import InboxButton from '../ui/InboxButton';
-import VoiceCallView from '@/components/voice/VoiceCallView';
 import type { Channel, Message, DirectMessage } from '../../types';
 
 type AppView = 'server' | 'dm' | 'discover';
@@ -55,10 +53,14 @@ import { disablePush } from '../../services/push';
 import { useThreadStore } from '../../stores/useThreadStore';
 import { OPEN_EVENTS_EVENT } from '../../services/api/event.api';
 import { threadApi } from '../../services/api/thread.api';
-import DiscoverPage from './DiscoverPage';
 import { CampMenuHost } from '../ui/CampMenu';
 import { resyncPush } from '../../services/push';
 import { OPEN_SERVER_SETTINGS_EVENT } from './ChannelSidebar';
+
+// opened rarely: loaded on first use
+const VoiceCallView = lazy(() => import('@/components/voice/VoiceCallView'));
+const DiscoverPage = lazy(() => import('./DiscoverPage'));
+const VoicePopout = lazy(() => import('@/components/voice/VoicePopout'));
 
 export default function AppLayout() {
   const {
@@ -112,40 +114,31 @@ export default function AppLayout() {
   // Phones: Friends is a screen of its own on top of the Messages home
   const [mobileFriends, setMobileFriends] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
-  type VoicePanelMode = 'center' | 'dock' | 'bubble';
-  const [voicePanelMode, setVoicePanelMode] = useState<VoicePanelMode>('bubble');
+  /**
+   * Where the call shows, like Discord: joining never takes you away from what you're reading
+   * (the call shows in the sidebar); "closed" until you open it by clicking the channel, then
+   * the full view, or a small pop-out window you move and resize.
+   */
+  type VoicePanelMode = 'closed' | 'center' | 'popout';
+  const [voicePanelMode, setVoicePanelMode] = useState<VoicePanelMode>('closed');
 
   const voiceConnected = useVoiceStore((s) => s.connected);
-  const voiceChannelName = useVoiceStore((s) => s.channelName);
 
-  const prevVoiceConnectedRef = useRef<boolean>(false);
+  // leaving the call puts the view away; the next call starts in the sidebar again
   useEffect(() => {
-    // When user joins a voice call, open in center (largest) first.
-    // After that, user can dock/bubble manually.
-    const prev = prevVoiceConnectedRef.current;
-    if (!prev && voiceConnected) {
-      setVoicePanelMode('center');
-    }
-    prevVoiceConnectedRef.current = voiceConnected;
+    if (!voiceConnected) setVoicePanelMode('closed');
   }, [voiceConnected]);
 
-  // Auto-dock ONLY when user switches channels while in center mode.
-  // This avoids immediately docking again when user manually expands on a text channel.
+  // opening a text channel from the full call view shows that channel (the call stays in the sidebar)
   const prevChannelIdRef = useRef<string | null>(null);
-  const prevVoicePanelModeRef = useRef<VoicePanelMode>('bubble');
   useEffect(() => {
     const prevChannelId = prevChannelIdRef.current;
-    const prevMode = prevVoicePanelModeRef.current;
     const nextChannelId = currentChannel?._id ?? null;
-
-    const channelChanged = prevChannelId !== null && nextChannelId !== prevChannelId;
-    if (voiceConnected && channelChanged && prevMode === 'center' && currentChannel?.type === 'text') {
-      setVoicePanelMode('dock');
+    if (prevChannelId !== null && nextChannelId !== prevChannelId && currentChannel?.type === 'text') {
+      setVoicePanelMode((m) => (m === 'center' ? 'closed' : m));
     }
-
     prevChannelIdRef.current = nextChannelId;
-    prevVoicePanelModeRef.current = voicePanelMode;
-  }, [voiceConnected, voicePanelMode, currentChannel?._id, currentChannel?.type]);
+  }, [currentChannel?._id, currentChannel?.type]);
 
   useEffect(() => {
     const load = () =>
@@ -966,7 +959,7 @@ export default function AppLayout() {
       } else if (matches(e, 'markServerRead') && useServerStore.getState().currentServer) {
         e.preventDefault();
         window.dispatchEvent(new Event(MARK_SERVER_READ_EVENT));
-      } else if ((matches(e, 'toggleMute') || matches(e, 'toggleDeafen')) && useVoiceStore.getState().connected) {
+      } else if (matches(e, 'toggleMute') || matches(e, 'toggleDeafen')) {
         e.preventDefault();
         if (matches(e, 'toggleMute')) void toggleMute();
         else toggleDeafen();
@@ -1021,11 +1014,15 @@ export default function AppLayout() {
 
       {appView === 'discover' ? (
         isTabletOrLarger ? (
-          <DiscoverPage onOpenServer={handleSelectServer} />
+          <Suspense fallback={null}>
+            <DiscoverPage onOpenServer={handleSelectServer} />
+          </Suspense>
         ) : (
           <div className="flex-1 min-w-0 flex bg-rail">
             <ServerList onSelectServer={handleSelectServer} />
-            <DiscoverPage onOpenServer={handleSelectServer} />
+            <Suspense fallback={null}>
+              <DiscoverPage onOpenServer={handleSelectServer} />
+            </Suspense>
           </div>
         )
       ) : appView === 'server' ? (
@@ -1035,16 +1032,19 @@ export default function AppLayout() {
             <ChannelSidebar
               onLogout={requestLogout}
               onReopenVoicePanel={() => setVoicePanelMode('center')}
-              callVisible={voiceConnected && voicePanelMode !== 'bubble'}
+              callVisible={voiceConnected && voicePanelMode !== 'closed'}
             />
             <>
               {/* Center (wide) voice view like original (figure 1) */}
               {voiceConnected && voicePanelMode === 'center' ? (
                 <div className="flex-1 flex min-w-0">
-                  <VoiceCallView
-                    onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)}
-                    onMinimize={() => setVoicePanelMode('dock')}
-                  />
+                  <Suspense fallback={null}>
+                    <VoiceCallView
+                      onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)}
+                      onMinimize={() => setVoicePanelMode('closed')}
+                      onPopout={() => setVoicePanelMode('popout')}
+                    />
+                  </Suspense>
                 </div>
               ) : (
                 <>
@@ -1059,66 +1059,15 @@ export default function AppLayout() {
                 </>
               )}
 
-              {/* Voice call dock: keep call running while navigating text channels/servers */}
-              {voiceConnected && voicePanelMode !== 'center' && (
-                <div
-                  className="fixed z-30"
-                  style={{
-                    right: currentServer && membersVisible ? 256 : 16,
-                    bottom: voicePanelMode === 'dock' ? 92 : 16,
-                  }}
-                >
-                  {/* Bubble (small) */}
-                  {voicePanelMode === 'bubble' && (
-                    <button
-                      type="button"
-                      onClick={() => setVoicePanelMode('center')}
-                      className="pop h-10 pl-3 pr-4 rounded-full text-fg hover:bg-surface-2 cursor-pointer flex items-center gap-2 transition-colors"
-                      title="Open the call"
-                    >
-                      <span className="w-2 h-2 rounded-full bg-online" aria-hidden="true" />
-                      <span className="text-sm font-semibold truncate max-w-[220px]">
-                        {voiceChannelName || 'Voice channel'}
-                      </span>
-                      <Maximize2 className="w-3.5 h-3.5 text-fg-3" />
-                    </button>
-                  )}
-
-                  {/* Dock (corner) */}
-                  {voicePanelMode === 'dock' && (
-                    <div className="pop w-[340px] h-[204px] rounded-xl overflow-hidden">
-                      <div className="h-10 pl-3 pr-1.5 flex items-center justify-between bg-surface shadow-[0_1px_0_var(--line)] relative z-[2]">
-                        <div className="flex items-center gap-2 text-sm min-w-0">
-                          <span className="w-2 h-2 rounded-full bg-online shrink-0" aria-hidden="true" />
-                          <span className="text-fg font-semibold truncate">{voiceChannelName || 'Voice channel'}</span>
-                        </div>
-                        <div className="flex items-center gap-0.5">
-                          <button
-                            type="button"
-                            onClick={() => setVoicePanelMode('center')}
-                            aria-label="Expand call"
-                            title="Expand"
-                            className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer"
-                          >
-                            <Maximize2 className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setVoicePanelMode('bubble')}
-                            aria-label="Shrink to a pill"
-                            title="Shrink"
-                            className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer"
-                          >
-                            <Minimize2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-                      <div className="h-[164px] flex">
-                        <VoiceCallView compact onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)} />
-                      </div>
-                    </div>
-                  )}
-                </div>
+              {/* Pop-out: the call in a small window that stays put while you browse */}
+              {voiceConnected && voicePanelMode === 'popout' && (
+                <Suspense fallback={null}>
+                  <VoicePopout
+                    onExpand={() => setVoicePanelMode('center')}
+                    onClose={() => setVoicePanelMode('closed')}
+                    onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)}
+                  />
+                </Suspense>
               )}
             </>
           </>
@@ -1160,10 +1109,12 @@ export default function AppLayout() {
 
             {voiceConnected && voicePanelMode === 'center' && (
               <div className="fixed inset-0 z-40 bg-bg flex" role="dialog" aria-label="Voice call">
-                <VoiceCallView
-                  onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)}
-                  onMinimize={() => setVoicePanelMode('bubble')}
-                />
+                <Suspense fallback={null}>
+                  <VoiceCallView
+                    onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)}
+                    onMinimize={() => setVoicePanelMode('closed')}
+                  />
+                </Suspense>
               </div>
             )}
 

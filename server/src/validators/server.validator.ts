@@ -80,6 +80,8 @@ export const updateChannelSchema = z.object({
     .int()
     .refine((n) => (SLOW_MODE_STEPS as readonly number[]).includes(n), 'Pick one of the offered slow mode delays')
     .optional(),
+  /** voice channels: 0 = no limit of its own (the app still holds 8, socket/handlers/voice.handler.ts) */
+  userLimit: z.number().int().min(0).max(99).optional(),
 });
 
 /** Only files our own upload endpoint stored (local /api/uploads or Cloudinary), never any URL. */

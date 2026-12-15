@@ -29,7 +29,7 @@ const STATUS_LABEL: Record<string, string> = {
   invisible: 'Offline',
 };
 
-function bannerStyle(user: User): React.CSSProperties {
+export function bannerStyle(user: User): React.CSSProperties {
   const b = user.banner;
   if (isPictureValue(b)) {
     return { backgroundImage: `url(${b})`, backgroundSize: 'cover', backgroundPosition: 'center' };
