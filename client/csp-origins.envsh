@@ -1,0 +1,11 @@
+# Chạy (source) bởi entrypoint của image nginx, trước khi điền biến vào nginx.conf.
+# CSP coi http://host và ws://host là hai nguồn khác nhau: thêm bản ws:// / wss:// của mỗi nguồn
+# http(s) trong CSP_EXTRA_ORIGINS, để socket nối thẳng tới server (VITE_SOCKET_URL) không bị chặn.
+ws_twins=""
+for origin in $CSP_EXTRA_ORIGINS; do
+  case "$origin" in
+    http://*) ws_twins="$ws_twins ws://${origin#http://}" ;;
+    https://*) ws_twins="$ws_twins wss://${origin#https://}" ;;
+  esac
+done
+export CSP_EXTRA_ORIGINS="$CSP_EXTRA_ORIGINS$ws_twins"

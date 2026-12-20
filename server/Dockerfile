@@ -4,8 +4,8 @@
 # ============================================================
 
 # ---------- Stage 1: Build ----------
-# Dùng Node 20 Alpine làm base (nhẹ, chỉ ~50MB)
-FROM node:20-alpine AS build
+# Dùng Node 24 LTS Alpine làm base (nhẹ, chỉ ~50MB)
+FROM node:24-alpine AS build
 
 WORKDIR /app
 
@@ -28,7 +28,7 @@ RUN npm run build
 # ---------- Stage 2: Production ----------
 # Tạo image mới từ đầu — chỉ giữ những gì cần cho runtime
 # Không có TypeScript source, không có devDependencies
-FROM node:20-alpine AS production
+FROM node:24-alpine AS production
 
 WORKDIR /app
 
@@ -42,7 +42,11 @@ RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
 
 # Uploads stored on the server when STORAGE_DRIVER=local (mount a volume here)
-RUN mkdir -p /app/uploads
+RUN mkdir -p /app/uploads && chown node:node /app/uploads
+
+# Chạy bằng user thường (có sẵn trong image node), không phải root: server bị chiếm thì thiệt hại ít hơn
+# Volume uploads tạo từ bản cũ thuộc về root, cần đổi chủ một lần: xem docs/storage.md
+USER node
 
 # Port server lắng nghe (metadata — cần -p khi docker run để map)
 EXPOSE 5000

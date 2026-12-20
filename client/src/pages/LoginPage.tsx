@@ -217,6 +217,17 @@ export default function LoginPage() {
               </PrimaryButton>
             </div>
           </form>
+          <p className="mt-6 text-sm text-fg-3">
+            <Link to="/terms" className="fr-link text-fg-2">
+              Terms of Service
+            </Link>
+            <span aria-hidden="true" className="mx-2">
+              ·
+            </span>
+            <Link to="/privacy" className="fr-link text-fg-2">
+              Privacy Policy
+            </Link>
+          </p>
         </>
       )}
     </RailShell>

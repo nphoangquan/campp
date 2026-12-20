@@ -61,3 +61,39 @@ services:
       options:
         max-size: '5m'
         max-file: '3'
+
+  # --------------------------------------------------------
+  # Backup — một bản sao dữ liệu mỗi ngày (xem docs/backup.md)
+  # Dùng chính image mongo:7 (có sẵn mongodump/mongorestore), không thêm image mới.
+  # Ghi vào volume "backups", giữ BACKUP_KEEP_DAYS ngày gần nhất (mặc định 14).
+  # --------------------------------------------------------
+  backup:
+    image: mongo:7
+    container_name: camp-backup
+    restart: unless-stopped
+    entrypoint: ['bash', '/backup/backup.sh']
+    env_file:
+      - .env.docker
+    volumes:
+      - ./backup:/backup:ro
+      - backups:/backups
+      # File tải lên (STORAGE_DRIVER=local) được sao lưu cùng; chỉ đọc
+      - uploads:/uploads:ro
+    # Image mongo khai báo 2 thư mục database riêng; backup không dùng, nên để trong RAM
+    # thay vì để Docker tạo 2 volume rỗng không tên
+    tmpfs:
+      - /data/db
+      - /data/configdb
+    depends_on:
+      mongo:
+        condition: service_healthy
+    mem_limit: 256m
+    cpus: 0.25
+    logging:
+      driver: json-file
+      options:
+        max-size: '5m'
+        max-file: '3'
+
+volumes:
+  backups:

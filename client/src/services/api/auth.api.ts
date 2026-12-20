@@ -7,6 +7,8 @@ export const authApi = {
     email: string;
     password: string;
     displayName: string;
+    /** 16 or older and agrees to the Terms and Privacy Policy (server/src/config/legal.ts) */
+    acceptTerms: true;
   }): Promise<{ requiresVerification: boolean; email: string }> => {
     const res = await apiClient.post<{ requiresVerification: boolean; email: string }>('/auth/register', data);
     return res.data;

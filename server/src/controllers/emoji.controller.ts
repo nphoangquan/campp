@@ -173,3 +173,28 @@ export async function deleteEmoji(req: Request, res: Response): Promise<void> {
     res.status(500).json({ error: 'Failed to remove emoji' });
   }
 }
+
+/**
+ * GET /api/emojis?ids=a,b — server emoji by id, from any server. Messages can carry emoji from
+ * servers the reader isn't in (Camp Plus); this lets them show as pictures instead of :name:.
+ * Only what a message already reveals is returned: name, picture and whether it moves.
+ */
+export async function lookupEmojis(req: Request, res: Response): Promise<void> {
+  const ids = String(req.query.ids ?? '')
+    .split(',')
+    .filter((id) => /^[a-f0-9]{24}$/.test(id))
+    .slice(0, 100);
+  if (!ids.length) {
+    res.json({ emojis: [] });
+    return;
+  }
+  try {
+    const emojis = await Emoji.find({ _id: { $in: ids } }).select('serverId name url animated');
+    res.json({
+      emojis: emojis.map((e) => ({ _id: e._id, serverId: e.serverId, name: e.name, url: e.url, animated: e.animated })),
+    });
+  } catch (error) {
+    console.error('Lookup emojis error:', error);
+    res.status(500).json({ error: 'Failed to load emoji' });
+  }
+}

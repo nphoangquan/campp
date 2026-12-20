@@ -6,7 +6,7 @@
  */
 
 import request from 'supertest';
-import bcrypt from 'bcryptjs';
+import bcrypt from 'bcrypt';
 import { authenticator } from 'otplib';
 import app from '../../../src/app';
 import { User } from '../../../src/models/User';

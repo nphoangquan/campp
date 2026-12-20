@@ -34,7 +34,6 @@ import {
   Tag,
   Pencil,
   Trash2,
-  Sparkles,
   ClipboardList,
   Smile,
   Flag,
@@ -140,7 +139,9 @@ const PERMISSION_DESCRIPTIONS: Record<number, string> = {
   [Permissions.READ_MESSAGES]: 'See channels and read their messages. Channels can override this.',
   [Permissions.ATTACH_FILES]: 'Upload files and media in messages.',
   [Permissions.ADD_REACTIONS]: 'Add emoji reactions to messages.',
-  [Permissions.MUTE_MEMBERS]: 'Temporarily mute members in the server.',
+  [Permissions.MUTE_MEMBERS]: 'Time out members, and server-mute them in voice.',
+  [Permissions.DEAFEN_MEMBERS]: 'Server-deafen people in voice so they hear nothing.',
+  [Permissions.MOVE_MEMBERS]: 'Disconnect people from voice, move them between voice channels, join full ones.',
 };
 
 interface Props {
@@ -386,7 +387,7 @@ export default function ServerSettings({ onClose, initialPage }: Props) {
     MEMBER_UNBAN: <Unlock className="w-4 h-4" />,
     MEMBER_MUTE: <MicOff className="w-4 h-4" />,
     MEMBER_UNMUTE: <Mic className="w-4 h-4" />,
-    ROLE_CREATE: <Sparkles className="w-4 h-4" />,
+    ROLE_CREATE: <Plus className="w-4 h-4" />,
     ROLE_UPDATE: <Pencil className="w-4 h-4" />,
     ROLE_DELETE: <Trash2 className="w-4 h-4" />,
     ROLE_ASSIGN: <Tag className="w-4 h-4" />,

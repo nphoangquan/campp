@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import AmbientField from './AmbientField';
+import CampMark from '../ui/CampMark';
 
 export type StepState = 'done' | 'current' | 'pending';
 
@@ -31,10 +32,7 @@ export function Wordmark() {
       className="inline-flex items-center gap-3 text-fg no-underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-link"
       aria-label="Camp home"
     >
-      <span aria-hidden="true" className="flex items-center gap-2">
-        <span className="block w-px h-7 bg-fg" />
-        <span className="block w-4 h-[7px] border-y-2 border-tick-now" />
-      </span>
+      <CampMark size={28} />
       <span className="font-bold text-[20px] leading-none tracking-[0.06em]">CAMP</span>
     </Link>
   );

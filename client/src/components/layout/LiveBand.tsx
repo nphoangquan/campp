@@ -263,7 +263,7 @@ export default function LiveBand() {
               <span className="shrink-0">{t.around}</span>
               {presentNow.online.map((m, i) => (
                 <span key={m._id} className="font-semibold shrink-0" style={{ color: identityColor(m._id, true) }}>
-                  {m.displayName}
+                  {m.nickname || m.displayName}
                   {i < presentNow.online.length - 1 ? ',' : ''}
                 </span>
               ))}

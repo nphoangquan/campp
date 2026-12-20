@@ -167,9 +167,9 @@ describe('sendMessageSchema', () => {
     expect(result.success).toBe(false);
   });
 
-  /** Tin nhắn vượt quá 2000 ký tự */
-  it('should reject message longer than 2000 characters', () => {
-    const result = sendMessageSchema.safeParse({ content: 'm'.repeat(2001) });
+  /** Tin nhắn vượt quá 4000 ký tự (giới hạn Plus; 2000 cho tài khoản thường do utils/plus.ts kiểm) */
+  it('should reject message longer than 4000 characters', () => {
+    const result = sendMessageSchema.safeParse({ content: 'm'.repeat(4001) });
     expect(result.success).toBe(false);
   });
 

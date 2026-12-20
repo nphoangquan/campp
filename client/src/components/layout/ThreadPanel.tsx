@@ -3,11 +3,14 @@ import { formatClock, useAppearance } from '../../utils/appearance';
 import { toast } from 'sonner';
 import { ArrowUp, MessageSquare, Trash2, X } from '../ui/icons';
 import MarkdownContent from '../ui/MarkdownContent';
-import CharCounter, { MESSAGE_MAX } from '../ui/CharCounter';
+import CharCounter, { PLUS_MESSAGE_MAX, useMessageMax } from '../ui/CharCounter';
+import { offerPlusFor } from '../../utils/plus';
 import { threadApi } from '../../services/api/thread.api';
 import { messageApi } from '../../services/api/message.api';
-import { getSocket, stayInRoom } from '../../services/socket/socketService';
+import { ask, getSocket, SOCKET_RECONNECTED_EVENT, stayInRoom } from '../../services/socket/socketService';
+import { mergeLatest, PAGE } from '../../utils/mergeMessages';
 import { useAuthStore } from '../../stores/useAuthStore';
+import { useUIStore } from '../../stores/useUIStore';
 import { avatarStyle, nameStyle } from '../../utils/identity';
 import type { Message, ThreadInfo } from '../../types';
 
@@ -95,11 +98,13 @@ export default function ThreadPanel({
   canManageMessages: boolean;
   onClose: () => void;
 }) {
+  const messageMax = useMessageMax();
   const me = useAuthStore((s) => s.user);
   useAppearance((s) => s.clock); // times follow the 12/24-hour setting
   const [thread, setThread] = useState<ThreadInfo | null>(null);
   const [starter, setStarter] = useState<Message | null>(null);
   const [messages, setMessages] = useState<Message[] | null>(null);
+  const [more, setMore] = useState(false);
   const [failed, setFailed] = useState(false);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -116,8 +121,23 @@ export default function ThreadPanel({
         setThread(t.thread);
         setStarter(t.starter);
         setMessages(m.messages);
+        setMore(m.messages.length >= PAGE);
       })
       .catch(() => alive && setFailed(true));
+
+    // back from a dropped connection: add the replies that arrived meanwhile
+    const onBack = () => {
+      let known = new Set<string>();
+      setMessages((list) => {
+        known = new Set(list?.map((x) => x._id));
+        return list;
+      });
+      messageApi
+        .getMessages(threadId)
+        .then((m) => alive && setMessages((list) => mergeLatest(list ?? [], m.messages, known).list))
+        .catch(() => undefined);
+    };
+    window.addEventListener(SOCKET_RECONNECTED_EVENT, onBack);
 
     const leave = stayInRoom('joinChannel', threadId);
     const socket = getSocket();
@@ -135,6 +155,7 @@ export default function ThreadPanel({
     socket?.on('messageDeleted', onDelete);
     return () => {
       alive = false;
+      window.removeEventListener(SOCKET_RECONNECTED_EVENT, onBack);
       leave();
       socket?.emit('leaveChannel', threadId);
       socket?.off('messageReceived', onNew);
@@ -169,21 +190,33 @@ export default function ThreadPanel({
 
   const send = () => {
     const content = input.trim();
-    if (!content || sending || content.length > MESSAGE_MAX) return;
-    const socket = getSocket();
-    if (!socket) {
-      toast.error("You're offline. Try again in a moment.");
+    if (content.length > messageMax && messageMax < PLUS_MESSAGE_MAX && content.length <= PLUS_MESSAGE_MAX) {
+      useUIStore.getState().setPlusOffer({ reason: 'length', length: content.length });
       return;
     }
+    if (!content || sending || content.length > messageMax) return;
     setSending(true);
     atBottom.current = true;
-    socket.emit('sendMessage', { channelId: threadId, content }, (res: { success: boolean; error?: string }) => {
+    ask('sendMessage', { channelId: threadId, content }, (res: { success: boolean; error?: string; plus?: string }) => {
       setSending(false);
       if (res.success) setInput('');
       else if ((res as { tooFast?: boolean }).tooFast)
         toast.warning('Easy there!', { id: 'too-fast', description: res.error });
-      else toast.error(res.error || "Couldn't send. Try again.");
+      else if (!offerPlusFor(res)) toast.error(res.error || "Couldn't send. Try again.");
     });
+  };
+
+  const loadEarlier = () => {
+    const oldest = messages?.[0];
+    if (!oldest) return;
+    atBottom.current = false;
+    messageApi
+      .getMessages(threadId, oldest._id)
+      .then(({ messages: older }) => {
+        setMore(older.length >= PAGE);
+        setMessages((list) => [...older.filter((o) => !list?.some((x) => x._id === o._id)), ...(list ?? [])]);
+      })
+      .catch(() => toast.error("Couldn't load earlier replies. Try again."));
   };
 
   const replies = messages?.length ?? 0;
@@ -231,10 +264,20 @@ export default function ThreadPanel({
             )}
             <div className="flex items-center gap-2 px-4 my-2" role="separator">
               <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-3 shrink-0">
-                {replies} {replies === 1 ? 'reply' : 'replies'}
+                {replies}
+                {more ? '+' : ''} {replies === 1 ? 'reply' : 'replies'}
               </span>
               <span className="flex-1 h-px bg-line" />
             </div>
+            {more && (
+              <button
+                type="button"
+                onClick={loadEarlier}
+                className="mx-4 mb-2 text-[13px] font-semibold text-link hover:underline cursor-pointer"
+              >
+                Show earlier replies
+              </button>
+            )}
             {replies === 0 ? (
               <p className="px-4 text-sm text-fg-3">No replies yet. Start the conversation below.</p>
             ) : (
@@ -282,7 +325,7 @@ export default function ThreadPanel({
           <button
             type="button"
             onClick={send}
-            disabled={!input.trim() || sending || input.length > MESSAGE_MAX}
+            disabled={!input.trim() || sending || input.length > PLUS_MESSAGE_MAX}
             aria-label="Send reply"
             className="w-8 h-8 shrink-0 flex items-center justify-center rounded-full bg-fg text-bg cursor-pointer disabled:bg-surface-2 disabled:text-fg-4 disabled:cursor-default"
           >

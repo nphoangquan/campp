@@ -8,6 +8,10 @@ function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** Invisible looks offline to everyone else. */
+const hideInvisible = <T extends { status?: string }>(u: T): T =>
+  u.status === 'invisible' ? { ...u, status: 'offline' } : u;
+
 function getTargetId(params: { targetId?: string | string[] }): string {
   const raw = params.targetId;
   return Array.isArray(raw) ? (raw[0] ?? '') : (raw ?? '');
@@ -28,13 +32,14 @@ export async function searchUsers(req: Request, res: Response): Promise<void> {
 
     const users = await User.find({
       _id: { $ne: userId },
+      deletedAt: { $exists: false },
       $or: [{ username: { $regex: regex } }, { displayName: { $regex: regex } }],
     })
       .select('username displayName avatar status')
       .limit(20)
       .lean();
 
-    res.json({ users });
+    res.json({ users: users.map(hideInvisible) });
   } catch (error) {
     console.error('Search users error:', error);
     res.status(500).json({ error: 'Failed to search users' });
@@ -51,13 +56,13 @@ export async function sendFriendRequestByUsername(req: Request, res: Response): 
   }
 
   try {
-    const targetUser = await User.findOne({
-      _id: { $ne: userId },
-      $or: [
-        { username: new RegExp(`^${escapeRegex(username)}$`, 'i') },
-        { displayName: new RegExp(`^${escapeRegex(username)}$`, 'i') },
-      ],
-    }).select('_id username displayName avatar status');
+    // The username wins: a display name can be shared, and would send it to the wrong person
+    const exact = new RegExp(`^${escapeRegex(username)}$`, 'i');
+    const findBy = (field: 'username' | 'displayName') =>
+      User.findOne({ _id: { $ne: userId }, deletedAt: { $exists: false }, [field]: exact })
+        .select('_id username displayName avatar status')
+        .lean();
+    const targetUser = (await findBy('username')) ?? (await findBy('displayName'));
 
     if (!targetUser) {
       res.status(404).json({ error: 'User not found' });
@@ -102,7 +107,7 @@ export async function sendFriendRequestByUsername(req: Request, res: Response): 
     await Promise.all([currentUser.save(), target.save()]);
 
     emitToUser(targetId, 'friendListUpdate', { type: 'incoming' });
-    res.json({ message: 'Friend request sent', user: targetUser });
+    res.json({ message: 'Friend request sent', user: hideInvisible(targetUser) });
   } catch (error) {
     console.error('Send friend request by username error:', error);
     res.status(500).json({ error: 'Failed to send friend request' });
@@ -121,7 +126,7 @@ export async function sendFriendRequest(req: Request, res: Response): Promise<vo
   try {
     const [currentUser, targetUser] = await Promise.all([User.findById(userId), User.findById(targetId)]);
 
-    if (!currentUser || !targetUser) {
+    if (!currentUser || !targetUser || targetUser.deletedAt) {
       res.status(404).json({ error: 'User not found' });
       return;
     }
@@ -288,23 +293,21 @@ export async function getFriends(req: Request, res: Response): Promise<void> {
     const user = await User.findById(userId)
       .populate('friends', 'username displayName avatar banner status activityStatus')
       .populate('friendRequests.incoming', 'username displayName avatar banner status')
-      .populate('friendRequests.outgoing', 'username displayName avatar banner status');
+      .populate('friendRequests.outgoing', 'username displayName avatar banner status')
+      .lean(); // plain objects: copying a Mongoose document loses its fields
 
     if (!user) {
       res.status(404).json({ error: 'User not found' });
       return;
     }
 
-    const mapInvisibleToOffline = (u: { status?: string } & Record<string, unknown>) =>
-      u.status === 'invisible' ? { ...u, status: 'offline' } : u;
-
     const toArr = (arr: unknown) =>
       (Array.isArray(arr) ? arr : []) as Array<{ status?: string } & Record<string, unknown>>;
 
     res.json({
-      friends: toArr(user.friends).map(mapInvisibleToOffline),
-      incoming: toArr(user.friendRequests.incoming).map(mapInvisibleToOffline),
-      outgoing: toArr(user.friendRequests.outgoing).map(mapInvisibleToOffline),
+      friends: toArr(user.friends).map(hideInvisible),
+      incoming: toArr(user.friendRequests.incoming).map(hideInvisible),
+      outgoing: toArr(user.friendRequests.outgoing).map(hideInvisible),
     });
   } catch (error) {
     console.error('Get friends error:', error);

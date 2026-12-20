@@ -32,6 +32,8 @@ export interface UploadOptions {
 }
 
 export class UploadError extends Error {
+  /** Set when Camp Plus would allow it (the app then offers Plus). */
+  plus?: string;
   constructor(
     message: string,
     public status = 0
@@ -53,8 +55,10 @@ function absolute(url: string): string {
 function messageOf(err: unknown, fallback: string): UploadError {
   if (err instanceof UploadError) return err;
   if (axios.isAxiosError(err)) {
-    const msg = (err.response?.data as { error?: string } | undefined)?.error;
-    return new UploadError(msg || fallback, err.response?.status ?? 0);
+    const data = err.response?.data as { error?: string; plus?: string } | undefined;
+    const out = new UploadError(data?.error || fallback, err.response?.status ?? 0);
+    out.plus = data?.plus;
+    return out;
   }
   return new UploadError(fallback);
 }

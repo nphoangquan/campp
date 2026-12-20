@@ -1,3 +1,4 @@
+import { PLUS_ATTACHMENT_MAX } from './plus';
 import type { FileKind } from '../utils/sniff';
 
 /**
@@ -64,6 +65,13 @@ export const UPLOAD_KINDS: Record<UploadKind, KindRule> = {
     image: { mode: 'fit', box: 128 },
   },
 };
+
+/** The size limit for this kind and family; attachments are larger with Camp Plus. */
+export function maxFor(kind: UploadKind, family: string, plus: boolean): number | undefined {
+  const free = UPLOAD_KINDS[kind].max[family as FileKind];
+  if (!free || kind !== 'attachment' || !plus) return free;
+  return Math.max(free, PLUS_ATTACHMENT_MAX[family] ?? 0);
+}
 
 export const isUploadKind = (k: unknown): k is UploadKind => typeof k === 'string' && k in UPLOAD_KINDS;
 

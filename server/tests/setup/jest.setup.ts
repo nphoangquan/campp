@@ -10,6 +10,28 @@ process.env.JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'test-refresh
 process.env.JWT_ACCESS_EXPIRES_IN = process.env.JWT_ACCESS_EXPIRES_IN || '15m';
 process.env.JWT_REFRESH_EXPIRES_IN = process.env.JWT_REFRESH_EXPIRES_IN || '7d';
 
+// env.ts also reads server/.env: blank the real keys there (dotenv keeps what is already set), or tests
+// could email people, call payment providers or behave differently from CI. A test sets what it needs.
+for (const key of [
+  'SMTP_HOST',
+  'SMTP_USER',
+  'SMTP_PASS',
+  'TURN_KEY_ID',
+  'TURN_KEY_API_TOKEN',
+  'VAPID_PUBLIC_KEY',
+  'VAPID_PRIVATE_KEY',
+  'PAYOS_CLIENT_ID',
+  'PAYOS_API_KEY',
+  'PAYOS_CHECKSUM_KEY',
+  'VNPAY_TMN_CODE',
+  'VNPAY_HASH_SECRET',
+  'PAYPAL_CLIENT_ID',
+  'PAYPAL_CLIENT_SECRET',
+  'SENTRY_DSN',
+]) {
+  process.env[key] = '';
+}
+
 jest.setTimeout(30000);
 
 // Uploads go to a throwaway folder per worker, never to Cloudinary or ./uploads

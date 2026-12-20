@@ -35,6 +35,8 @@ export default function ConnectionStatus() {
       s.on('disconnect', onDown);
       s.on('connect', onUp);
       s.io.on('reconnect_attempt', onDown);
+      // a replaced socket may have connected before this attached: its 'connect' won't come again
+      if (s.connected) onUp();
     };
     attach();
     const poll = setInterval(attach, 1500);

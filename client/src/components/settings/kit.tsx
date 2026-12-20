@@ -57,7 +57,7 @@ export function SettingsShell({
         </nav>
       </aside>
 
-      <main className="flex-1 min-w-0 min-h-0 relative flex flex-col">
+      <main className="flex-1 min-w-0 min-h-0 md:relative flex flex-col">
         <div className="absolute top-3 right-3 md:top-6 md:right-6 z-10 flex flex-col items-center gap-1">
           <button
             onClick={onClose}
@@ -131,7 +131,10 @@ export function Page({
 }) {
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className={`${wide ? 'max-w-[960px]' : 'max-w-[720px]'} px-5 md:px-10 pt-6 md:pt-8 pb-32`}>
+      {/* the extra right padding keeps content clear of the floating close button */}
+      <div
+        className={`${wide ? 'max-w-[960px] md:max-xl:pr-18' : 'max-w-[720px] md:max-lg:pr-18'} px-5 md:px-10 pt-6 md:pt-8 pb-32`}
+      >
         <h1 className="text-fg font-bold text-[22px] tracking-[-0.01em] leading-tight pr-12">{title}</h1>
         {description && <p className="text-fg-3 text-[15px] mt-1 mb-6 max-w-[60ch] pr-12">{description}</p>}
         {!description && <div className="h-6" />}

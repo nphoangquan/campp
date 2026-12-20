@@ -25,6 +25,8 @@ export interface User {
   notificationSound?: boolean;
   desktopNotifications?: boolean;
   notificationPrefs?: NotificationPrefs;
+  /** Only on your own account (/auth/me): Camp Plus lasts until this moment. */
+  plusUntil?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -137,6 +139,8 @@ export interface Channel {
   topic: string;
   /** Seconds between one person's messages; 0 = off. */
   slowModeSeconds?: number;
+  /** Voice: most people at once (0 = no limit of its own) */
+  userLimit?: number;
   position: number;
   /** Per-role overrides; a deny of View Channel on the Member role makes the channel private. */
   permissionOverrides?: PermissionOverride[];
@@ -145,7 +149,9 @@ export interface Channel {
 }
 
 export interface PermissionOverride {
+  /** A role id, or a user id when `member` is set (one person's own entry) */
   roleId: string;
+  member?: boolean;
   allow: number;
   deny: number;
 }
@@ -266,6 +272,8 @@ export const Permissions = {
   VIDEO_VOICE: 1 << 14,
   MENTION_EVERYONE: 1 << 15,
   MANAGE_EVENTS: 1 << 16,
+  MOVE_MEMBERS: 1 << 17,
+  DEAFEN_MEMBERS: 1 << 18,
 } as const;
 
 export const PERMISSION_LABELS: Record<number, string> = {
@@ -286,6 +294,8 @@ export const PERMISSION_LABELS: Record<number, string> = {
   [Permissions.VIDEO_VOICE]: 'Use Video',
   [Permissions.MENTION_EVERYONE]: 'Mention @everyone',
   [Permissions.MANAGE_EVENTS]: 'Manage Events',
+  [Permissions.MOVE_MEMBERS]: 'Move Members',
+  [Permissions.DEAFEN_MEMBERS]: 'Deafen Members',
 };
 
 export interface Conversation {

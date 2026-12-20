@@ -7,8 +7,9 @@ import { Server } from '../models/Server';
 import { sendMessageSchema, editMessageSchema } from '../validators/server.validator';
 import { getMemberChannelPermissions, hasChannelPermission } from '../utils/channelPermission';
 import { Permissions } from '../utils/permissions';
-import { getIO } from '../socket';
+import { announceMessage } from '../socket/announce';
 import { applyEdit } from '../utils/editHistory';
+import { contentRefusal } from '../utils/plus';
 import { resolveMentions, createMentionNotifications } from '../services/notification.service';
 import { slowModeMessage, slowModeWait } from '../utils/slowMode';
 import { noteThreadMessage } from './thread.controller';
@@ -110,6 +111,11 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
       res.status(403).json({ error: "You can't attach files in this channel" });
       return;
     }
+    const tooMuch = await contentRefusal(userId, result.data.content, String(server._id));
+    if (tooMuch) {
+      res.status(403).json(tooMuch);
+      return;
+    }
     const wait = await slowModeWait(channel, userId, perms);
     if (wait > 0) {
       res.status(429).json({ error: slowModeMessage(wait), retryAfter: wait });
@@ -158,8 +164,7 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
         populate: { path: 'authorId', select: 'username displayName' },
       });
 
-    // Same event the socket path sends, so people in the channel see it live.
-    getIO()?.to(`channel:${channelId}`).emit('messageReceived', populated);
+    announceMessage(populated); // same as the socket path, so people see it live
     void noteThreadMessage(channel);
     res.status(201).json({ message: populated });
   } catch (error) {
@@ -206,6 +211,16 @@ export async function editMessage(req: Request, res: Response): Promise<void> {
 
     if (message.poll || message.webhook) {
       res.status(400).json({ error: message.poll ? "Polls can't be edited" : "Webhook posts can't be edited" });
+      return;
+    }
+    const tooMuch = await contentRefusal(
+      userId,
+      result.data.content,
+      message.serverId ? String(message.serverId) : null,
+      message.content
+    );
+    if (tooMuch) {
+      res.status(403).json(tooMuch);
       return;
     }
     await applyEdit(message, result.data.content);

@@ -60,4 +60,18 @@ export const userApi = {
     );
     return res.data;
   },
+  /** Whether the current Terms/Privacy version was agreed to (TermsGate) */
+  /** What a profile card shows about someone beyond their name (Camp Plus for now). */
+  badges: async (userId: string): Promise<{ plus: boolean }> => {
+    const res = await apiClient.get<{ plus: boolean }>(`/users/${userId}/badges`);
+    return res.data;
+  },
+  termsStatus: async (): Promise<{ version: string; accepted: boolean }> => {
+    const res = await apiClient.get<{ version: string; accepted: boolean }>('/users/me/terms');
+    return res.data;
+  },
+  acceptTerms: async (version: string): Promise<{ version: string; accepted: boolean }> => {
+    const res = await apiClient.post<{ version: string; accepted: boolean }>('/users/me/terms', { version });
+    return res.data;
+  },
 };

@@ -34,7 +34,7 @@ const directMessageSchema = new Schema<IDirectMessage>(
     content: {
       type: String,
       default: '',
-      maxlength: 2000,
+      maxlength: 4000, // PLUS_MESSAGE_MAX; free accounts are held to 2000 by utils/plus.ts
     },
     attachments: [
       {

@@ -25,7 +25,7 @@ export default function WelcomeScreen({ server, onClose }: Props) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="welcome-title"
-        className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md overflow-hidden animate-[pop-in_180ms_ease-out] motion-reduce:animate-none"
+        className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md max-h-[88dvh] overflow-y-auto animate-[pop-in_180ms_ease-out] motion-reduce:animate-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="relative px-6 pt-8 pb-6 text-center">

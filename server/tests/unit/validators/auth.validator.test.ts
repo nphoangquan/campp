@@ -27,6 +27,7 @@ describe('registerSchema', () => {
     email: 'test@camp.io',
     password: 'Abcd1234',
     displayName: 'Camp User',
+    acceptTerms: true as const,
   };
 
   /** TC_001 — Đăng ký thành công với dữ liệu hợp lệ */

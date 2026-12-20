@@ -1,8 +1,7 @@
 import { Request, Response } from 'express';
-import { releaseUploads } from '../services/media';
-import bcrypt from 'bcryptjs';
-import crypto from 'crypto';
-import { User } from '../models/User';
+import bcrypt from 'bcrypt';
+import { EmailCode, hashCode, live, newCode, renewSignUpCode } from '../models/EmailCode';
+import { User, usernameTaken } from '../models/User';
 import { verifyRefreshToken } from '../utils/jwt';
 import {
   registerSchema,
@@ -15,21 +14,23 @@ import { sendOtpEmail } from '../utils/email';
 import { endSessions, issueTokens, startSession, touchSession } from '../utils/sessions';
 import { Session } from '../models/Session';
 import { signTicket } from '../utils/twoFactor';
+import { clearTries, isLocked, takeTry, TOO_MANY_TRIES } from '../utils/tries';
+import { TERMS_VERSION } from '../config/legal';
+import { deleteAccountData, ownedServerNames } from '../utils/accountDeletion';
 
 const REFRESH_TOKEN_COOKIE = 'refreshToken';
-const OTP_EXPIRY_MS = 10 * 60 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
-const OTP_LOCKOUT_MS = 15 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 10;
 const RESEND_COOLDOWN_MS = 60 * 1000;
 
-type OtpPurpose = 'password-reset' | 'email-verify' | 'delete-account';
-const otpStore = new Map<string, { code: string; expiresAt: number; verified?: boolean; purpose: OtpPurpose }>();
-const otpAttemptStore = new Map<string, { attempts: number; lockedUntil?: number }>();
+// shortcut: in this process's memory, so a restart lets people ask again early; move to Redis with tries.ts
 const resendStore = new Map<string, number>();
-const pendingRegistrations = new Map<
-  string,
-  { username: string; email: string; passwordHash: string; displayName: string; expiresAt: number }
->();
+
+// forget what has run out, so made-up addresses can't fill the memory
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, at] of resendStore) if (now - at > RESEND_COOLDOWN_MS) resendStore.delete(k);
+}, 60_000).unref();
 
 const cookieOptions = {
   httpOnly: true,
@@ -55,12 +56,16 @@ export async function register(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const existingUsername = await User.findOne({ username });
+    const existingUsername = await usernameTaken(username);
     if (existingUsername) {
       res.status(409).json({ error: 'This username is already taken' });
       return;
     }
 
+    if (isLocked(`reg:${normalizedEmail}`, OTP_MAX_ATTEMPTS)) {
+      res.status(429).json({ error: TOO_MANY_TRIES });
+      return;
+    }
     const now = Date.now();
     const lastResend = resendStore.get(`reg:${normalizedEmail}`);
     if (lastResend != null && now - lastResend < RESEND_COOLDOWN_MS) {
@@ -69,17 +74,12 @@ export async function register(req: Request, res: Response): Promise<void> {
     }
 
     const passwordHash = await bcrypt.hash(password, 12);
-    pendingRegistrations.set(normalizedEmail, {
+    const code = await newCode(`reg:${normalizedEmail}`, {
       username,
-      email: normalizedEmail,
       passwordHash,
       displayName,
-      expiresAt: now + OTP_EXPIRY_MS,
+      termsAcceptedAt: new Date(now),
     });
-    const code = generateOtp();
-    const otpKey = `reg:${normalizedEmail}`;
-    otpStore.set(otpKey, { code, expiresAt: now + OTP_EXPIRY_MS, purpose: 'email-verify' });
-    otpAttemptStore.delete(otpKey);
     await sendOtpEmail(normalizedEmail, code, 'email-verify');
     resendStore.set(`reg:${normalizedEmail}`, now);
 
@@ -99,80 +99,52 @@ export async function verifyRegistration(req: Request, res: Response): Promise<v
   const { email, code } = result.data;
   const normalizedEmail = email.toLowerCase();
   const otpKey = `reg:${normalizedEmail}`;
-  const now = Date.now();
-
-  let attempt = otpAttemptStore.get(otpKey);
-  if (attempt?.lockedUntil != null && attempt.lockedUntil > now) {
-    res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
-    return;
-  }
-  if (attempt?.lockedUntil != null && attempt.lockedUntil <= now) {
-    otpAttemptStore.delete(otpKey);
-    attempt = undefined;
-  }
-
-  const stored = otpStore.get(otpKey);
-  if (!stored || stored.purpose !== 'email-verify') {
-    res.status(400).json({ error: 'Invalid or expired code. Please register again.' });
-    return;
-  }
-  if (now > stored.expiresAt) {
-    otpStore.delete(otpKey);
-    pendingRegistrations.delete(normalizedEmail);
-    res.status(400).json({ error: 'Code expired. Please register again.' });
-    return;
-  }
-  if (stored.code !== code) {
-    const next = (attempt?.attempts ?? 0) + 1;
-    if (next >= OTP_MAX_ATTEMPTS) {
-      otpAttemptStore.set(otpKey, { attempts: next, lockedUntil: now + OTP_LOCKOUT_MS });
-      res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
-    } else {
-      otpAttemptStore.set(otpKey, { attempts: next });
-      res.status(400).json({ error: 'Invalid code' });
-    }
-    return;
-  }
-
-  const pending = pendingRegistrations.get(normalizedEmail);
-  if (!pending || now > pending.expiresAt) {
-    otpStore.delete(otpKey);
-    pendingRegistrations.delete(normalizedEmail);
-    res.status(400).json({ error: 'Registration expired. Please register again.' });
-    return;
-  }
 
   try {
+    const stored = await EmailCode.findOne(live(otpKey)).lean();
+    if (!stored?.pending) {
+      res.status(400).json({ error: 'Invalid or expired code. Please register again.' });
+      return;
+    }
+    if (!takeTry(otpKey, OTP_MAX_ATTEMPTS)) {
+      res.status(429).json({ error: TOO_MANY_TRIES });
+      return;
+    }
+    if (stored.codeHash !== hashCode(otpKey, code)) {
+      res.status(400).json({ error: 'Invalid code' });
+      return;
+    }
+    const { pending } = stored;
+
     const existingEmail = await User.findOne({ email: normalizedEmail });
     if (existingEmail) {
-      otpStore.delete(otpKey);
-      pendingRegistrations.delete(normalizedEmail);
+      await EmailCode.deleteOne({ _id: otpKey });
       res.status(409).json({ error: 'This email is already in use' });
       return;
     }
-    const existingUsername = await User.findOne({ username: pending.username });
+    const existingUsername = await usernameTaken(pending.username);
     if (existingUsername) {
-      otpStore.delete(otpKey);
-      pendingRegistrations.delete(normalizedEmail);
+      await EmailCode.deleteOne({ _id: otpKey });
       res.status(409).json({ error: 'This username is already taken' });
       return;
     }
 
     const user = await User.create({
       username: pending.username,
-      email: pending.email,
+      email: normalizedEmail,
       passwordHash: pending.passwordHash,
       displayName: pending.displayName,
       emailVerified: true,
+      termsAcceptedVersion: TERMS_VERSION,
+      termsAcceptedAt: pending.termsAcceptedAt,
     });
 
-    otpStore.delete(otpKey);
-    otpAttemptStore.delete(otpKey);
-    pendingRegistrations.delete(normalizedEmail);
+    await EmailCode.deleteOne({ _id: otpKey });
+    clearTries(otpKey);
 
     const { accessToken, refreshToken } = await startSession(req, user);
 
-    const userObj = user.toObject ? user.toObject() : user;
+    const userObj = user.toJSON();
     if (!userObj.mutedServers) userObj.mutedServers = [];
     res.cookie(REFRESH_TOKEN_COOKIE, refreshToken, cookieOptions);
     res.status(201).json({ accessToken, user: userObj });
@@ -189,22 +161,21 @@ export async function resendRegistrationOtp(req: Request, res: Response): Promis
     return;
   }
   const normalizedEmail = result.data.email.toLowerCase();
+  if (isLocked(`reg:${normalizedEmail}`, OTP_MAX_ATTEMPTS)) {
+    res.status(429).json({ error: TOO_MANY_TRIES });
+    return;
+  }
   const now = Date.now();
   const lastResend = resendStore.get(`reg:${normalizedEmail}`);
   if (lastResend != null && now - lastResend < RESEND_COOLDOWN_MS) {
     res.status(429).json({ error: 'Please wait before requesting another code.' });
     return;
   }
-  const pending = pendingRegistrations.get(normalizedEmail);
-  if (!pending || now > pending.expiresAt) {
+  const code = await renewSignUpCode(`reg:${normalizedEmail}`);
+  if (!code) {
     res.status(400).json({ error: 'No pending registration. Please register again.' });
     return;
   }
-  const code = generateOtp();
-  const otpKey = `reg:${normalizedEmail}`;
-  otpStore.set(otpKey, { code, expiresAt: now + OTP_EXPIRY_MS, purpose: 'email-verify' });
-  otpAttemptStore.delete(otpKey);
-  pending.expiresAt = now + OTP_EXPIRY_MS;
   await sendOtpEmail(normalizedEmail, code, 'email-verify');
   resendStore.set(`reg:${normalizedEmail}`, now);
   res.json({ message: 'Verification code resent' });
@@ -221,6 +192,17 @@ export async function login(req: Request, res: Response): Promise<void> {
 
   try {
     const user = await User.findOne({ email });
+    // Someone else guessing must not lock the owner out: an address they are already signed in
+    // from has tries of its own.
+    const key = `login:${email.toLowerCase()}`;
+    const ownKey = `${key}:${req.ip}`;
+    if (
+      !takeTry(key, LOGIN_MAX_ATTEMPTS) &&
+      !(user && (await Session.exists({ userId: user._id, ip: req.ip })) && takeTry(ownKey, LOGIN_MAX_ATTEMPTS))
+    ) {
+      res.status(429).json({ error: 'Too many wrong tries. Wait 15 minutes, or reset your password to sign in now.' });
+      return;
+    }
     if (!user) {
       res.status(401).json({ error: 'Invalid email or password' });
       return;
@@ -232,17 +214,18 @@ export async function login(req: Request, res: Response): Promise<void> {
       return;
     }
 
+    clearTries(key);
+    clearTries(ownKey);
+
     // Password checks out; with two-factor on, the code comes next (POST /auth/2fa/login)
     if (user.twoFactorEnabled) {
       res.json({ twoFactorRequired: true, ticket: signTicket(user._id.toString()) });
       return;
     }
 
-    await User.findByIdAndUpdate(user._id, { status: 'online' });
-
     const { accessToken, refreshToken } = await startSession(req, user);
 
-    const userObj = user.toObject ? user.toObject() : user;
+    const userObj = user.toJSON();
     if (!userObj.mutedServers) userObj.mutedServers = [];
     res.cookie(REFRESH_TOKEN_COOKIE, refreshToken, cookieOptions);
     res.json({ accessToken, user: userObj });
@@ -255,8 +238,8 @@ export async function login(req: Request, res: Response): Promise<void> {
 export async function logout(req: Request, res: Response): Promise<void> {
   const userId = req.user?.userId;
   if (userId) {
-    await User.findByIdAndUpdate(userId, { status: 'offline' }).catch(() => null);
-    // This device's session ends with it (taken from the access token, or the refresh cookie)
+    // This device's session ends with it (taken from the access token, or the refresh cookie), and
+    // so do its other tabs; presence goes offline when the last connection closes.
     let sid = req.user?.sid;
     if (!sid) {
       try {
@@ -265,7 +248,7 @@ export async function logout(req: Request, res: Response): Promise<void> {
         /* no usable cookie */
       }
     }
-    if (sid) await Session.deleteOne({ _id: sid, userId }).catch(() => null);
+    if (sid) await endSessions(userId, { only: [sid] }).catch(() => null);
   }
   res.clearCookie(REFRESH_TOKEN_COOKIE);
   res.json({ message: 'Logged out successfully' });
@@ -278,8 +261,16 @@ export async function refreshToken(req: Request, res: Response): Promise<void> {
     return;
   }
 
+  let payload: ReturnType<typeof verifyRefreshToken>;
   try {
-    const payload = verifyRefreshToken(token);
+    payload = verifyRefreshToken(token);
+  } catch {
+    res.clearCookie(REFRESH_TOKEN_COOKIE);
+    res.status(401).json({ error: 'Invalid refresh token' });
+    return;
+  }
+
+  try {
     const user = await User.findById(payload.userId);
     if (!user) {
       res.status(401).json({ error: 'User not found' });
@@ -302,9 +293,10 @@ export async function refreshToken(req: Request, res: Response): Promise<void> {
 
     res.cookie(REFRESH_TOKEN_COOKIE, newRefreshToken, cookieOptions);
     res.json({ accessToken });
-  } catch {
-    res.clearCookie(REFRESH_TOKEN_COOKIE);
-    res.status(401).json({ error: 'Invalid refresh token' });
+  } catch (error) {
+    // the database is busy, not the session over: the app keeps you signed in and tries again
+    console.error('Refresh token error:', error);
+    res.status(503).json({ error: 'Camp is busy right now. Try again in a moment.' });
   }
 }
 
@@ -315,7 +307,7 @@ export async function getMe(req: Request, res: Response): Promise<void> {
       res.status(404).json({ error: 'User not found' });
       return;
     }
-    const userObj = user.toObject ? user.toObject() : user;
+    const userObj = user.toJSON();
     if (!userObj.mutedServers) userObj.mutedServers = [];
     res.json({ user: userObj });
   } catch (error) {
@@ -324,8 +316,10 @@ export async function getMe(req: Request, res: Response): Promise<void> {
   }
 }
 
-function generateOtp(): string {
-  return crypto.randomInt(100000, 999999).toString();
+function ownsServersMessage(names: string[]): string {
+  const list = names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ');
+  const one = names.length === 1;
+  return `You own ${one ? 'a server' : `${names.length} servers`} (${list}). Transfer ownership or delete ${one ? 'it' : 'them'} first.`;
 }
 
 export async function forgotPassword(req: Request, res: Response): Promise<void> {
@@ -336,20 +330,26 @@ export async function forgotPassword(req: Request, res: Response): Promise<void>
   }
   const { email } = result.data;
   const normalizedEmail = email.toLowerCase();
+  // Everything below answers the same, and as fast, whether or not the email has an account
   try {
+    if (isLocked(normalizedEmail, OTP_MAX_ATTEMPTS)) {
+      res.status(429).json({ error: TOO_MANY_TRIES });
+      return;
+    }
     const now = Date.now();
     const lastResend = resendStore.get(normalizedEmail);
     if (lastResend != null && now - lastResend < RESEND_COOLDOWN_MS) {
       res.status(429).json({ error: 'Please wait before requesting another OTP.' });
       return;
     }
+    resendStore.set(normalizedEmail, now);
     const user = await User.findOne({ email: normalizedEmail });
+    const code = await newCode(normalizedEmail); // saved either way, only sent when there is an account
     if (user) {
-      const code = generateOtp();
-      otpStore.set(normalizedEmail, { code, expiresAt: now + OTP_EXPIRY_MS, purpose: 'password-reset' });
-      otpAttemptStore.delete(normalizedEmail);
-      await sendOtpEmail(normalizedEmail, code, 'password-reset');
-      resendStore.set(normalizedEmail, now);
+      sendOtpEmail(normalizedEmail, code, 'password-reset').catch((error) => {
+        console.error('ForgotPassword email error:', error);
+        resendStore.delete(normalizedEmail); // let them ask again right away
+      });
     }
     res.status(200).json({ message: 'If an account exists with this email, you will receive an OTP shortly.' });
   } catch (error) {
@@ -366,39 +366,17 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
   }
   const { email, code } = result.data;
   const key = email.toLowerCase();
-  const now = Date.now();
-  let attempt = otpAttemptStore.get(key);
-  if (attempt?.lockedUntil != null && attempt.lockedUntil > now) {
-    res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
+  if (!takeTry(key, OTP_MAX_ATTEMPTS)) {
+    res.status(429).json({ error: TOO_MANY_TRIES });
     return;
   }
-  if (attempt?.lockedUntil != null && attempt.lockedUntil <= now) {
-    otpAttemptStore.delete(key);
-    attempt = undefined;
-  }
-  const stored = otpStore.get(key);
-  if (!stored) {
-    res.status(400).json({ error: 'Invalid or expired code. Please request a new code.' });
+  // one answer for wrong, expired and never sent, so it doesn't tell which emails have an account
+  const right = await EmailCode.updateOne({ ...live(key), codeHash: hashCode(key, code) }, { verified: true });
+  if (!right.matchedCount) {
+    res.status(400).json({ error: 'Invalid or expired code. Check the latest email, or request a new code.' });
     return;
   }
-  if (now > stored.expiresAt) {
-    otpStore.delete(key);
-    res.status(400).json({ error: 'Code expired. Please request a new code.' });
-    return;
-  }
-  if (stored.code !== code) {
-    const next = (attempt?.attempts ?? 0) + 1;
-    if (next >= OTP_MAX_ATTEMPTS) {
-      otpAttemptStore.set(key, { attempts: next, lockedUntil: now + OTP_LOCKOUT_MS });
-      res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
-    } else {
-      otpAttemptStore.set(key, { attempts: next });
-      res.status(400).json({ error: 'Invalid code' });
-    }
-    return;
-  }
-  stored.verified = true;
-  otpAttemptStore.delete(key);
+  clearTries(key);
   res.json({ verified: true });
 }
 
@@ -410,13 +388,13 @@ export async function resetPassword(req: Request, res: Response): Promise<void> 
   }
   const { email, code, newPassword } = result.data;
   const key = email.toLowerCase();
-  const stored = otpStore.get(key);
-  if (!stored || stored.code !== code || Date.now() > stored.expiresAt || !stored.verified) {
-    otpStore.delete(key);
-    res.status(400).json({ error: 'Invalid or expired code. Please start again.' });
-    return;
-  }
   try {
+    // taken out before it is checked: one guess per code, however many are sent at once
+    const stored = await EmailCode.findOneAndDelete(live(key)).lean();
+    if (!stored?.verified || stored.codeHash !== hashCode(key, code)) {
+      res.status(400).json({ error: 'Invalid or expired code. Please start again.' });
+      return;
+    }
     const user = await User.findOne({ email: key });
     if (!user) {
       res.status(404).json({ error: 'User not found' });
@@ -426,8 +404,8 @@ export async function resetPassword(req: Request, res: Response): Promise<void> 
     user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
     await endSessions(user._id.toString()); // a reset password signs every device out
-    otpStore.delete(key);
-    otpAttemptStore.delete(key);
+    clearTries(key);
+    clearTries(`login:${key}`); // the way back in for someone locked out by another person's guesses
     res.clearCookie(REFRESH_TOKEN_COOKIE);
     res.json({ message: 'Password updated successfully' });
   } catch (error) {
@@ -448,16 +426,23 @@ export async function requestDeleteAccount(req: Request, res: Response): Promise
       res.status(404).json({ error: 'User not found' });
       return;
     }
+    const owned = await ownedServerNames(userId);
+    if (owned.length) {
+      res.status(409).json({ error: ownsServersMessage(owned), servers: owned });
+      return;
+    }
     const key = `del:${user.email}`;
+    if (isLocked(key, OTP_MAX_ATTEMPTS)) {
+      res.status(429).json({ error: TOO_MANY_TRIES });
+      return;
+    }
     const now = Date.now();
     const lastResend = resendStore.get(key);
     if (lastResend != null && now - lastResend < RESEND_COOLDOWN_MS) {
       res.status(429).json({ error: 'Please wait before requesting another code.' });
       return;
     }
-    const code = generateOtp();
-    otpStore.set(key, { code, expiresAt: now + OTP_EXPIRY_MS, purpose: 'delete-account' });
-    otpAttemptStore.delete(key);
+    const code = await newCode(key);
     await sendOtpEmail(user.email, code, 'delete-account');
     resendStore.set(key, now);
     res.json({ message: 'Verification code sent to your email.' });
@@ -485,42 +470,31 @@ export async function confirmDeleteAccount(req: Request, res: Response): Promise
       return;
     }
     const key = `del:${user.email}`;
-    const now = Date.now();
-
-    let attempt = otpAttemptStore.get(key);
-    if (attempt?.lockedUntil != null && attempt.lockedUntil > now) {
-      res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
-      return;
-    }
-    if (attempt?.lockedUntil != null && attempt.lockedUntil <= now) {
-      otpAttemptStore.delete(key);
-      attempt = undefined;
-    }
-
-    const stored = otpStore.get(key);
-    if (!stored || stored.purpose !== 'delete-account' || now > stored.expiresAt) {
-      otpStore.delete(key);
+    const stored = await EmailCode.findOne(live(key)).lean();
+    if (!stored) {
       res.status(400).json({ error: 'Invalid or expired code. Please request a new code.' });
       return;
     }
-    if (stored.code !== code) {
-      const next = (attempt?.attempts ?? 0) + 1;
-      if (next >= OTP_MAX_ATTEMPTS) {
-        otpAttemptStore.set(key, { attempts: next, lockedUntil: now + OTP_LOCKOUT_MS });
-        res.status(429).json({ error: 'Too many wrong tries. For your safety, wait 15 minutes before trying again.' });
-      } else {
-        otpAttemptStore.set(key, { attempts: next });
-        res.status(400).json({ error: 'Invalid code' });
-      }
+    if (!takeTry(key, OTP_MAX_ATTEMPTS)) {
+      res.status(429).json({ error: TOO_MANY_TRIES });
+      return;
+    }
+    if (stored.codeHash !== hashCode(key, code)) {
+      res.status(400).json({ error: 'Invalid code' });
       return;
     }
 
-    otpStore.delete(key);
-    otpAttemptStore.delete(key);
+    // checked again: a server could have been created or handed over since the code was sent
+    const owned = await ownedServerNames(userId);
+    if (owned.length) {
+      res.status(409).json({ error: ownsServersMessage(owned), servers: owned });
+      return;
+    }
 
-    const gone = await User.findByIdAndDelete(userId);
-    await releaseUploads([gone?.avatar ?? '', gone?.banner ?? '']);
-    await endSessions(userId);
+    await EmailCode.deleteOne({ _id: key });
+    clearTries(key);
+
+    await deleteAccountData(userId);
     res.clearCookie(REFRESH_TOKEN_COOKIE);
     res.json({ message: 'Account deleted successfully' });
   } catch (error) {

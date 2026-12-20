@@ -13,6 +13,8 @@ import {
   X,
   Maximize2,
   Minimize2,
+  ExternalLink,
+  ChevronLeft,
 } from '../ui/icons';
 import { avatarStyle } from '../../utils/identity';
 import { useVoiceStore } from '../../stores/useVoiceStore';
@@ -24,30 +26,50 @@ import {
   toggleCamera,
   toggleScreenShare,
   leaveVoiceChannel,
-  kickVoiceUser,
+  moderateVoice,
   setMasterVolume,
 } from '../../services/voice/webrtcService';
-import UserVolumeContextMenu from './UserVolumeContextMenu';
+import VoiceUserMenu from './VoiceUserMenu';
+import { usePermissions } from '../../hooks/usePermissions';
+import { useVoiceFace } from '../../hooks/useVoiceFace';
+import { Permissions } from '../../types';
 
 interface VoiceCallViewProps {
   onOpenDM?: (id: string) => void;
-  /** Inside the corner dock: the dock's own bar names the call, so the header is dropped. */
-  compact?: boolean;
-  /** Shrinks the call (to the corner dock on desktop, back to chat on phones). */
+  /** Inside the pop-out window: its own bar names the call, so the header is dropped. */
+  headless?: boolean;
+  /** Closes the call view (you stay in the call; it shows in the sidebar). */
   onMinimize?: () => void;
   minimizeLabel?: string;
+  /** Moves the call into a small window you can drag and resize */
+  onPopout?: () => void;
 }
 
 export default function VoiceCallView({
-  compact = false,
+  headless = false,
   onMinimize,
   minimizeLabel = 'Back to chat',
+  onPopout,
 }: VoiceCallViewProps) {
+  // full screen: the whole call view (tiles, shared screens, controls) fills the display
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [fullScreen, setFullScreen] = useState(false);
+  useEffect(() => {
+    const on = () => setFullScreen(document.fullscreenElement === rootRef.current);
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+  const toggleFullScreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    else void rootRef.current?.requestFullscreen().catch(() => {});
+  };
   const user = useAuthStore((s) => s.user);
-  const { currentServer, members } = useServerStore();
+  const { currentServer } = useServerStore();
+  const faceOf = useVoiceFace();
   const {
     channelId,
     channelName,
+    serverId,
     muted,
     deafened,
     cameraEnabled,
@@ -61,6 +83,7 @@ export default function VoiceCallView({
     masterVolume,
   } = useVoiceStore();
 
+  const perms = usePermissions();
   const [volumePopoverOpen, setVolumePopoverOpen] = useState(false);
   const [userVolumeMenu, setUserVolumeMenu] = useState<{
     userId: string;
@@ -85,18 +108,21 @@ export default function VoiceCallView({
 
   const participants = channelId ? voiceStates[channelId] || [] : [];
 
-  const getMember = (userId: string) => members.find((m) => m._id === userId);
-  const myServerMember = currentServer && user ? currentServer.members.find((m) => m.userId === user._id) : undefined;
-  const canKick =
-    !!user &&
-    !!currentServer &&
-    (currentServer.ownerId === user._id || myServerMember?.role === 'admin' || myServerMember?.role === 'moderator');
+  const getMember = (userId: string) => {
+    const u = participants.find((p) => p.userId === userId);
+    return u && faceOf(u, serverId);
+  };
+  // Disconnect needs Move Members in this channel (the server checks it again, and rank)
+  const voiceChannel = useServerStore((s) =>
+    [...s.uncategorizedChannels, ...s.categories.flatMap((c) => c.channels ?? [])].find((c) => c._id === channelId)
+  );
+  const canKick = perms.inChannel(voiceChannel)(Permissions.MOVE_MEMBERS);
 
   return (
-    <div className="flex-1 flex h-full bg-bg overflow-hidden">
+    <div ref={rootRef} className="flex-1 flex h-full bg-bg overflow-hidden">
       <div className="flex-1 flex flex-col min-w-0 relative">
         <div
-          className={`h-12 px-4 items-center gap-3 bg-surface shadow-[0_1px_0_var(--line)] relative z-[1] shrink-0 ${compact ? 'hidden' : 'flex'}`}
+          className={`h-12 px-4 items-center gap-3 bg-surface shadow-[0_1px_0_var(--line)] relative z-[1] shrink-0 ${headless ? 'hidden' : 'flex'}`}
         >
           <Volume2 className="w-[18px] h-[18px] text-fg-3 shrink-0" aria-hidden="true" />
           <span className="text-fg font-semibold text-[15px] truncate">{channelName || 'Voice channel'}</span>
@@ -144,260 +170,231 @@ export default function VoiceCallView({
             </button>
             {volumePopoverOpen && <VolumePopover volume={masterVolume} onChange={(v) => setMasterVolume(v)} />}
           </div>
-          {onMinimize && (
+          {onPopout && !fullScreen && (
+            <button
+              type="button"
+              onClick={onPopout}
+              aria-label="Pop out"
+              title="Pop out: a small window you can move and resize"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors shrink-0"
+            >
+              <ExternalLink className="w-[18px] h-[18px]" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={toggleFullScreen}
+            aria-label={fullScreen ? 'Exit full screen' : 'Full screen'}
+            title={fullScreen ? 'Exit full screen (Esc)' : 'Full screen'}
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer transition-colors shrink-0"
+          >
+            {fullScreen ? <Minimize2 className="w-[18px] h-[18px]" /> : <Maximize2 className="w-[18px] h-[18px]" />}
+          </button>
+          {onMinimize && !fullScreen && (
             <button
               type="button"
               onClick={onMinimize}
               title={minimizeLabel}
               className="h-8 pl-2 pr-2.5 rounded-lg text-fg-2 hover:text-fg hover:bg-surface-2 inline-flex items-center gap-1.5 text-[13px] font-semibold cursor-pointer transition-colors shrink-0"
             >
-              <Minimize2 className="w-4 h-4" />
+              <ChevronLeft className="w-4 h-4" />
               <span className="hidden sm:inline">{minimizeLabel}</span>
             </button>
           )}
         </div>
 
         {/* Screen shares + participants: extend screen only when total frames is ODD; when EVEN, all frames same size in one grid */}
-        {compact ? (
-          <div
-            className="flex-1 min-h-0 px-3 pt-3 flex items-start gap-2 overflow-x-auto"
-            aria-label="People in the call"
-          >
-            {participants.map((p) => {
-              const member = getMember(p.userId);
-              const speaking = speakingUsers.has(p.socketId) || speakingUsers.has(p.userId);
-              const name = member?.displayName || 'Member';
-              return (
-                <span key={p.socketId} className="flex flex-col items-center gap-1 w-14 shrink-0" title={name}>
-                  <span className="relative">
-                    <span
-                      style={avatarStyle(p.userId)}
-                      className={`w-11 h-11 rounded-full flex items-center justify-center overflow-hidden transition-shadow ${speaking ? 'shadow-[0_0_0_2px_var(--surface),0_0_0_4px_var(--online)]' : ''}`}
-                    >
-                      {member?.avatar ? (
-                        <img src={member.avatar} alt="" className="w-full h-full object-cover" />
-                      ) : (
-                        <span className="text-sm font-semibold">{name.charAt(0).toUpperCase()}</span>
-                      )}
-                    </span>
-                    {(p.muted || p.deafened) && (
-                      <span
-                        role="img"
-                        aria-label={p.deafened ? 'Deafened' : 'Muted'}
-                        className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-mention text-white ring-2 ring-surface flex items-center justify-center"
-                      >
-                        {p.deafened ? <HeadphoneOff className="w-2.5 h-2.5" /> : <MicOff className="w-2.5 h-2.5" />}
-                      </span>
-                    )}
-                  </span>
-                  <span className="text-[11px] text-fg-2 truncate max-w-full">
-                    {p.userId === user?._id ? 'You' : name.split(' ').slice(-1)[0]}
-                  </span>
-                </span>
-              );
-            })}
-          </div>
-        ) : (
-          (() => {
-            const screenShares: { id: string; stream: MediaStream; label: string }[] = [];
-            if (localScreenStream) {
-              screenShares.push({ id: 'local', stream: localScreenStream, label: 'Your screen' });
-            }
-            for (const socketId of Object.keys(remoteScreenStreams)) {
-              const stream = remoteScreenStreams[socketId];
-              if (!stream) continue;
-              const p = participants.find((x) => x.socketId === socketId);
-              const member = p ? getMember(p.userId) : null;
-              const label = member?.displayName ? `${member.displayName}'s screen` : 'Screen share';
-              screenShares.push({ id: socketId, stream, label });
-            }
-            const totalFrames = screenShares.length + participants.length;
-            const extendScreenShare = screenShares.length > 0 && totalFrames % 2 === 1;
+        {(() => {
+          const screenShares: { id: string; stream: MediaStream; label: string }[] = [];
+          if (localScreenStream) {
+            screenShares.push({ id: 'local', stream: localScreenStream, label: 'Your screen' });
+          }
+          for (const socketId of Object.keys(remoteScreenStreams)) {
+            const stream = remoteScreenStreams[socketId];
+            if (!stream) continue;
+            const p = participants.find((x) => x.socketId === socketId);
+            const member = p ? getMember(p.userId) : null;
+            const label = member?.displayName ? `${member.displayName}'s screen` : 'Screen share';
+            screenShares.push({ id: socketId, stream, label });
+          }
+          const totalFrames = screenShares.length + participants.length;
+          const extendScreenShare = screenShares.length > 0 && totalFrames % 2 === 1;
 
-            const screenShareCard = ({ id, stream, label }: { id: string; stream: MediaStream; label: string }) => (
-              <div
-                key={id}
-                className="relative rounded-xl overflow-hidden bg-black group cursor-pointer h-full min-h-0 shadow-[var(--shadow-soft)]"
-                onDoubleClick={() => setExpandedScreenId((prev) => (prev === id ? null : id))}
+          const screenShareCard = ({ id, stream, label }: { id: string; stream: MediaStream; label: string }) => (
+            <div
+              key={id}
+              className="relative rounded-xl overflow-hidden bg-black group cursor-pointer h-full min-h-0 shadow-[var(--shadow-soft)]"
+              onDoubleClick={() => setExpandedScreenId((prev) => (prev === id ? null : id))}
+            >
+              <ScreenShareVideo stream={stream} label={label} isRemote={id !== 'local'} />
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setExpandedScreenId((prev) => (prev === id ? null : id));
+                }}
+                className="absolute top-2 right-2 w-8 h-8 rounded-lg bg-black/55 hover:bg-black/75 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity z-10"
+                title={expandedScreenId === id ? 'Minimize' : 'Expand'}
               >
-                <ScreenShareVideo stream={stream} label={label} isRemote={id !== 'local'} />
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setExpandedScreenId((prev) => (prev === id ? null : id));
-                  }}
-                  className="absolute top-2 right-2 w-8 h-8 rounded-lg bg-black/55 hover:bg-black/75 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity z-10"
-                  title={expandedScreenId === id ? 'Minimize' : 'Expand'}
-                >
-                  {expandedScreenId === id ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-                </button>
-                <div className="absolute bottom-2 left-2 max-w-[calc(100%-16px)]">
-                  <p className="h-6 px-2 rounded-md bg-black/55 backdrop-blur-sm text-white text-xs font-semibold truncate leading-6">
-                    {label}
-                  </p>
-                </div>
+                {expandedScreenId === id ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              </button>
+              <div className="absolute bottom-2 left-2 max-w-[calc(100%-16px)]">
+                <p className="h-6 px-2 rounded-md bg-black/55 backdrop-blur-sm text-white text-xs font-semibold truncate leading-6">
+                  {label}
+                </p>
               </div>
-            );
+            </div>
+          );
 
-            const expandedOverlay =
-              expandedScreenId &&
-              (() => {
-                const item = screenShares.find((s) => s.id === expandedScreenId);
-                if (!item) return null;
-                return (
-                  <div
-                    className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center"
-                    onClick={() => setExpandedScreenId(null)}
-                  >
-                    <div className="w-full h-full flex flex-col p-4" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-white font-semibold">{item.label}</span>
-                        <button
-                          type="button"
-                          onClick={() => setExpandedScreenId(null)}
-                          className="w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
-                          title="Minimize"
-                        >
-                          <Minimize2 className="w-5 h-5" />
-                        </button>
-                      </div>
-                      <div className="flex-1 min-h-0 rounded-xl overflow-hidden relative">
-                        <ScreenShareVideo stream={item.stream} label={item.label} isRemote={item.id !== 'local'} />
-                      </div>
+          const expandedOverlay =
+            expandedScreenId &&
+            (() => {
+              const item = screenShares.find((s) => s.id === expandedScreenId);
+              if (!item) return null;
+              return (
+                <div
+                  className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center"
+                  onClick={() => setExpandedScreenId(null)}
+                >
+                  <div className="w-full h-full flex flex-col p-4" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-white font-semibold">{item.label}</span>
+                      <button
+                        type="button"
+                        onClick={() => setExpandedScreenId(null)}
+                        className="w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center"
+                        title="Minimize"
+                      >
+                        <Minimize2 className="w-5 h-5" />
+                      </button>
+                    </div>
+                    <div className="flex-1 min-h-0 rounded-xl overflow-hidden relative">
+                      <ScreenShareVideo stream={item.stream} label={item.label} isRemote={item.id !== 'local'} />
                     </div>
                   </div>
-                );
-              })();
+                </div>
+              );
+            })();
 
-            const gridClassFor = (n: number) =>
-              n <= 1
-                ? 'grid-cols-1'
-                : n <= 2
+          const gridClassFor = (n: number) =>
+            n <= 1
+              ? 'grid-cols-1'
+              : n <= 2
+                ? 'grid-cols-2'
+                : n <= 4
                   ? 'grid-cols-2'
-                  : n <= 4
-                    ? 'grid-cols-2'
-                    : n <= 6
-                      ? 'grid-cols-3'
-                      : 'grid-cols-4';
+                  : n <= 6
+                    ? 'grid-cols-3'
+                    : 'grid-cols-4';
 
-            // EVEN total: one grid, screen shares + participants same size
-            if (screenShares.length > 0 && !extendScreenShare) {
-              return (
-                <div className="flex-1 min-h-0 p-4 pb-24 relative flex flex-col">
-                  <div className={`grid ${gridClassFor(totalFrames)} gap-3 flex-1 min-h-0 h-full auto-rows-fr`}>
-                    {screenShares.map((s) => screenShareCard(s))}
-                    {participants.map((p) => {
-                      const isMe = p.userId === user?._id;
-                      const member = getMember(p.userId);
-                      const isSpeaking = speakingUsers.has(p.socketId) || speakingUsers.has(p.userId);
-                      const isOwner = p.userId === currentServer?.ownerId;
-                      const hasScreen = isMe ? !!screenShareEnabled : !!remoteScreenStreams[p.socketId];
-                      const hasCamera = isMe ? cameraEnabled : p.camera;
-                      const stream = isMe ? localStream : remoteStreams[p.socketId];
-                      const screenStream = isMe ? null : remoteScreenStreams[p.socketId] || null;
-                      return (
-                        <ParticipantTile
-                          key={p.socketId}
-                          userId={p.userId}
-                          displayName={member?.displayName || 'Unknown'}
-                          avatar={member?.avatar || ''}
-                          muted={p.muted}
-                          deafened={p.deafened}
-                          isSpeaking={isSpeaking}
-                          isOwner={!!isOwner}
-                          hasCamera={!!hasCamera && !hasScreen}
-                          hasScreen={!!hasScreen}
-                          stream={stream || null}
-                          screenStream={screenStream}
-                          isMe={isMe}
-                          fillCell
-                          canKick={!!canKick && !isMe && !isOwner}
-                          onKick={() => {
-                            if (window.confirm(`Remove ${member?.displayName || 'this person'} from the call?`)) {
-                              kickVoiceUser(p.socketId);
-                            }
-                          }}
-                          onContextMenu={(e) => {
-                            if (!isMe) {
-                              e.preventDefault();
-                              setUserVolumeMenu({
-                                userId: p.userId,
-                                displayName: member?.displayName || 'Unknown',
-                                x: e.clientX,
-                                y: e.clientY,
-                              });
-                            }
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
-                  {expandedOverlay}
-                </div>
-              );
-            }
-
-            // ODD total: screen share extended on top, participants below
-            if (screenShares.length > 0 && extendScreenShare) {
-              return (
-                <div className="flex-1 flex flex-col min-h-0 p-4 pb-24 relative">
-                  <div
-                    className={`flex-1 min-h-0 grid gap-3 grid-rows-[1fr] ${screenShares.length === 1 ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}
-                  >
-                    {screenShares.map((s) => screenShareCard(s))}
-                  </div>
-                  {expandedOverlay}
-                  <div className="flex-1 min-h-0 pt-3 overflow-auto">
-                    <ParticipantGrid
-                      participants={participants}
-                      localStream={localStream}
-                      remoteStreams={remoteStreams}
-                      remoteScreenStreams={remoteScreenStreams}
-                      speakingUsers={speakingUsers}
-                      currentUserId={user?._id || ''}
-                      ownerId={currentServer?.ownerId || ''}
-                      getMember={getMember}
-                      cameraEnabled={cameraEnabled}
-                      screenShareEnabled={screenShareEnabled}
-                      canKick={canKick}
-                      onUserContextMenu={setUserVolumeMenu}
-                    />
-                  </div>
-                </div>
-              );
-            }
-
-            // No screen share
+          // EVEN total: one grid, screen shares + participants same size
+          if (screenShares.length > 0 && !extendScreenShare) {
             return (
-              <div className="flex-1 min-h-0 p-4 pb-24 overflow-auto flex flex-col">
-                <ParticipantGrid
-                  participants={participants}
-                  localStream={localStream}
-                  remoteStreams={remoteStreams}
-                  remoteScreenStreams={remoteScreenStreams}
-                  speakingUsers={speakingUsers}
-                  currentUserId={user?._id || ''}
-                  ownerId={currentServer?.ownerId || ''}
-                  getMember={getMember}
-                  cameraEnabled={cameraEnabled}
-                  screenShareEnabled={screenShareEnabled}
-                  canKick={canKick}
-                  onUserContextMenu={setUserVolumeMenu}
-                />
+              <div className="flex-1 min-h-0 p-4 pb-24 relative flex flex-col">
+                <div className={`grid ${gridClassFor(totalFrames)} gap-3 flex-1 min-h-0 h-full auto-rows-fr`}>
+                  {screenShares.map((s) => screenShareCard(s))}
+                  {participants.map((p) => {
+                    const isMe = p.userId === user?._id;
+                    const member = getMember(p.userId);
+                    const isSpeaking = speakingUsers.has(p.socketId) || speakingUsers.has(p.userId);
+                    const isOwner = p.userId === currentServer?.ownerId;
+                    const hasScreen = isMe ? !!screenShareEnabled : !!remoteScreenStreams[p.socketId];
+                    const hasCamera = isMe ? cameraEnabled : p.camera;
+                    const stream = isMe ? localStream : remoteStreams[p.socketId];
+                    const screenStream = isMe ? null : remoteScreenStreams[p.socketId] || null;
+                    return (
+                      <ParticipantTile
+                        key={p.socketId}
+                        userId={p.userId}
+                        displayName={member?.displayName || 'Unknown'}
+                        avatar={member?.avatar || ''}
+                        muted={p.muted}
+                        deafened={p.deafened}
+                        isSpeaking={isSpeaking}
+                        isOwner={!!isOwner}
+                        hasCamera={!!hasCamera && !hasScreen}
+                        hasScreen={!!hasScreen}
+                        stream={stream || null}
+                        screenStream={screenStream}
+                        isMe={isMe}
+                        fillCell
+                        canKick={!!canKick && !isMe && !isOwner}
+                        onKick={() => {
+                          if (window.confirm(`Remove ${member?.displayName || 'this person'} from the call?`)) {
+                            void moderateVoice(p.userId, 'disconnect');
+                          }
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setUserVolumeMenu({
+                            userId: p.userId,
+                            displayName: member?.displayName || 'Unknown',
+                            x: e.clientX,
+                            y: e.clientY,
+                          });
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+                {expandedOverlay}
               </div>
             );
-          })()
-        )}
+          }
+
+          // ODD total: screen share extended on top, participants below
+          if (screenShares.length > 0 && extendScreenShare) {
+            return (
+              <div className="flex-1 flex flex-col min-h-0 p-4 pb-24 relative">
+                <div
+                  className={`flex-1 min-h-0 grid gap-3 grid-rows-[1fr] ${screenShares.length === 1 ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}
+                >
+                  {screenShares.map((s) => screenShareCard(s))}
+                </div>
+                {expandedOverlay}
+                <div className="flex-1 min-h-0 pt-3 overflow-auto">
+                  <ParticipantGrid
+                    participants={participants}
+                    localStream={localStream}
+                    remoteStreams={remoteStreams}
+                    remoteScreenStreams={remoteScreenStreams}
+                    speakingUsers={speakingUsers}
+                    currentUserId={user?._id || ''}
+                    ownerId={currentServer?.ownerId || ''}
+                    getMember={getMember}
+                    cameraEnabled={cameraEnabled}
+                    screenShareEnabled={screenShareEnabled}
+                    canKick={canKick}
+                    onUserContextMenu={setUserVolumeMenu}
+                  />
+                </div>
+              </div>
+            );
+          }
+
+          // No screen share
+          return (
+            <div className="flex-1 min-h-0 p-4 pb-24 overflow-auto flex flex-col">
+              <ParticipantGrid
+                participants={participants}
+                localStream={localStream}
+                remoteStreams={remoteStreams}
+                remoteScreenStreams={remoteScreenStreams}
+                speakingUsers={speakingUsers}
+                currentUserId={user?._id || ''}
+                ownerId={currentServer?.ownerId || ''}
+                getMember={getMember}
+                cameraEnabled={cameraEnabled}
+                screenShareEnabled={screenShareEnabled}
+                canKick={canKick}
+                onUserContextMenu={setUserVolumeMenu}
+              />
+            </div>
+          );
+        })()}
 
         {/* Floating call controls */}
-        <div
-          className={
-            compact
-              ? 'flex justify-center px-3 pb-3 pt-1'
-              : 'pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center px-4'
-          }
-        >
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center px-4">
           <div
             role="toolbar"
             aria-label="Call controls"
@@ -432,23 +429,17 @@ export default function VoiceCallView({
               onClick={leaveVoiceChannel}
               aria-label="Leave call"
               title="Leave call"
-              className={`ml-1 h-11 ${compact ? 'px-3.5' : 'px-5'} rounded-full bg-danger-500 text-white hover:brightness-110 active:scale-95 flex items-center justify-center gap-2 cursor-pointer transition text-sm font-semibold`}
+              className={`ml-1 h-11 px-5 rounded-full bg-danger-500 text-white hover:brightness-110 active:scale-95 flex items-center justify-center gap-2 cursor-pointer transition text-sm font-semibold`}
             >
               <PhoneOff className="w-5 h-5" />
-              {!compact && <span>Leave</span>}
+              <span>Leave</span>
             </button>
           </div>
         </div>
       </div>
 
-      {userVolumeMenu && (
-        <UserVolumeContextMenu
-          userId={userVolumeMenu.userId}
-          displayName={userVolumeMenu.displayName}
-          x={userVolumeMenu.x}
-          y={userVolumeMenu.y}
-          onClose={() => setUserVolumeMenu(null)}
-        />
+      {userVolumeMenu && channelId && (
+        <VoiceUserMenu target={{ ...userVolumeMenu, channelId }} onClose={() => setUserVolumeMenu(null)} />
       )}
     </div>
   );
@@ -568,7 +559,7 @@ function ParticipantGrid({
   speakingUsers: Set<string>;
   currentUserId: string;
   ownerId: string;
-  getMember: (id: string) => { _id: string; displayName: string; avatar: string; status: string } | undefined;
+  getMember: (id: string) => { displayName: string; avatar: string } | undefined;
   cameraEnabled: boolean;
   screenShareEnabled?: boolean;
   canKick?: boolean;
@@ -619,11 +610,11 @@ function ParticipantGrid({
             canKick={!!canKick && !isMe && !isOwner}
             onKick={() => {
               if (window.confirm(`Remove ${member?.displayName || 'this person'} from the call?`)) {
-                kickVoiceUser(p.socketId);
+                void moderateVoice(p.userId, 'disconnect');
               }
             }}
             onContextMenu={
-              onUserContextMenu && !isMe
+              onUserContextMenu
                 ? (e) => {
                     e.preventDefault();
                     onUserContextMenu({

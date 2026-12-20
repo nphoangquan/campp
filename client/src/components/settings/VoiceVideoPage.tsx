@@ -1,113 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
+import { RadioRow } from '../ui/controls/Checkbox';
 import { Card, Page, SettingRow, Switch, labelCls } from './kit';
-import { Mic, Video } from '../ui/icons';
+import { Video } from '../ui/icons';
+import MicTest from '../voice/MicTest';
 import Select from '../ui/controls/Select';
 import Segmented from '../ui/controls/Segmented';
 import { useVoiceStore } from '../../stores/useVoiceStore';
 import {
   cameraConstraints,
   canPickOutput,
-  getMic,
   keyLabel,
-  levelMeter,
   listDevices,
+  INPUT_PROFILES,
+  deviceOptions,
+  setInputProfile,
   useVoiceSettings,
 } from '../../services/voice/voiceSettings';
-import { setInputVolume } from '../../services/voice/webrtcService';
+import { setInputVolume, setMasterVolume } from '../../services/voice/webrtcService';
 
 type Devices = Awaited<ReturnType<typeof listDevices>>;
-const deviceOptions = (list: MediaDeviceInfo[], fallback: string) => [
-  { value: '', label: 'Default', hint: 'Whatever your system uses' },
-  ...list
-    .filter((d) => d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications')
-    .map((d, i) => ({ value: d.deviceId, label: d.label || `${fallback} ${i + 1}` })),
-];
-
-/** Live mic check: a level bar with the sensitivity line on it; plays nothing back. */
-function MicTest() {
-  const s = useVoiceSettings();
-  const [on, setOn] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const bar = useRef<HTMLDivElement>(null);
-  const [level, setLevel] = useState(0);
-
-  useEffect(() => {
-    if (!on) return;
-    let stop = () => {};
-    let raf = 0;
-    let stream: MediaStream | null = null;
-    let alive = true;
-    getMic(s)
-      .then((st) => {
-        if (!alive) return st.getTracks().forEach((t) => t.stop());
-        stream = st;
-        const meter = levelMeter(st);
-        stop = meter.stop;
-        const tick = () => {
-          setLevel(meter.read());
-          raf = requestAnimationFrame(tick);
-        };
-        tick();
-      })
-      .catch(() => {
-        setError('Camp can’t use your microphone. Allow it in the browser’s site settings.');
-        setOn(false);
-      });
-    return () => {
-      alive = false;
-      cancelAnimationFrame(raf);
-      stop();
-      stream?.getTracks().forEach((t) => t.stop());
-    };
-    // reopen when the mic or its clean-up changes
-  }, [on, s.inputId, s.echoCancellation, s.noiseSuppression, s.autoGainControl]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const threshold = s.sensitivity === 'auto' ? null : s.sensitivity;
-  const passes = threshold === null ? level > 38 : level >= threshold;
-  return (
-    <div>
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          onClick={() => {
-            setError(null);
-            setOn(!on);
-          }}
-          className={`h-9 px-3 rounded-lg text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${
-            on ? 'bg-fg text-bg' : 'bg-surface-2 text-fg hover:bg-raised'
-          }`}
-        >
-          <Mic className="w-4 h-4" /> {on ? 'Stop test' : 'Test mic'}
-        </button>
-        <div
-          ref={bar}
-          role="meter"
-          aria-label="Microphone level"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(level)}
-          className="relative flex-1 h-3 rounded-full bg-surface-2 overflow-hidden"
-        >
-          <div
-            className={`absolute inset-y-0 left-0 rounded-full transition-[width] duration-75 ${passes ? 'bg-online' : 'bg-fg-4'}`}
-            style={{ width: `${on ? level : 0}%` }}
-          />
-          {threshold !== null && (
-            <div
-              className="absolute inset-y-[-2px] w-[2px] bg-fg"
-              style={{ left: `${threshold}%` }}
-              aria-hidden="true"
-            />
-          )}
-        </div>
-      </div>
-      <p className="text-xs text-fg-3 mt-2" aria-live="polite">
-        {error ??
-          (on ? (passes ? 'Others would hear this.' : 'Too quiet to come through.') : 'Speak to see how loud you are.')}
-      </p>
-    </div>
-  );
-}
 
 function CameraPreview() {
   const cameraId = useVoiceSettings((x) => x.cameraId);
@@ -190,6 +101,7 @@ function KeyRecorder() {
 export default function VoiceVideoPage() {
   const s = useVoiceSettings();
   const inputVolume = useVoiceStore((x) => x.inputVolume);
+  const masterVolume = useVoiceStore((x) => x.masterVolume);
   const [devices, setDevices] = useState<Devices>({ audioinput: [], audiooutput: [], videoinput: [] });
 
   useEffect(() => {
@@ -235,17 +147,31 @@ export default function VoiceVideoPage() {
             Device names show once you allow the microphone (try the mic test below).
           </p>
         )}
-        <div className="mt-4">
-          <span className={labelCls}>Input volume · {Math.round(inputVolume * 100)}%</span>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={Math.round(inputVolume * 100)}
-            onChange={(e) => setInputVolume(Number(e.target.value) / 100)}
-            aria-label="Input volume"
-            className="w-full accent-[var(--fg)] cursor-pointer"
-          />
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div>
+            <span className={labelCls}>Input volume · {Math.round(inputVolume * 100)}%</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(inputVolume * 100)}
+              onChange={(e) => setInputVolume(Number(e.target.value) / 100)}
+              aria-label="Input volume"
+              className="w-full accent-[var(--fg)] cursor-pointer"
+            />
+          </div>
+          <div>
+            <span className={labelCls}>Output volume · {Math.round(masterVolume * 100)}%</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(masterVolume * 100)}
+              onChange={(e) => setMasterVolume(Number(e.target.value) / 100)}
+              aria-label="Output volume"
+              className="w-full accent-[var(--fg)] cursor-pointer"
+            />
+          </div>
         </div>
         <div className="mt-4">
           <MicTest />
@@ -266,7 +192,7 @@ export default function VoiceVideoPage() {
           <div className="mt-4">
             <SettingRow
               title="Set sensitivity myself"
-              description="Only sounds louder than the line come through, so keyboard clicks and fans stay out. Off = everything while unmuted."
+              description="Only sounds louder than the line come through, so keyboard clicks and fans stay out. Off = Camp sets the line itself from your room's background noise."
               control={
                 <Switch
                   checked={s.sensitivity !== 'auto'}
@@ -298,24 +224,42 @@ export default function VoiceVideoPage() {
         )}
       </Card>
 
-      <Card title="Sound clean-up" description="Done by your browser before anyone hears you.">
-        <div className="divide-y divide-line">
-          {(
-            [
-              ['noiseSuppression', 'Noise suppression', 'Cuts steady background noise like fans.'],
-              ['echoCancellation', 'Echo cancellation', 'Stops others hearing themselves through your speakers.'],
-              ['autoGainControl', 'Automatic volume', 'Keeps your voice at an even level.'],
-            ] as const
-          ).map(([key, title, description]) => (
-            <div key={key} className="py-3 first:pt-0 last:pb-0">
-              <SettingRow
-                title={title}
-                description={description}
-                control={<Switch checked={s[key]} onChange={(v) => s.set({ [key]: v })} label={title} />}
-              />
-            </div>
+      <Card
+        title="Input profile"
+        description="How your mic sounds to others. Done by your browser before anyone hears you."
+      >
+        <div className="space-y-1" role="radiogroup" aria-label="Input profile">
+          {INPUT_PROFILES.map((p) => (
+            <RadioRow
+              key={p.value}
+              name="input-profile"
+              value={p.value}
+              checked={s.inputProfile === p.value}
+              onChange={() => setInputProfile(p.value)}
+              label={p.label}
+              description={p.hint}
+            />
           ))}
         </div>
+        {s.inputProfile === 'custom' && (
+          <div className="divide-y divide-line mt-4 pt-1">
+            {(
+              [
+                ['noiseSuppression', 'Noise suppression', 'Cuts steady background noise like fans.'],
+                ['echoCancellation', 'Echo cancellation', 'Stops others hearing themselves through your speakers.'],
+                ['autoGainControl', 'Automatic volume', 'Keeps your voice at an even level.'],
+              ] as const
+            ).map(([key, title, description]) => (
+              <div key={key} className="py-3 first:pt-0 last:pb-0">
+                <SettingRow
+                  title={title}
+                  description={description}
+                  control={<Switch checked={s[key]} onChange={(v) => s.set({ [key]: v })} label={title} />}
+                />
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
 
       <Card title="Camera">

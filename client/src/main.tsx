@@ -15,3 +15,7 @@ createRoot(document.getElementById('root')!).render(
     </ErrorBoundary>
   </StrictMode>
 );
+
+// error reporting (docs/monitoring.md): only in builds with a DSN, loaded after the first paint
+const sentryDsn = import.meta.env.VITE_SENTRY_DSN;
+if (sentryDsn) void import('./services/errorReporting').then((m) => m.startErrorReporting(sentryDsn));

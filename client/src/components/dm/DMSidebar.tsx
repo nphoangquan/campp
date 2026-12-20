@@ -1,5 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Users, X, Search, ChevronRight, MessageSquare, CheckCheck, Copy, Ban, Fingerprint } from '../ui/icons';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import SidebarResizer, { useSidebarWidth } from '../layout/SidebarResizer';
+import {
+  PlusFlame,
+  Users,
+  X,
+  Search,
+  ChevronRight,
+  MessageSquare,
+  CheckCheck,
+  Copy,
+  Ban,
+  Fingerprint,
+} from '../ui/icons';
 import { useDMStore } from '../../stores/useDMStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
@@ -7,7 +19,6 @@ import { dmApi } from '../../services/api/dm.api';
 import { friendApi } from '../../services/api/friend.api';
 import InboxButton from '../ui/InboxButton';
 import { formatDistanceToNowStrict } from 'date-fns';
-import UserSettings from '../layout/UserSettings';
 import UserBar from '../layout/UserBar';
 import StatusDot from '../ui/StatusDot';
 import { avatarStyle } from '../../utils/identity';
@@ -16,10 +27,14 @@ import { safetyApi } from '../../services/api/safety.api';
 import { getSocket } from '../../services/socket/socketService';
 import { toast } from 'sonner';
 
+// settings open rarely: loaded on first use
+const UserSettings = lazy(() => import('../layout/UserSettings'));
+
 interface Props {
-  view: 'friends' | 'dm' | 'conversation';
+  view: 'friends' | 'plus' | 'dm' | 'conversation';
   currentConversationId: string | null;
   onSelectFriends: () => void;
+  onSelectPlus: () => void;
   onSelectConversation: (conversationId: string) => void;
   onLogout: () => void;
   onClose?: () => void;
@@ -31,6 +46,7 @@ export default function DMSidebar({
   view,
   currentConversationId,
   onSelectFriends,
+  onSelectPlus,
   onSelectConversation,
   onLogout,
   onClose,
@@ -39,6 +55,7 @@ export default function DMSidebar({
   const { conversations, setConversations, incoming, friends, setFriends } = useDMStore();
   const user = useAuthStore((s) => s.user);
   const showUserSettings = useUIStore((s) => s.showUserSettings);
+  const sidebarWidth = useSidebarWidth((s) => s.width);
   const setShowUserSettings = useUIStore((s) => s.setShowUserSettings);
   const [query, setQuery] = useState('');
   const [loaded, setLoaded] = useState(false);
@@ -53,6 +70,13 @@ export default function DMSidebar({
       .finally(() => setLoaded(true));
   }, [setConversations]);
   useEffect(() => loadConversations(), [loadConversations]);
+
+  // "3 minutes ago" keeps counting while the list sits open
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
 
   // The home screen shows who's around; friends are otherwise loaded by the Friends page.
   useEffect(() => {
@@ -141,7 +165,11 @@ export default function DMSidebar({
     : conversations;
 
   return (
-    <div className={`${fill ? 'flex-1 min-w-0 rounded-tl-2xl' : 'w-60 shrink-0'} h-full bg-surface flex flex-col`}>
+    <div
+      className={`${fill ? 'flex-1 min-w-0 rounded-tl-2xl' : 'shrink-0'} relative h-full bg-surface flex flex-col`}
+      style={fill ? undefined : { width: sidebarWidth }}
+    >
+      {!fill && <SidebarResizer />}
       {fill && (
         <div className="h-14 pl-4 pr-2 flex items-center gap-2 shrink-0">
           <h1 className="text-fg text-[20px] font-bold tracking-[-0.02em]">Messages</h1>
@@ -214,6 +242,21 @@ export default function DMSidebar({
           </section>
         )}
         <button
+          onClick={onSelectPlus}
+          aria-current={view === 'plus' ? 'page' : undefined}
+          className={`w-full flex items-center gap-3 ${fill ? 'mb-2 px-3 h-12 rounded-xl bg-surface-2 text-fg font-semibold' : 'mb-0.5 px-2.5 h-10 rounded-lg'} cursor-pointer transition-colors ${
+            fill
+              ? 'hover:bg-raised'
+              : view === 'plus'
+                ? 'bg-surface-2 text-fg font-semibold'
+                : 'text-fg-2 hover:text-fg hover:bg-surface-2'
+          }`}
+        >
+          <PlusFlame className="w-[18px] h-[18px]" aria-hidden="true" />
+          <span className="text-sm">Camp Plus</span>
+          {fill && <ChevronRight className="w-4 h-4 text-fg-4 ml-auto" />}
+        </button>
+        <button
           onClick={onSelectFriends}
           aria-current={view === 'friends' ? 'page' : undefined}
           className={`w-full flex items-center gap-3 ${fill ? 'px-3 h-12 rounded-xl bg-surface-2 text-fg font-semibold' : 'px-2.5 h-10 rounded-lg'} cursor-pointer transition-colors ${
@@ -283,7 +326,9 @@ export default function DMSidebar({
                       </span>
                       {last && (
                         <span className="ml-auto text-fg-4 text-[11px] shrink-0 tabular-nums">
-                          {formatDistanceToNowStrict(new Date(last.createdAt), { addSuffix: true })}
+                          {now - new Date(last.createdAt).getTime() < 60_000
+                            ? 'now'
+                            : formatDistanceToNowStrict(new Date(last.createdAt), { addSuffix: true })}
                         </span>
                       )}
                     </span>
@@ -328,8 +373,12 @@ export default function DMSidebar({
         )}
       </div>
 
-      <UserBar onLogout={onLogout} />
-      {showUserSettings && <UserSettings onClose={() => setShowUserSettings(false)} />}
+      <UserBar onLogout={onLogout} overRail={!fill} />
+      {showUserSettings && (
+        <Suspense fallback={null}>
+          <UserSettings onClose={() => setShowUserSettings(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

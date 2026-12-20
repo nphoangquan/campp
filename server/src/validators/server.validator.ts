@@ -1,3 +1,4 @@
+import { PLUS_MESSAGE_MAX } from '../config/plus';
 import { DISCOVERY_CATEGORIES } from '../services/discovery';
 import { SLOW_MODE_STEPS } from '../utils/slowMode';
 import { storagePublicBase, UPLOAD_URL_PREFIX } from '../services/storage';
@@ -80,6 +81,8 @@ export const updateChannelSchema = z.object({
     .int()
     .refine((n) => (SLOW_MODE_STEPS as readonly number[]).includes(n), 'Pick one of the offered slow mode delays')
     .optional(),
+  /** voice channels: 0 = no limit of its own (the app still holds 8, socket/handlers/voice.handler.ts) */
+  userLimit: z.number().int().min(0).max(99).optional(),
 });
 
 /** Only files our own upload endpoint stored (local /api/uploads or Cloudinary), never any URL. */
@@ -108,7 +111,10 @@ const attachmentSchema = z.object({
 });
 
 export const sendMessageSchema = z.object({
-  content: z.string().min(1, 'Message content is required').max(2000, 'Message must not exceed 2000 characters'),
+  content: z
+    .string()
+    .min(1, 'Message content is required')
+    .max(PLUS_MESSAGE_MAX, `Messages can be up to ${PLUS_MESSAGE_MAX} characters.`),
   replyTo: z.string().optional(),
   attachments: z.array(attachmentSchema).max(5).optional(),
 });
@@ -117,7 +123,11 @@ export const sendMessageSchema = z.object({
 export const socketMessageSchema = z
   .object({
     channelId: z.string(),
-    content: z.string().max(2000, 'Message must not exceed 2000 characters').optional().default(''),
+    content: z
+      .string()
+      .max(PLUS_MESSAGE_MAX, `Messages can be up to ${PLUS_MESSAGE_MAX} characters.`)
+      .optional()
+      .default(''),
     replyTo: z.string().optional(),
     attachments: z.array(attachmentSchema).max(5, 'Up to 5 attachments').optional(),
   })
@@ -126,10 +136,14 @@ export const socketMessageSchema = z
     'Message content or attachments required'
   );
 
-/** A direct message: text up to 2000, or just uploaded attachments. */
+/** A direct message: text (up to 2000, 4000 with Plus: utils/plus.ts), or just uploaded attachments. */
 export const dmMessageSchema = z
   .object({
-    content: z.string().max(2000, 'Message must not exceed 2000 characters').optional().default(''),
+    content: z
+      .string()
+      .max(PLUS_MESSAGE_MAX, `Messages can be up to ${PLUS_MESSAGE_MAX} characters.`)
+      .optional()
+      .default(''),
     attachments: z.array(attachmentSchema).max(5, 'Up to 5 attachments').optional(),
   })
   .refine(
@@ -138,5 +152,8 @@ export const dmMessageSchema = z
   );
 
 export const editMessageSchema = z.object({
-  content: z.string().min(1, 'Message content is required').max(2000, 'Message must not exceed 2000 characters'),
+  content: z
+    .string()
+    .min(1, 'Message content is required')
+    .max(PLUS_MESSAGE_MAX, `Messages can be up to ${PLUS_MESSAGE_MAX} characters.`),
 });

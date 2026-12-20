@@ -18,6 +18,10 @@ export const Permissions = {
   MENTION_EVERYONE: 1 << 15, // 32768
   /** Schedule, edit and cancel server events. */
   MANAGE_EVENTS: 1 << 16, // 65536
+  /** Disconnect people from voice, move them between voice channels, join full ones. */
+  MOVE_MEMBERS: 1 << 17, // 131072
+  /** Stop someone hearing voice (server deafen). Server mute is MUTE_MEMBERS. */
+  DEAFEN_MEMBERS: 1 << 18, // 262144
 } as const;
 
 export const ALL_PERMISSIONS = Object.values(Permissions).reduce((a, b) => a | b, 0);
@@ -33,6 +37,8 @@ export const MODERATOR_PERMISSIONS =
   Permissions.KICK_MEMBERS |
   Permissions.BAN_MEMBERS |
   Permissions.MUTE_MEMBERS |
+  Permissions.MOVE_MEMBERS |
+  Permissions.DEAFEN_MEMBERS |
   Permissions.SEND_MESSAGES |
   Permissions.READ_MESSAGES |
   Permissions.ATTACH_FILES |

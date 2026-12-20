@@ -1,0 +1,64 @@
+# Dependabot: GitHub opens a pull request when a library, base image or CI action has a newer version.
+# Once a week, small updates (minor + patch) of each folder come together in one PR, so the list stays
+# short; CI runs on every PR as usual, and nothing merges by itself.
+# Security fixes are a separate switch: Settings > Code security > Dependabot security updates.
+version: 2
+updates:
+  # npm: the app (client, server) and the root tools (husky, lint-staged)
+  - package-ecosystem: npm
+    directories: ['/client', '/server', '/']
+    schedule:
+      interval: weekly
+      day: monday
+      time: '08:00'
+      timezone: Asia/Ho_Chi_Minh
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+      include: scope
+
+  # Base images in the Dockerfiles (node, nginx). A new Node major needs testing first: not proposed.
+  - package-ecosystem: docker
+    directories: ['/client', '/server']
+    schedule:
+      interval: weekly
+      day: monday
+      time: '08:00'
+      timezone: Asia/Ho_Chi_Minh
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    commit-message:
+      prefix: chore
+
+  # mongo:7 in docker-compose.yml (database and backup). A new MongoDB major changes the data files:
+  # upgrade it by hand, never from a PR.
+  - package-ecosystem: docker-compose
+    directory: '/'
+    schedule:
+      interval: weekly
+      day: monday
+      time: '08:00'
+      timezone: Asia/Ho_Chi_Minh
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    commit-message:
+      prefix: chore
+
+  # Actions used by the CI workflows (checkout, setup-node, docker/*)
+  - package-ecosystem: github-actions
+    directory: '/'
+    schedule:
+      interval: weekly
+      day: monday
+      time: '08:00'
+      timezone: Asia/Ho_Chi_Minh
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: ci

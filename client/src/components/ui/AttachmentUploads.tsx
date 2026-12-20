@@ -2,10 +2,14 @@ import { useRef, useState, type CSSProperties } from 'react';
 import { toast } from 'sonner';
 import { Eye, EyeOff, Trash2 } from './icons';
 import { uploadFile } from '../../services/upload';
+import { offerPlusFor } from '../../utils/plus';
+import { changeDraft } from '../../hooks/useDraft';
 import type { Attachment } from '../../types';
 
 interface Uploading {
   id: number;
+  /** the channel or conversation it was picked for */
+  target: string;
   name: string;
   size: number;
   progress: number;
@@ -15,35 +19,43 @@ interface Uploading {
 
 /**
  * Attachments for the composer: each file goes straight to storage (services/upload.ts) with its
- * own progress, and lands in the pending list when it's ready. Used by channels and DMs.
+ * own progress, and lands in that channel's or conversation's draft when it's ready, even if you
+ * moved somewhere else meanwhile.
  */
-export function useAttachmentUploads(onReady: (a: Attachment) => void) {
+export function useAttachmentUploads(target: string) {
   const [items, setItems] = useState<Uploading[]>([]);
   const next = useRef(0);
-  const ready = useRef(onReady);
-  ready.current = onReady;
 
   const add = (files: File[]) => {
     for (const file of files) {
       const id = ++next.current;
       const preview = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
-      setItems((list) => [...list, { id, name: file.name, size: file.size, progress: 0, preview }]);
+      setItems((list) => [...list, { id, target, name: file.name, size: file.size, progress: 0, preview }]);
       uploadFile(file, 'attachment', {
         onProgress: (p) => setItems((list) => list.map((u) => (u.id === id ? { ...u, progress: p } : u))),
       })
         .then((u) =>
-          ready.current({
-            url: u.url,
-            // audio plays from the file card (messages know image / video / file)
-            type: u.fileKind === 'image' || u.fileKind === 'video' ? u.fileKind : 'file',
-            name: u.name,
-            size: u.size,
-            thumb: u.variants.thumb,
-            width: u.width,
-            height: u.height,
-          })
+          changeDraft(target, (d) => ({
+            ...d,
+            attachments: [
+              ...d.attachments,
+              {
+                url: u.url,
+                // audio plays from the file card (messages know image / video / file)
+                type: u.fileKind === 'image' || u.fileKind === 'video' ? u.fileKind : 'file',
+                name: u.name,
+                size: u.size,
+                thumb: u.variants.thumb,
+                width: u.width,
+                height: u.height,
+                spoiler: false,
+              },
+            ],
+          }))
         )
-        .catch((err: Error) => toast.error(`${file.name}: ${err.message}`))
+        .catch((err: Error & { plus?: string }) => {
+          if (!offerPlusFor(err)) toast.error(`${file.name}: ${err.message}`);
+        })
         .finally(() => {
           setItems((list) => list.filter((u) => u.id !== id));
           if (preview) URL.revokeObjectURL(preview);
@@ -51,7 +63,7 @@ export function useAttachmentUploads(onReady: (a: Attachment) => void) {
     }
   };
 
-  return { items, add, busy: items.length > 0 };
+  return { items: items.filter((u) => u.target === target), add };
 }
 
 export const formatBytes = (n: number) =>

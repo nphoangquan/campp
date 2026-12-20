@@ -235,7 +235,7 @@ export const serverApi = {
 
   updateChannel: async (
     channelId: string,
-    data: { name?: string; topic?: string; slowModeSeconds?: number }
+    data: { name?: string; topic?: string; slowModeSeconds?: number; userLimit?: number }
   ): Promise<{ channel: Channel }> => {
     const res = await apiClient.patch(`/servers/channels/${channelId}`, data);
     return res.data;
@@ -249,6 +249,11 @@ export const serverApi = {
     await apiClient.delete(`/servers/categories/${categoryId}`);
   },
 
+  /** Emoji by id from any server (up to 100), for showing ones from servers you're not in. */
+  lookupEmojis: async (ids: string[]): Promise<CustomEmoji[]> => {
+    const res = await apiClient.get('/emojis', { params: { ids: ids.slice(0, 100).join(',') } });
+    return res.data.emojis;
+  },
   listEmojis: async (serverId: string): Promise<{ emojis: CustomEmoji[]; limit: number }> => {
     const res = await apiClient.get(`/servers/${serverId}/emojis`);
     return res.data;

@@ -1,11 +1,18 @@
+// first: error reporting has to be set up before the modules it watches are loaded
+import './instrument';
+import * as Sentry from '@sentry/node';
 import { createServer } from 'http';
+import { Role } from './models/Role';
+import { Permissions } from './utils/permissions';
 import { startUploadCleanup } from './services/media';
+import { startPlusSweep } from './services/plusOrders';
 import mongoose from 'mongoose';
 import { Server } from 'socket.io';
 import app from './app';
 import { connectDatabase } from './config/database';
 import { env } from './config/env';
 import { initSocket } from './socket';
+import { User } from './models/User';
 import { markShuttingDown } from './utils/lifecycle';
 import { startEventNotices } from './controllers/event.controller';
 import { startVoiceSpeakSweep } from './socket/handlers/voice.handler';
@@ -15,10 +22,27 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 async function main() {
   await connectDatabase();
+  // once: moderator roles made before Move/Deafen Members existed get them (voice moderation)
+  await Role.collection
+    .updateMany(
+      { type: 'moderator', isSystemRole: true, voiceModBits: { $exists: false } },
+      {
+        $bit: { permissions: { or: Permissions.MOVE_MEMBERS | Permissions.DEAFEN_MEMBERS } },
+        $set: { voiceModBits: true },
+      }
+    )
+    .catch((e) => console.error('Role migration error:', e));
+
+  // Nobody is connected yet: people left "online" by a crash would look online until they came back
+  await User.updateMany({ status: { $in: ['online', 'idle', 'dnd'] } }, { status: 'offline' }).catch((e) =>
+    console.error('Presence reset error:', e)
+  );
 
   const httpServer = createServer(app);
 
   const io = new Server(httpServer, {
+    // the largest real message is a video call offer, well under this
+    maxHttpBufferSize: 256 * 1024,
     cors: {
       origin: env.CLIENT_URL,
       credentials: true,
@@ -32,6 +56,8 @@ async function main() {
   const voiceTimer = startVoiceSpeakSweep(io);
   // uploads started but never finished
   const uploadTimer = startUploadCleanup();
+  // Camp Plus payments whose webhook never came
+  const plusTimer = startPlusSweep();
 
   httpServer.listen(Number(env.PORT), () => {
     console.log(`Server running on port ${env.PORT} (${env.NODE_ENV})`);
@@ -50,6 +76,7 @@ async function main() {
     clearInterval(eventTimer);
     clearInterval(voiceTimer);
     clearInterval(uploadTimer);
+    clearInterval(plusTimer);
     console.log(`${signal} received, shutting down…`);
 
     const force = setTimeout(() => {
@@ -70,6 +97,8 @@ async function main() {
         console.error('Error closing MongoDB:', dbErr);
       }
       console.log('Shutdown complete');
+      // send error reports still queued (a no-op when reporting is off)
+      await Sentry.flush(2000);
       process.exit(exitCode);
     });
     httpServer.closeIdleConnections();
@@ -88,7 +117,8 @@ async function main() {
   });
 }
 
-main().catch((error) => {
+main().catch(async (error) => {
   console.error('Failed to start server:', error);
+  await Sentry.flush(2000);
   process.exit(1);
 });

@@ -14,6 +14,9 @@ export interface IServerMember {
   rulesAcceptedAt?: Date | null;
   /** A picture just for this server (else their account avatar) */
   avatar?: string;
+  /** Server mute / deafen by a moderator: held in every voice channel until lifted */
+  voiceMuted?: boolean;
+  voiceDeafened?: boolean;
   /** How they got in: an invite (whose, which code) or Discover */
   joinedVia?: {
     kind: 'invite' | 'discover' | 'owner';
@@ -108,6 +111,8 @@ const serverSchema = new Schema<IServer>(
         mutedUntil: { type: Date, default: null },
         rulesAcceptedAt: { type: Date, default: null },
         avatar: { type: String, default: '' },
+        voiceMuted: { type: Boolean, default: false },
+        voiceDeafened: { type: Boolean, default: false },
         joinedVia: {
           type: new Schema(
             {
