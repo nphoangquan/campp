@@ -11,8 +11,11 @@ import {
   verifyTotp,
 } from '../utils/twoFactor';
 import { startSession, SESSION_TTL_MS } from '../utils/sessions';
+import { clearTries, takeTry, TOO_MANY_TRIES } from '../utils/tries';
 
 const SECRET_FIELDS = '+twoFactorSecret +twoFactorPendingSecret +twoFactorBackupCodes +twoFactorLastStep';
+
+const MAX_TRIES = 10;
 
 const refreshCookie = {
   httpOnly: true,
@@ -72,19 +75,23 @@ export async function enableTwoFactor(req: Request, res: Response): Promise<void
 }
 
 /** Checks a TOTP or backup code for this user and records its use. */
-async function useCode(userId: string, code: string): Promise<'ok' | 'bad' | 'off'> {
+async function useCode(userId: string, code: string): Promise<'ok' | 'bad' | 'off' | 'locked'> {
   const user = await User.findById(userId).select(SECRET_FIELDS);
   if (!user?.twoFactorEnabled || !user.twoFactorSecret) return 'off';
+  const key = `2fa:${userId}`;
+  if (!takeTry(key, MAX_TRIES)) return 'locked';
   const step = verifyTotp(code, user.twoFactorSecret, user.twoFactorLastStep ?? -1);
   if (step !== null) {
     user.twoFactorLastStep = step;
     await user.save();
+    clearTries(key);
     return 'ok';
   }
   const i = findBackupCode(code, user.twoFactorBackupCodes ?? []);
   if (i >= 0) {
     user.twoFactorBackupCodes!.splice(i, 1); // each backup code works once
     await user.save();
+    clearTries(key);
     return 'ok';
   }
   return 'bad';
@@ -94,6 +101,10 @@ async function useCode(userId: string, code: string): Promise<'ok' | 'bad' | 'of
 export async function disableTwoFactor(req: Request, res: Response): Promise<void> {
   try {
     const result = await useCode(req.user!.userId, String(req.body?.code ?? ''));
+    if (result === 'locked') {
+      res.status(429).json({ error: TOO_MANY_TRIES });
+      return;
+    }
     if (result === 'off') {
       res.status(400).json({ error: 'Two-factor authentication is already off' });
       return;
@@ -120,6 +131,10 @@ export async function disableTwoFactor(req: Request, res: Response): Promise<voi
 export async function regenerateBackupCodes(req: Request, res: Response): Promise<void> {
   try {
     const result = await useCode(req.user!.userId, String(req.body?.code ?? ''));
+    if (result === 'locked') {
+      res.status(429).json({ error: TOO_MANY_TRIES });
+      return;
+    }
     if (result !== 'ok') {
       res.status(400).json({ error: result === 'off' ? 'Two-factor authentication is off' : "That code didn't match" });
       return;
@@ -152,6 +167,10 @@ export async function loginWithTwoFactor(req: Request, res: Response): Promise<v
   }
   try {
     const result = await useCode(userId, String(req.body?.code ?? ''));
+    if (result === 'locked') {
+      res.status(429).json({ error: TOO_MANY_TRIES });
+      return;
+    }
     if (result === 'bad') {
       res.status(400).json({ error: "That code didn't match. Try the newest one from your app, or a backup code." });
       return;
@@ -161,9 +180,8 @@ export async function loginWithTwoFactor(req: Request, res: Response): Promise<v
       res.status(401).json({ error: 'Enter your password again.' });
       return;
     }
-    await User.findByIdAndUpdate(user._id, { status: 'online' });
     const { accessToken, refreshToken } = await startSession(req, user);
-    const userObj = user.toObject();
+    const userObj = user.toJSON();
     if (!userObj.mutedServers) userObj.mutedServers = [];
     res.cookie('refreshToken', refreshToken, refreshCookie);
     res.json({ accessToken, user: userObj });

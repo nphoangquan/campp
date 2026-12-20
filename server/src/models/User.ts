@@ -1,5 +1,5 @@
 import mongoose, { Document, Schema } from 'mongoose';
-import bcrypt from 'bcryptjs';
+import bcrypt from 'bcrypt';
 
 export type UserStatus = 'online' | 'idle' | 'dnd' | 'offline' | 'invisible';
 
@@ -22,6 +22,8 @@ export interface IUser extends Document {
   banner: string;
   status: UserStatus;
   invisibleMode: boolean;
+  /** Online, Idle or Do not disturb, as last picked; used each time you connect */
+  chosenStatus?: 'online' | 'idle' | 'dnd';
   activityStatus: string;
   friends: mongoose.Types.ObjectId[];
   friendRequests: {
@@ -42,6 +44,15 @@ export interface IUser extends Document {
   notificationPrefs: INotificationPrefs;
   emailVerified: boolean;
   tokenVersion: number;
+  /** The Terms/Privacy version (config/legal.ts) this person agreed to, and when */
+  termsAcceptedVersion?: string;
+  termsAcceptedAt?: Date;
+  /** Camp Plus is active until this moment (utils/plus.ts). */
+  plusUntil?: Date;
+  /** Orders whose days are in plusUntil, so each one counts once (services/plusOrders.ts) */
+  plusOrders?: mongoose.Types.ObjectId[];
+  /** Set when the account was deleted: the record stays as "Deleted User" (utils/accountDeletion.ts) */
+  deletedAt?: Date;
   /** Two-factor sign-in (utils/twoFactor.ts); the secret fields are never selected by default. */
   twoFactorEnabled: boolean;
   twoFactorSecret?: string;
@@ -63,6 +74,7 @@ const userSchema = new Schema<IUser>(
     banner: { type: String, default: '' },
     status: { type: String, enum: ['online', 'idle', 'dnd', 'offline', 'invisible'], default: 'offline' },
     invisibleMode: { type: Boolean, default: false },
+    chosenStatus: { type: String, enum: ['online', 'idle', 'dnd'] },
     activityStatus: { type: String, default: '', maxlength: 128 },
     friends: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     friendRequests: {
@@ -119,6 +131,11 @@ const userSchema = new Schema<IUser>(
     },
     emailVerified: { type: Boolean, default: false },
     tokenVersion: { type: Number, default: 0 },
+    termsAcceptedVersion: { type: String },
+    termsAcceptedAt: { type: Date },
+    plusUntil: { type: Date },
+    plusOrders: { type: [Schema.Types.ObjectId], select: false, default: undefined },
+    deletedAt: { type: Date },
   },
   { timestamps: true }
 );
@@ -136,3 +153,7 @@ userSchema.set('toJSON', {
 });
 
 export const User = mongoose.model<IUser>('User', userSchema);
+
+/** Taken in any casing: "Minh" and "minh" would be two people behind one @mention. */
+export const usernameTaken = (username: string, exceptId?: string) =>
+  User.exists({ username, ...(exceptId ? { _id: { $ne: exceptId } } : {}) }).collation({ locale: 'en', strength: 2 });

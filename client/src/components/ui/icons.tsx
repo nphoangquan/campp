@@ -77,7 +77,9 @@ import {
   SlidersHorizontal as PhSlidersHorizontal,
   Smiley,
   SmileySticker,
-  Sparkle,
+  QrCode as PhQrCode,
+  CreditCard as PhCreditCard,
+  PaypalLogo as PhPaypalLogo,
   SpeakerHigh,
   Sun as PhSun,
   Tag as PhTag,
@@ -115,6 +117,10 @@ import {
   MagnifyingGlassMinus,
   DownloadSimple,
   ArrowSquareOut,
+  CellSignalFull,
+  CellSignalLow,
+  Confetti as PhConfetti,
+  Waveform as PhWaveform,
 } from '@phosphor-icons/react';
 
 /**
@@ -197,7 +203,9 @@ export const Shield = make(PhShield);
 export const SlidersHorizontal = make(PhSlidersHorizontal);
 export const Smile = make(Smiley);
 export const SmilePlus = make(SmileySticker);
-export const Sparkles = make(Sparkle);
+export const QrCode = make(PhQrCode);
+export const CreditCard = make(PhCreditCard);
+export const Paypal = make(PhPaypalLogo);
 export const Sun = make(PhSun);
 export const Tag = make(PhTag);
 export const Trash2 = make(Trash);
@@ -238,6 +246,25 @@ export const HeadphoneOff = forwardRef<SVGSVGElement, CampIconProps>(function He
     </svg>
   );
 });
+/** Camp Plus in one colour, for rows of plain icons: the Plus flame as an outline, simplified to stay clear at 18px, in Phosphor's bold stroke. */
+export const PlusFlame = forwardRef<SVGSVGElement, CampIconProps>(function PlusFlame({ className, ...rest }, ref) {
+  return (
+    <svg
+      ref={ref}
+      viewBox="0 0 24 24"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.25"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...(rest as object)}
+    >
+      <path d="M12.8 2.2c.5 3.6 7 6 7 12a7.8 7.8 0 0 1-15.6 0c0-2.6 1-4.7 2.6-6.4.6 1 1.3 1.6 2.3 2 .2-3.2 1.5-5.8 3.7-7.6Z" />
+      <path d="M12 12.6v5M9.5 15.1h5" />
+    </svg>
+  );
+});
 export const Poll = make(ChartBarHorizontal);
 export const Calendar = make(CalendarBlank);
 export const MapPin = make(PhMapPin);
@@ -258,3 +285,7 @@ export const Music = make(PhMusicNotes);
 export const Megaphone = make(PhMegaphone);
 export const HelpCircle = make(PhQuestion);
 export const Shuffle = make(PhShuffle);
+export const SignalGood = make(CellSignalFull);
+export const SignalWeak = make(CellSignalLow);
+export const Confetti = make(PhConfetti);
+export const Waveform = make(PhWaveform);

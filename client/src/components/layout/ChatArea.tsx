@@ -1,3 +1,6 @@
+import { ask } from '../../services/socket/socketService';
+import { giveBack, useDraft } from '../../hooks/useDraft';
+import { cancelDelete, queueDelete } from '../../utils/pendingDeletes';
 import { useRef, useEffect, useState, useCallback, useLayoutEffect } from 'react';
 import { AttachmentTray, FileCard, pictureBox, useAttachmentUploads } from '../ui/AttachmentUploads';
 import ImageViewer, { type ViewerState } from '../ui/ImageViewer';
@@ -67,6 +70,8 @@ import { extractUrls } from '../../utils/extractUrls';
 const TYPING_TIMEOUT_MS = 5000;
 
 interface Props {
+  /** A server is being opened and its channels aren't known yet. */
+  openingServer?: boolean;
   onOpenDM?: (conversationId: string) => void;
   onOpenChannelSidebar?: () => void;
   onOpenMemberList?: () => void;
@@ -79,7 +84,9 @@ interface Props {
 
 import LiveBand from './LiveBand';
 import AmbientField from '../firstrun/AmbientField';
-import CharCounter, { MESSAGE_MAX } from '../ui/CharCounter';
+import CharCounter, { PLUS_MESSAGE_MAX, useMessageMax } from '../ui/CharCounter';
+import { offerPlusFor, offerPlusForEmoji } from '../../utils/plus';
+import { useUIStore } from '../../stores/useUIStore';
 import { avatarStyle, nameStyle } from '../../utils/identity';
 import EditHistoryPopover from '../ui/EditHistoryPopover';
 import ReportDialog from '../ui/ReportDialog';
@@ -134,6 +141,7 @@ function formatWait(sec: number): string {
 }
 
 export default function ChatArea({
+  openingServer,
   onOpenDM,
   onOpenChannelSidebar,
   onOpenMemberList,
@@ -142,6 +150,7 @@ export default function ChatArea({
   membersOpen,
   onToggleMembers,
 }: Props) {
+  const messageMax = useMessageMax();
   const { currentServer, currentChannel, members } = useServerStore();
   const nameOf = useServerNames();
   const pictureOf = useServerAvatars();
@@ -197,10 +206,11 @@ export default function ChatArea({
   // "New messages" line: placed once, when the channel opens with unread messages, before the first
   // of them that someone else wrote; it stays put while new messages arrive.
   const openedUnread = useServerStore((s) => s.openedUnread);
+  const caughtUp = useMessageStore((s) => s.freshChannelId === currentChannelId);
   const [newDivider, setNewDivider] = useState<{ channelId: string; id: string | null; count: number } | null>(null);
   useEffect(() => {
     const ch = currentChannel?._id;
-    if (!ch || !openedUnread || openedUnread.channelId !== ch) return;
+    if (!ch || !caughtUp || !openedUnread || openedUnread.channelId !== ch) return;
     // Placed already, unless the server's count came in after a local zero (fresh page load).
     if (newDivider?.channelId === ch && (newDivider.id || newDivider.count >= openedUnread.count)) return;
     const list = messages.filter((m) => !m.deleted && m._id);
@@ -211,7 +221,7 @@ export default function ChatArea({
       id = list.slice(from).find((m) => m.authorId?._id !== user?._id)?._id ?? null;
     }
     setNewDivider({ channelId: ch, id, count: openedUnread.count });
-  }, [currentChannel?._id, openedUnread, messages, newDivider, user?._id]);
+  }, [currentChannel?._id, caughtUp, openedUnread, messages, newDivider, user?._id]);
   const newDividerId = newDivider?.channelId === currentChannel?._id ? newDivider?.id : null;
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -241,7 +251,15 @@ export default function ChatArea({
   const [lastSearched, setLastSearched] = useState('');
   const [composerEmoji, setComposerEmoji] = useState<DOMRect | null>(null);
   const [pendingAttachments, setPendingAttachments] = useState<Attachment[]>([]);
-  const uploads = useAttachmentUploads((a) => setPendingAttachments((prev) => [...prev, { ...a, spoiler: false }]));
+  const uploads = useAttachmentUploads(currentChannel?._id ?? '');
+  useDraft(currentChannel?._id, { text: input, attachments: pendingAttachments }, (d) => {
+    setInput(d.text);
+    setPendingAttachments(d.attachments);
+  });
+  useEffect(() => {
+    setReplyingTo(null);
+    setEditingId(null);
+  }, [currentChannel?._id]);
   const [viewer, setViewer] = useState<ViewerState | null>(null);
   const [profilePopup, setProfilePopup] = useState<{ user: User; position: ProfileAnchor } | null>(null);
   const [revealedSpoilers, setRevealedSpoilers] = useState<Set<string>>(new Set());
@@ -337,16 +355,18 @@ export default function ChatArea({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
+  const loadingOlder = useRef(false); // one page at a time, however much you scroll meanwhile
   const handleScroll = useCallback(() => {
     const container = messagesContainerRef.current;
     if (!container) return;
     const isNearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 100;
     if (!jumpingRef.current) setShouldAutoScroll(isNearBottom);
 
-    if (container.scrollTop < 50 && hasMore && !isLoading && currentChannel) {
+    if (container.scrollTop < 50 && hasMore && !isLoading && !loadingOlder.current && currentChannel) {
       const oldestMessage = messages[0];
-      if (oldestMessage) {
+      if (oldestMessage && !oldestMessage._id.startsWith('temp-')) {
         const prevHeight = container.scrollHeight;
+        loadingOlder.current = true;
         messageApi
           .getMessages(currentChannel._id, oldestMessage._id)
           .then(({ messages: older }) => {
@@ -359,7 +379,9 @@ export default function ChatArea({
               });
             }
           })
-          .catch(() => toast.error("Couldn't load older messages. Scroll up again to retry.", { id: 'load-older' }));
+          .catch(() => toast.error("Couldn't load older messages. Scroll up again to retry.", { id: 'load-older' }))
+          // after the list has moved back down; still at the top, it would load the next page too
+          .finally(() => requestAnimationFrame(() => (loadingOlder.current = false)));
       }
     }
   }, [hasMore, isLoading, currentChannel, messages, prependMessages, setHasMore]);
@@ -428,9 +450,20 @@ export default function ChatArea({
       });
     };
 
+    // their message landed: they're done typing
+    const stopOnMessage = (m: Message) => {
+      const uid = m.authorId?._id;
+      if (m.channelId !== currentChannel._id || !uid || !typingTimeoutsRef.current[uid]) return;
+      clearTimeout(typingTimeoutsRef.current[uid]);
+      delete typingTimeoutsRef.current[uid];
+      setTypingUsers(({ [uid]: _done, ...rest }) => rest);
+    };
+
     socket.on('typingStart', handler);
+    socket.on('messageReceived', stopOnMessage);
     return () => {
       socket.off('typingStart', handler);
+      socket.off('messageReceived', stopOnMessage);
       Object.values(typingTimeoutsRef.current).forEach(clearTimeout);
       typingTimeoutsRef.current = {};
     };
@@ -444,10 +477,17 @@ export default function ChatArea({
   const handleSend = async () => {
     if ((!input.trim() && pendingAttachments.length === 0) || !currentChannel || !user) return;
     if (cooldownLeft > 0) return;
-    if (input.length > MESSAGE_MAX) {
-      toast.error(`Messages can be up to ${MESSAGE_MAX} characters. Shorten this one to send it.`);
+    if (input.length > messageMax) {
+      // over the free limit but within Plus: offer Plus; past every limit: just say so
+      if (messageMax < PLUS_MESSAGE_MAX && input.length <= PLUS_MESSAGE_MAX) {
+        useUIStore.getState().setPlusOffer({ reason: 'length', length: input.length });
+      } else {
+        toast.error(`Messages can be up to ${messageMax.toLocaleString()} characters. Shorten this one to send it.`);
+      }
       return;
     }
+    // what was typed (with :name:), put back as is if the send fails
+    const typed = input;
     const content = encodeShortcodes(input.trim() || '', (n) => findCustomEmoji(n, currentChannel.serverId));
     const replyToMsg = replyingTo;
     const attachmentsToSend = pendingAttachments.length > 0 ? [...pendingAttachments] : undefined;
@@ -483,8 +523,7 @@ export default function ChatArea({
       sendChain.current = sendChain.current.then(
         () =>
           new Promise<void>((done) => {
-            const giveUp = setTimeout(done, 8000); // never let one lost reply hold the rest
-            socket.emit(
+            ask(
               'sendMessage',
               {
                 channelId: currentChannel._id,
@@ -505,14 +544,14 @@ export default function ChatArea({
                 success: boolean;
                 message?: Message;
                 error?: string;
+                plus?: string;
                 retryAfter?: number;
                 tooFast?: boolean;
               }) => {
                 if (!res.success) {
                   removeOptimisticMessage(tempId);
-                  setInput((now) => (now.trim() ? now : content));
-                  setReplyingTo(replyToMsg);
-                  setPendingAttachments(attachmentsToSend || []);
+                  giveBack(currentChannel._id, { text: typed, attachments: attachmentsToSend ?? [] });
+                  if (useServerStore.getState().currentChannel?._id === currentChannel._id) setReplyingTo(replyToMsg);
                   if (res.retryAfter) {
                     setCooldown({
                       channelId: currentChannel._id,
@@ -526,7 +565,9 @@ export default function ChatArea({
                         description: `You're sending messages quickly. Your message is back in the box, send it again in ${res.retryAfter}s.`,
                       });
                     }
-                  } else if (res.error) toast.error(res.error);
+                  } else if (!offerPlusFor(res) && res.error) {
+                    toast.error(`${res.error.replace(/\.$/, '')}. Your message is back in the box.`);
+                  }
                 } else if (res.message) {
                   replaceOptimisticMessage(tempId, res.message);
                   if (slowSeconds > 0 && !slowExempt) {
@@ -534,7 +575,6 @@ export default function ChatArea({
                   }
                 }
                 setIsSending(false);
-                clearTimeout(giveUp);
                 done();
               }
             );
@@ -542,7 +582,7 @@ export default function ChatArea({
       );
     } else {
       removeOptimisticMessage(tempId);
-      setInput(content);
+      setInput(typed);
       setReplyingTo(replyToMsg);
       setPendingAttachments(attachmentsToSend || []);
       setIsSending(false);
@@ -570,10 +610,30 @@ export default function ChatArea({
 
   const handleSaveEdit = () => {
     if (!editingId || !editContent.trim()) return;
-    getSocket()?.emit('editMessage', {
-      messageId: editingId,
-      content: encodeShortcodes(editContent.trim(), (n) => findCustomEmoji(n, currentChannel?.serverId)),
-    });
+    const id = editingId;
+    const typed = editContent;
+    const socket = getSocket();
+    if (!socket) {
+      toast.error("You're offline. Your edit wasn't saved.");
+      return;
+    }
+    socket.emit(
+      'editMessage',
+      {
+        messageId: id,
+        content: encodeShortcodes(typed.trim(), (n) => findCustomEmoji(n, currentChannel?.serverId)),
+      },
+      (res?: { success: boolean; error?: string; plus?: string }) => {
+        if (res?.success !== false) return;
+        // refused (too long, another server's emoji without Plus...): reopen it with the words kept
+        setEditingId(id);
+        setEditContent(typed);
+        if (offerPlusFor(res)) return;
+        toast.error(
+          res.error ? `${res.error.replace(/\.$/, '')}. Your edit wasn't saved.` : "Couldn't save that edit."
+        );
+      }
+    );
     setEditingId(null);
     setEditContent('');
   };
@@ -599,19 +659,21 @@ export default function ChatArea({
         next.delete(messageId);
         return next;
       });
-    let undone = false;
-    const timer = setTimeout(() => {
-      if (undone) return;
-      getSocket()?.emit('deleteMessage', messageId);
-      restore();
-    }, 5000);
+    queueDelete(
+      messageId,
+      () =>
+        ask('deleteMessage', messageId, (res: { success: boolean; error?: string }) => {
+          restore();
+          if (!res.success) toast.error(`${res.error ?? "Couldn't delete it"}. The message is still there.`);
+        }),
+      5000
+    );
     toast('Message deleted', {
       duration: 5000,
       action: {
         label: 'Undo',
         onClick: () => {
-          undone = true;
-          clearTimeout(timer);
+          cancelDelete(messageId);
           restore();
         },
       },
@@ -629,6 +691,9 @@ export default function ChatArea({
   const handleReaction = (messageId: string, emoji: string) => {
     const myId = user?._id || '';
     const msg = messages.find((m) => m._id === messageId);
+    const mine = msg?.reactions?.some((r) => r.emoji === emoji && r.users.some((u) => String(u) === myId));
+    // another server's emoji without Plus: offer Plus instead of reacting (taking yours back is fine)
+    if (!mine && offerPlusForEmoji(emoji, currentChannel?.serverId)) return;
     if (msg) {
       const nextReactions = (msg.reactions || []).map((r) => ({ ...r, users: [...r.users] }));
       const existing = nextReactions.find((r) => r.emoji === emoji);
@@ -647,7 +712,15 @@ export default function ChatArea({
       }
       updateReactions(messageId, nextReactions);
     }
-    getSocket()?.emit('toggleReaction', { messageId, emoji });
+    getSocket()?.emit(
+      'toggleReaction',
+      { messageId, emoji },
+      (res?: { success: boolean; error?: string; plus?: string }) => {
+        if (res?.success !== false) return;
+        if (msg) updateReactions(messageId, msg.reactions || []);
+        if (!offerPlusFor(res)) toast.error(res.error || "Couldn't add that reaction.");
+      }
+    );
   };
 
   // reactionUpdated is handled in AppLayout for reliable delivery
@@ -766,6 +839,7 @@ export default function ChatArea({
       const after = messages.filter((m) => !m.deleted && new Date(m.createdAt) >= new Date(msg.createdAt)).length;
       setNewDivider({ channelId: currentChannel._id, id: msg._id, count: Math.max(n, after) });
       markedUnread.current = { channelId: currentChannel._id, count: Math.max(n, after) };
+      useServerStore.setState({ keepUnread: currentChannel._id });
       toast.success('Marked unread from here');
     } catch {
       toast.error("Couldn't mark it unread. Try again.");
@@ -901,6 +975,15 @@ export default function ChatArea({
 
   // === Empty states ===
 
+  // still loading: say nothing yet, "no channels" may not be true
+  if (openingServer && !currentChannel) {
+    return (
+      <div className="flex-1 min-w-0 bg-bg pt-12" aria-busy="true">
+        <MessageSkeleton />
+      </div>
+    );
+  }
+
   if (!currentServer) {
     return (
       <EmptyState
@@ -916,7 +999,7 @@ export default function ChatArea({
   }
 
   if (!currentChannel) {
-    // Reached only while a server is loading or when it has no text channels; the band stays.
+    // the server has no text channels; the band stays
     return (
       <div className="flex-1 flex flex-col min-w-0">
         <LiveBand />
@@ -1135,9 +1218,7 @@ export default function ChatArea({
               >
                 Replying to{' '}
                 <span className="font-semibold text-fg-2">
-                  {typeof msg.replyTo.authorId === 'object'
-                    ? (msg.replyTo.authorId as { displayName?: string }).displayName
-                    : 'someone'}
+                  {typeof msg.replyTo.authorId === 'object' ? nameOf(msg.replyTo.authorId) : 'someone'}
                 </span>
               </button>
             )}
@@ -1566,8 +1647,9 @@ export default function ChatArea({
     );
   };
 
+  // a message over the free limit can still be "sent": that opens the Camp Plus offer
   const canSend =
-    (!!input.trim() || pendingAttachments.length > 0) && input.length <= MESSAGE_MAX && cooldownLeft === 0;
+    (!!input.trim() || pendingAttachments.length > 0) && input.length <= PLUS_MESSAGE_MAX && cooldownLeft === 0;
 
   // Deleted messages (and ones mid-delete) leave no gap, separator or placeholder behind.
   const visibleMessages = messages.filter((m) => !m.deleted && !pendingDeletes.has(m._id));
@@ -1802,7 +1884,7 @@ export default function ChatArea({
                     const m = members.find((x) => x._id === uid);
                     return (
                       <span key={uid} style={nameStyle(uid)} className="font-semibold">
-                        {m?.displayName || 'Someone'}
+                        {nameOf(m) || 'Someone'}
                         {i < all.length - 1 ? ',' : ''}
                       </span>
                     );

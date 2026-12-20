@@ -2,12 +2,17 @@ import { Server, Socket } from 'socket.io';
 import { Channel } from '../../models/Channel';
 import { Server as ServerModel } from '../../models/Server';
 import { Server as VoiceServerModel } from '../../models/Server';
+import { User } from '../../models/User';
 import { channelPermsFor, getMemberAccess, rankOf } from '../../utils/memberPermissions';
 import { hasPermission, Permissions } from '../../utils/permissions';
+import { sendWait } from '../../utils/sendRate';
 
 export interface VoiceUser {
   socketId: string;
   userId: string;
+  /** As they were on joining: for people in the call who have another server (or DMs) open */
+  displayName?: string;
+  avatar?: string;
   muted: boolean;
   deafened: boolean;
   camera: boolean;
@@ -64,6 +69,27 @@ export function findUserVoiceChannel(usrId: string): string | null {
     if (users.some((u) => u.userId === usrId)) return channelId;
   }
   return null;
+}
+
+/**
+ * Take people out of voice because they can't be there any more (left or removed from the server,
+ * or the channel was deleted).
+ */
+export function dropFromVoice(
+  io: Server,
+  reason: 'removed' | 'deleted',
+  match: (serverId: string | undefined, u: VoiceUser, ch: string) => boolean
+) {
+  for (const [channelId, users] of [...voiceChannels]) {
+    const gone = users.filter((u) => match(channelServer.get(channelId), u, channelId));
+    if (!gone.length) continue;
+    for (const u of gone) {
+      removeVoiceUser(channelId, u.userId);
+      io.in(u.socketId).socketsLeave(`voice:${channelId}`);
+      io.to(u.socketId).emit('voiceKicked', { channelId, reason });
+    }
+    io.to(roomOf(channelId)).emit('voiceStateUpdate', { channelId, users: getVoiceUsers(channelId) });
+  }
 }
 
 export function getVoiceChannelUsers(): Map<string, VoiceUser[]> {
@@ -132,6 +158,8 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
           return;
         }
 
+        // read before counting people: nothing may wait between the limit check and taking the place
+        const account = await User.findById(userId).select('username displayName avatar').lean();
         const already = getVoiceUsers(channelId);
         const own = channel.userLimit > 0 ? Math.min(channel.userLimit, VOICE_CHANNEL_LIMIT) : VOICE_CHANNEL_LIMIT;
         const limit = hasPermission(vPerms, Permissions.MOVE_MEMBERS) ? VOICE_CHANNEL_LIMIT : own;
@@ -152,7 +180,8 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
         if (currentChannel && currentChannel !== channelId) {
           removeVoiceUser(currentChannel, userId);
           socket.leave(`voice:${currentChannel}`);
-          io.to(`server:${channel.serverId}`).emit('voiceStateUpdate', {
+          // the server you were in voice in, which may not be this one
+          io.to(roomOf(currentChannel)).emit('voiceStateUpdate', {
             channelId: currentChannel,
             users: getVoiceUsers(currentChannel),
           });
@@ -166,6 +195,8 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
         addVoiceUser(channelId, {
           socketId: socket.id,
           userId,
+          displayName: member?.nickname || account?.displayName || account?.username,
+          avatar: member?.avatar || account?.avatar,
           suppressed: !canSpeak,
           serverMuted,
           serverDeafened,
@@ -237,6 +268,24 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
     if (!v) return;
     v.me.screenShare = enabled;
     io.to(roomOf(v.channelId)).emit('voiceStateUpdate', { channelId: v.channelId, users: v.users });
+  });
+
+  /**
+   * Soundboard: pass a sound's id to everyone in the call (each app makes the sound itself).
+   * Needs a voice of your own: not without Speak, under a server mute, or while deafened.
+   */
+  socket.on('voiceSound', (sound: string, callback?: (res: { success: boolean; error?: string }) => void) => {
+    const reply = typeof callback === 'function' ? callback : () => {};
+    const v = mine();
+    if (!v) return reply({ success: false, error: "You aren't in a call." });
+    if (v.me.suppressed) return reply({ success: false, error: "You can't play sounds here." });
+    if (v.me.deafened) return reply({ success: false, error: 'Undeafen to play sounds.' });
+    if (typeof sound !== 'string' || !/^[a-z-]{2,20}$/.test(sound))
+      return reply({ success: false, error: 'Unknown sound.' });
+    const wait = sendWait(`sound:${userId}`);
+    if (wait) return reply({ success: false, error: `That's a lot of sounds. Try again in ${wait}s.` });
+    io.to(`voice:${v.channelId}`).emit('voiceSound', { userId, sound });
+    reply({ success: true });
   });
 
   /**
@@ -318,8 +367,12 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
     }
   );
 
+  /** Call set-up goes only between people in the same voice channel */
+  const inMyCall = (socketId: string) => !!mine()?.users.some((u) => u.socketId === socketId);
+
   // Legacy signaling support (offer/answer/ICE separately)
   socket.on('voiceOffer', (data: { targetSocketId: string; offer: unknown }) => {
+    if (!inMyCall(data?.targetSocketId)) return;
     io.to(data.targetSocketId).emit('voiceOffer', {
       fromSocketId: socket.id,
       fromUserId: userId,
@@ -328,6 +381,7 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
   });
 
   socket.on('voiceAnswer', (data: { targetSocketId: string; answer: unknown }) => {
+    if (!inMyCall(data?.targetSocketId)) return;
     io.to(data.targetSocketId).emit('voiceAnswer', {
       fromSocketId: socket.id,
       answer: data.answer,
@@ -335,6 +389,7 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
   });
 
   socket.on('voiceIceCandidate', (data: { targetSocketId: string; candidate: unknown }) => {
+    if (!inMyCall(data?.targetSocketId)) return;
     io.to(data.targetSocketId).emit('voiceIceCandidate', {
       fromSocketId: socket.id,
       candidate: data.candidate,
@@ -343,18 +398,25 @@ export function registerVoiceHandlers(io: Server, socket: Socket, userId: string
 
   // Viewer requests a fresh offer from a peer (e.g. to get screen share stream when renegotiation was missed)
   socket.on('voiceRequestOffer', (data: { targetSocketId: string }) => {
+    if (!inMyCall(data?.targetSocketId)) return;
     io.to(data.targetSocketId).emit('voiceRequestOffer', {
       fromSocketId: socket.id,
       fromUserId: userId,
     });
   });
 
-  socket.on('getVoiceStates', (serverId: string, callback: (states: Record<string, VoiceUser[]>) => void) => {
+  // Who is in voice, in your own servers only
+  socket.on('getVoiceStates', async (_serverId: string, callback: (states: Record<string, VoiceUser[]>) => void) => {
     const states: Record<string, VoiceUser[]> = {};
-    for (const [channelId, users] of voiceChannels) {
-      if (users.length > 0) states[channelId] = users;
+    try {
+      const mineToo = new Set((await ServerModel.find({ 'members.userId': userId }).distinct('_id')).map(String));
+      for (const [channelId, users] of voiceChannels) {
+        if (users.length > 0 && mineToo.has(channelServer.get(channelId) ?? '')) states[channelId] = users;
+      }
+    } catch (error) {
+      console.error('getVoiceStates error:', error);
     }
-    callback(states);
+    callback?.(states);
   });
 }
 

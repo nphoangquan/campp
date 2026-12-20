@@ -1,53 +1,43 @@
 import { Request, Response } from 'express';
+import { fetchPage, UnsafeUrlError } from '../utils/publicFetch';
 
 const URL_REGEX = /^https?:\/\/(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(?:\/[^\s]*)?$/;
-const BLOCKED_HOSTS = ['localhost', '127.0.0.1', '0.0.0.0', '::1'];
-const FETCH_TIMEOUT_MS = 5000;
 const CACHE_TTL_MS = 60 * 60 * 1000;
+const CACHE_MAX = 500;
 
-const previewCache = new Map<string, { data: Record<string, unknown>; expires: number }>();
-
-function extractOgMeta(html: string): { title?: string; description?: string; image?: string; siteName?: string } {
-  const result: { title?: string; description?: string; image?: string; siteName?: string } = {};
-  const ogTitle =
-    html.match(/<meta[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i) ||
-    html.match(/<meta[^>]*content=["']([^"']+)["'][^>]*property=["']og:title["']/i);
-  if (ogTitle) result.title = ogTitle[1].trim().slice(0, 200);
-
-  const ogDesc =
-    html.match(/<meta[^>]*property=["']og:description["'][^>]*content=["']([^"']+)["']/i) ||
-    html.match(/<meta[^>]*content=["']([^"']+)["'][^>]*property=["']og:description["']/i);
-  if (ogDesc) result.description = ogDesc[1].trim().slice(0, 300);
-
-  const ogImage =
-    html.match(/<meta[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["']/i) ||
-    html.match(/<meta[^>]*content=["']([^"']+)["'][^>]*property=["']og:image["']/i);
-  if (ogImage) result.image = ogImage[1].trim();
-
-  const ogSiteName =
-    html.match(/<meta[^>]*property=["']og:site_name["'][^>]*content=["']([^"']+)["']/i) ||
-    html.match(/<meta[^>]*content=["']([^"']+)["'][^>]*property=["']og:site_name["']/i);
-  if (ogSiteName) result.siteName = ogSiteName[1].trim().slice(0, 100);
-
-  if (!result.title) {
-    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
-    if (titleMatch) result.title = titleMatch[1].trim().slice(0, 200);
-  }
-
-  return result;
+interface Preview {
+  title?: string;
+  description?: string;
+  image?: string;
+  siteName?: string;
 }
+const previewCache = new Map<string, { data: Preview; expires: number }>();
 
-function isUrlSafe(urlStr: string): boolean {
-  try {
-    const url = new URL(urlStr);
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
-    const host = url.hostname.toLowerCase();
-    if (BLOCKED_HOSTS.includes(host)) return false;
-    if (host.startsWith('192.168.') || host.startsWith('10.') || host.startsWith('172.')) return false;
-    return true;
-  } catch {
-    return false;
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+/** "B&#225;o" is "Báo" */
+const decode = (text: string) =>
+  text.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,4}));/gi, (all, dec, hex, name) => {
+    if (name) return ENTITIES[name.toLowerCase()] ?? all;
+    const point = dec ? Number(dec) : parseInt(hex, 16);
+    return point <= 0x10ffff ? String.fromCodePoint(point) : all;
+  });
+
+/** Every pattern here is bounded: the page is someone else's and may be built to make them crawl. */
+export function extractOgMeta(html: string): Preview {
+  const og: Record<string, string> = {};
+  for (const [tag] of html.matchAll(/<meta\b[^<>]{0,2000}>/gi)) {
+    const name = /\bproperty=["']og:(title|description|image|site_name)["']/i.exec(tag)?.[1].toLowerCase();
+    const content = /\bcontent=(?:"([^"]*)"|'([^']*)')/i.exec(tag);
+    const value = decode(content?.[1] ?? content?.[2] ?? '').trim();
+    if (name && value) og[name] ??= value;
   }
+  const title = og.title ?? decode(/<title\b[^<>]{0,200}>([^<]{1,1000})</i.exec(html)?.[1] ?? '').trim();
+  return {
+    ...(title && { title: title.slice(0, 200) }),
+    ...(og.description && { description: og.description.slice(0, 300) }),
+    ...(og.image && { image: og.image }),
+    ...(og.site_name && { siteName: og.site_name.slice(0, 100) }),
+  };
 }
 
 export async function getLinkPreview(req: Request, res: Response): Promise<void> {
@@ -58,7 +48,7 @@ export async function getLinkPreview(req: Request, res: Response): Promise<void>
   }
 
   const trimmed = url.trim().replace(/\*+$/, '');
-  if (!trimmed || !URL_REGEX.test(trimmed) || !isUrlSafe(trimmed)) {
+  if (!trimmed || trimmed.length > 2048 || !URL_REGEX.test(trimmed)) {
     res.status(400).json({ error: 'Invalid or unsafe URL' });
     return;
   }
@@ -70,28 +60,11 @@ export async function getLinkPreview(req: Request, res: Response): Promise<void>
   }
 
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-
-    const response = await fetch(trimmed, {
-      signal: controller.signal,
-      headers: { 'User-Agent': 'Camp-Bot/1.0 (Link Preview)' },
-      redirect: 'follow',
-    });
-    clearTimeout(timeout);
-
-    if (!response.ok) {
-      res.status(502).json({ error: 'Failed to fetch URL' });
-      return;
-    }
-
-    const contentType = response.headers.get('content-type') || '';
-    if (!contentType.includes('text/html')) {
+    const html = await fetchPage(trimmed);
+    if (html === null) {
       res.status(400).json({ error: 'URL does not point to HTML' });
       return;
     }
-
-    const html = await response.text();
     const preview = extractOgMeta(html);
 
     if (!preview.title && !preview.description && !preview.image) {
@@ -99,10 +72,15 @@ export async function getLinkPreview(req: Request, res: Response): Promise<void>
       return;
     }
 
+    if (previewCache.size >= CACHE_MAX) previewCache.delete(previewCache.keys().next().value!);
     previewCache.set(trimmed, { data: preview, expires: Date.now() + CACHE_TTL_MS });
     res.json({ data: preview });
   } catch (err) {
-    if ((err as Error).name === 'AbortError') {
+    if (err instanceof UnsafeUrlError) {
+      res.status(400).json({ error: 'Invalid or unsafe URL' });
+      return;
+    }
+    if (['AbortError', 'TimeoutError'].includes((err as Error).name)) {
       res.status(504).json({ error: 'Request timeout' });
       return;
     }

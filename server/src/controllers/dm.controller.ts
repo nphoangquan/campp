@@ -4,9 +4,10 @@ import { Request, Response } from 'express';
 import { Conversation } from '../models/Conversation';
 import { DirectMessage } from '../models/DirectMessage';
 import { User } from '../models/User';
-import { getIO } from '../socket';
+import { announceDM } from '../socket/announce';
 import { previewText, sendPush } from '../services/push';
 import { dmRefusal } from '../utils/privacy';
+import { contentRefusal } from '../utils/plus';
 
 function mapInvisibleToOffline<T extends { _id?: unknown; status?: string }>(userId: string, arr: T[]): T[] {
   return arr.map((u) => {
@@ -187,9 +188,10 @@ export async function sendDirectMessage(req: Request, res: Response): Promise<vo
       return;
     }
     const other = conversation.participants.map(String).find((p) => p !== userId);
-    const refusal = other ? await dmRefusal(userId, other) : null;
+    const blocked = other ? await dmRefusal(userId, other) : null;
+    const refusal = blocked ? { error: blocked } : await contentRefusal(userId, content ?? '', null);
     if (refusal) {
-      res.status(403).json({ error: refusal });
+      res.status(403).json(refusal);
       return;
     }
 
@@ -214,7 +216,7 @@ export async function sendDirectMessage(req: Request, res: Response): Promise<vo
     );
 
     // Same as sending over the socket: the open chat updates live, and closed devices get a push
-    getIO()?.to(`dm:${conversationId}`).emit('dmReceived', populated);
+    announceDM(conversation, populated);
 
     // The other side gets a push on devices where they turned it on, if Camp isn't open
     const author = populated?.authorId as unknown as { displayName?: string; username?: string } | undefined;

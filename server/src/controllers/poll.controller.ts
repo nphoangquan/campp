@@ -9,6 +9,7 @@ import { getMemberChannelPermissions, hasChannelPermission } from '../utils/chan
 import { Permissions } from '../utils/permissions';
 import { slowModeMessage, slowModeWait } from '../utils/slowMode';
 import { getIO } from '../socket';
+import { announceMessage } from '../socket/announce';
 
 /** How long a poll can run (hours). */
 export const POLL_DURATIONS = [1, 4, 8, 24, 72, 168] as const;
@@ -92,7 +93,7 @@ export async function createPoll(req: Request, res: Response): Promise<void> {
       },
     });
     const populated = await populateMessage(message._id);
-    getIO()?.to(`channel:${ctx.channel._id}`).emit('messageReceived', populated);
+    announceMessage(populated);
     res.status(201).json({ message: populated });
   } catch (error) {
     console.error('Create poll error:', error);

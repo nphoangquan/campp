@@ -9,6 +9,10 @@ export const registerSchema = z.object({
   email: z.string().email('Invalid email address'),
   password: z.string().min(8, 'Password must be at least 8 characters').max(128, 'Password is too long'),
   displayName: z.string().min(1, 'Display name is required').max(32, 'Display name must not exceed 32 characters'),
+  /** The sign-up checkbox: 16 or older, and agrees to the Terms and Privacy Policy (config/legal.ts) */
+  acceptTerms: z.literal(true, {
+    error: 'You must be 16 or older and accept the Terms of Service and Privacy Policy',
+  }),
 });
 
 export const loginSchema = z.object({

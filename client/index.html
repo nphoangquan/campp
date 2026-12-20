@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Camp</title>
     <script src="/theme-init.js"></script>
@@ -19,19 +20,22 @@
         overflow: hidden;
       }
     </style>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
   </head>
   <body>
     <div id="root">
       <div id="app-loading">
         <div class="al-mark">
-          <span class="al-rail"></span>
-          <span class="al-tick"></span>
+          <svg class="al-svg" width="40" height="40" viewBox="5 5 22 22" aria-hidden="true">
+            <path
+              d="M22.1 10.9A8 8 0 1 0 22.1 21.1"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="4.4"
+              stroke-linecap="round"
+            />
+            <path d="M8.6 20.4 6.6 26.2 12.6 23.6Z" fill="currentColor" />
+            <circle class="al-dot" cx="22.4" cy="16" r="2.3" />
+          </svg>
           <span class="al-word">CAMP</span>
         </div>
       </div>
@@ -56,23 +60,15 @@
         align-items: center;
         gap: 14px;
       }
-      .al-rail {
+      .al-svg {
         display: block;
-        width: 1px;
-        height: 48px;
-        background: currentColor;
       }
-      .al-tick {
-        display: block;
-        width: 28px;
-        height: 7px;
-        box-sizing: border-box;
-        border-top: 2px solid #c98200;
-        border-bottom: 2px solid #c98200;
+      .al-dot {
+        fill: #c98200;
         animation: al-pulse 1s ease-in-out infinite alternate;
       }
-      html[data-theme='dark'] .al-tick {
-        border-color: #e4ae39;
+      html[data-theme='dark'] .al-dot {
+        fill: #e4ae39;
       }
       .al-word {
         font:

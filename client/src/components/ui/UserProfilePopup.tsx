@@ -9,13 +9,16 @@ import { dmApi } from '../../services/api/dm.api';
 import { friendApi } from '../../services/api/friend.api';
 import { toast } from 'sonner';
 import type { User } from '../../types';
-import { avatarStyle, identityColor, nameStyle } from '../../utils/identity';
+import { avatarStyle, identityColor, isDeletedUser, nameStyle } from '../../utils/identity';
 import { useServerStore } from '../../stores/useServerStore';
 import { rolesFor } from '../../hooks/usePermissions';
 import type { Role } from '../../types';
 import StatusDot from './StatusDot';
 import { useServerNames } from '../../hooks/useServerNames';
 import { safetyApi } from '../../services/api/safety.api';
+import { userApi } from '../../services/api/user.api';
+import { isPlus } from '../../utils/plus';
+import { PlusBadge } from './PlusMark';
 
 const POPUP_WIDTH = 340;
 const GAP = 16;
@@ -78,8 +81,26 @@ export default function UserProfilePopup({ user, position, onClose, onOpenDM, on
   const [busy, setBusy] = useState(false);
 
   const isSelf = currentUser?._id === user._id;
+  const deleted = isDeletedUser(user);
   const isFriend = friends.some((f) => f._id === user._id);
   const isPending = outgoing.some((f) => f._id === user._id);
+
+  // Camp Plus badge: your own from your account, anyone else's asked for when the card opens
+  const [otherPlus, setOtherPlus] = useState(false);
+  useEffect(() => {
+    if (isSelf || deleted) return;
+    let alive = true;
+    userApi
+      .badges(user._id)
+      .then((b) => alive && setOtherPlus(b.plus))
+      .catch(() => {
+        /* no badge then */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [user._id, isSelf, deleted]);
+  const plus = isSelf ? isPlus(currentUser) : otherPlus;
 
   // Roles this person holds in the open server, highest first (Member is implied and left out).
   const currentServer = useServerStore((st) => st.currentServer);
@@ -256,10 +277,16 @@ export default function UserProfilePopup({ user, position, onClose, onOpenDM, on
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 pt-3 pb-4">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <h3 style={nameStyle(user._id)} className="font-bold text-[20px] leading-tight tracking-[-0.01em] truncate">
+        {/* a long name takes the whole line and the chips go under it, instead of squeezing it */}
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <h3
+            title={shownName}
+            style={nameStyle(user._id)}
+            className="max-w-full font-bold text-[20px] leading-tight tracking-[-0.01em] truncate"
+          >
             {shownName}
           </h3>
+          {plus && <PlusBadge />}
           {isServerOwner && (
             <span
               title="Server owner"
@@ -271,7 +298,13 @@ export default function UserProfilePopup({ user, position, onClose, onOpenDM, on
           )}
         </div>
         <p className="text-fg-2 text-sm mt-1 truncate">
-          {hasNickname && <span className="text-fg">{user.displayName} · </span>}@{user.username}
+          {deleted ? (
+            'This account was deleted.'
+          ) : (
+            <>
+              {hasNickname && <span className="text-fg">{user.displayName} · </span>}@{user.username}
+            </>
+          )}
         </p>
 
         {user.activityStatus && (
@@ -313,7 +346,7 @@ export default function UserProfilePopup({ user, position, onClose, onOpenDM, on
           )}
         </dl>
 
-        <div className="mt-4 flex gap-2">
+        <div className={`mt-4 flex gap-2 ${deleted ? 'hidden' : ''}`}>
           {isSelf ? (
             <button
               onClick={() => {

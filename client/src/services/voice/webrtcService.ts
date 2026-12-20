@@ -1,4 +1,4 @@
-import { getSocket } from '../socket/socketService';
+import { getSocket, SOCKET_RECONNECTED_EVENT } from '../socket/socketService';
 import apiClient from '../api/client';
 import { useVoiceStore, type VoiceUser } from '../../stores/useVoiceStore';
 import { toast } from 'sonner';
@@ -186,6 +186,7 @@ export async function joinVoiceChannel(
   socket.on('voiceAnswer', handleVoiceAnswer);
   socket.on('voiceIceCandidate', handleIceCandidate);
   socket.on('voiceStateUpdate', handleVoiceStateUpdate);
+  socket.on('voiceSound', handleVoiceSound);
   // Viewer requests a fresh offer from sharer (e.g., to recover screen share video if renegotiation was missed)
   socket.on('voiceRequestOffer', (data: { fromSocketId: string; fromUserId: string }) => {
     const pc = peerConnections.get(data.fromSocketId);
@@ -230,11 +231,13 @@ export async function joinVoiceChannel(
       void joinVoiceChannel(to, name, sid);
     }
   );
-  socket.on('voiceKicked', ({ channelId: kickedChannelId, elsewhere }: { channelId: string; elsewhere?: boolean }) => {
+  type Kicked = { channelId: string; elsewhere?: boolean; reason?: 'removed' | 'deleted' };
+  socket.on('voiceKicked', ({ channelId: kickedChannelId, elsewhere, reason }: Kicked) => {
     const store = useVoiceStore.getState();
     if (!store.connected || store.channelId !== kickedChannelId) return;
     if (elsewhere) toast('You joined voice from another tab or device, so this one left.');
-    else toast.error('You have been kicked from the voice channel');
+    else if (reason === 'deleted') toast('That voice channel was deleted, so the call ended.');
+    else if (reason !== 'removed') toast.error('You have been kicked from the voice channel'); // removed: you're told about the server
     leaveVoiceChannel();
   });
 }
@@ -247,6 +250,7 @@ export function leaveVoiceChannel(): void {
     socket.off('voiceAnswer', handleVoiceAnswer);
     socket.off('voiceIceCandidate', handleIceCandidate);
     socket.off('voiceStateUpdate', handleVoiceStateUpdate);
+    socket.off('voiceSound', handleVoiceSound);
     socket.off('voiceRequestOffer');
     socket.off('voiceKicked');
     socket.off('voiceSuppressed');
@@ -469,6 +473,74 @@ function stopScreenShare(): void {
       })
       .catch(console.error);
   }
+}
+
+// The connection dropped and came back during a call: the server took you out of it, so join again
+// (it used to look like you were still in the call while nobody could hear you).
+window.addEventListener(SOCKET_RECONNECTED_EVENT, () => {
+  const { connected, channelId, channelName, serverId } = useVoiceStore.getState();
+  if (!connected || !channelId || !serverId) return;
+  leaveVoiceChannel();
+  joinVoiceChannel(channelId, channelName ?? '', serverId).catch(() => toast.error("Couldn't rejoin the call."));
+});
+
+/** Play a soundboard sound for everyone in the call; it comes back to you too, so you hear what they hear. */
+export function sendSound(sound: string): void {
+  getSocket()?.emit('voiceSound', sound, (res: { success: boolean; error?: string }) => {
+    if (!res?.success) toast.error(res?.error || "Couldn't play that. Try again.", { id: 'soundboard' });
+  });
+}
+
+let soundTimer: ReturnType<typeof setTimeout> | undefined;
+async function handleVoiceSound({ userId, sound }: { userId: string; sound: string }): Promise<void> {
+  const { playSound } = await import('./soundboard');
+  // read after loading: you may have left or deafened meanwhile
+  const s = useVoiceStore.getState();
+  if (!s.connected || s.deafened || s.localMutes[userId]) return;
+  const label = playSound(sound, s.masterVolume * (s.userVolumes[userId] ?? 1));
+  if (!label) return;
+  s.setLastSound({ userId, label });
+  clearTimeout(soundTimer);
+  soundTimer = setTimeout(() => useVoiceStore.getState().setLastSound(null), 3000);
+}
+
+export interface CallQuality {
+  /** People you're connected to, out of the others in the call */
+  linked: number;
+  others: number;
+  /** The slowest link: round trip in ms (null until measured) */
+  ping: number | null;
+  /** Share of their audio lost since the last look (0–100) */
+  loss: number;
+  /** Someone is reached through the relay server rather than directly */
+  relayed: boolean;
+}
+
+const lastAudio = new WeakMap<RTCPeerConnection, { lost: number; got: number }>();
+
+/** How the call is doing right now, from the browser's own connection reports. */
+export async function callQuality(): Promise<CallQuality> {
+  const q: CallQuality = { linked: 0, others: peerConnections.size, ping: null, loss: 0, relayed: false };
+  for (const pc of [...peerConnections.values()]) {
+    if (pc.connectionState !== 'connected') continue;
+    q.linked++;
+    const stats = await pc.getStats().catch(() => null);
+    stats?.forEach((r) => {
+      if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') {
+        if (r.currentRoundTripTime != null) q.ping = Math.max(q.ping ?? 0, Math.round(r.currentRoundTripTime * 1000));
+        if (stats.get(r.localCandidateId)?.candidateType === 'relay') q.relayed = true;
+        if (stats.get(r.remoteCandidateId)?.candidateType === 'relay') q.relayed = true;
+      } else if (r.type === 'inbound-rtp' && r.kind === 'audio') {
+        const now = { lost: r.packetsLost ?? 0, got: r.packetsReceived ?? 0 };
+        const was = lastAudio.get(pc) ?? now;
+        lastAudio.set(pc, now);
+        const lost = Math.max(0, now.lost - was.lost);
+        const all = lost + Math.max(0, now.got - was.got);
+        if (all) q.loss = Math.max(q.loss, (lost / all) * 100);
+      }
+    });
+  }
+  return q;
 }
 
 export type VoiceModAction = 'mute' | 'unmute' | 'deafen' | 'undeafen' | 'disconnect' | 'move';
@@ -832,7 +904,7 @@ function meterContext(): AudioContext {
 /** People you hear, measured to light them up while they talk (by socket id) */
 const remoteMeters = new Map<
   string,
-  { source: MediaStreamAudioSourceNode; analyser: AnalyserNode; speaking: boolean }
+  { source: MediaStreamAudioSourceNode; analyser: AnalyserNode; speaking: boolean; lastLoud: number }
 >();
 
 function watchRemote(socketId: string, stream: MediaStream): void {
@@ -842,7 +914,7 @@ function watchRemote(socketId: string, stream: MediaStream): void {
   const a = ctx.createAnalyser();
   a.fftSize = 1024;
   source.connect(a);
-  remoteMeters.set(socketId, { source, analyser: a, speaking: false });
+  remoteMeters.set(socketId, { source, analyser: a, speaking: false, lastLoud: 0 });
   startMeterLoop();
 }
 
@@ -923,7 +995,9 @@ function startMeterLoop(): void {
       }
     }
     for (const [socketId, m] of remoteMeters) {
-      const speaking = levelOf(m.analyser) >= SPEAKING_LEVEL;
+      if (levelOf(m.analyser) >= SPEAKING_LEVEL) m.lastLoud = Date.now();
+      // held between words, so their light doesn't flicker
+      const speaking = Date.now() - m.lastLoud < GATE_HOLD_MS;
       if (speaking !== m.speaking) {
         m.speaking = speaking;
         store.setSpeaking(socketId, speaking);

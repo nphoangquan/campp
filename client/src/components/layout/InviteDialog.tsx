@@ -100,7 +100,7 @@ export default function InviteDialog({ onClose }: { onClose: () => void }) {
         aria-labelledby="invite-title"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.key === 'Escape' && onClose()}
-        className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
+        className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md max-h-[88dvh] overflow-y-auto animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
       >
         <div className="p-6">
           <div className="flex items-center justify-between mb-1">

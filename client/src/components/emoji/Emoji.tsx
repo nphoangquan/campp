@@ -1,8 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useEmojiStore } from '../../stores/useEmojiStore';
+import { useAuthStore } from '../../stores/useAuthStore';
+import { isPlus } from '../../utils/plus';
 import {
   CUSTOM_EMOJI_RE,
   DEFAULT_QUICK_REACTIONS,
+  emojiByShortcode,
   emojiByUnicode,
   emojiDataReady,
   loadEmojiData,
@@ -11,17 +14,23 @@ import {
   twemojiUrl,
 } from './emojiCore';
 
-/** Loads names once so tooltips read ":thumbsup:" instead of the raw character. */
+/**
+ * Loads names once so tooltips read ":thumbsup:" instead of the raw character. They are only seen on
+ * hover, so they wait a moment and leave a slow connection to the messages.
+ */
 function useEmojiNames() {
   const [, setReady] = useState(emojiDataReady());
   useEffect(() => {
     if (emojiDataReady()) return;
     let alive = true;
-    loadEmojiData()
-      .then(() => alive && setReady(true))
-      .catch(() => {});
+    const timer = setTimeout(() => {
+      loadEmojiData()
+        .then(() => alive && setReady(true))
+        .catch(() => {});
+    }, 3000);
     return () => {
       alive = false;
+      clearTimeout(timer);
     };
   }, []);
 }
@@ -66,6 +75,11 @@ interface CustomProps {
 /** A server emoji; unknown ones (a server you're not in) read as :name:. */
 export function CustomEmojiGlyph({ id, name, className = 'emoji', tooltip = true }: CustomProps) {
   const emoji = useEmojiStore((s) => s.byId[id]);
+  const resolve = useEmojiStore((s) => s.resolve);
+  // emoji from a server you're not in (sent with Camp Plus): fetched by id
+  useEffect(() => {
+    if (!emoji) resolve(id);
+  }, [emoji, id, resolve]);
   if (!emoji) return <span className="text-fg-3">:{name}:</span>;
   return (
     <img
@@ -135,7 +149,15 @@ export function useQuickReactions(count: number, serverId?: string | null): stri
 }
 
 /** A server emoji by name, from the server you're writing in only (none in DMs). */
+/** `:name:` → this server's emoji; with Camp Plus, then any server you're in (DMs too). */
 export function findCustomEmoji(name: string, serverId?: string | null) {
-  if (!serverId) return undefined;
-  return useEmojiStore.getState().byServer[serverId]?.find((e) => e.name === name);
+  const { byServer } = useEmojiStore.getState();
+  const here = serverId ? byServer[serverId]?.find((e) => e.name === name) : undefined;
+  // another server's emoji never takes over a standard shortcode like :fire:
+  if (here || !isPlus(useAuthStore.getState().user) || emojiByShortcode(name.toLowerCase())) return here;
+  for (const pack of Object.values(byServer)) {
+    const e = pack.find((x) => x.name === name);
+    if (e) return e;
+  }
+  return undefined;
 }

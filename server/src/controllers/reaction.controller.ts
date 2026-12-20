@@ -6,6 +6,7 @@ import { Server } from '../models/Server';
 import { getMemberChannelPermissions, hasChannelPermission } from '../utils/channelPermission';
 import { Permissions } from '../utils/permissions';
 import { LIMITS } from '../utils/limits';
+import { contentRefusal } from '../utils/plus';
 
 export async function toggleReaction(req: Request, res: Response): Promise<void> {
   const { messageId } = req.params;
@@ -32,6 +33,14 @@ export async function toggleReaction(req: Request, res: Response): Promise<void>
         res.status(403).json({ error: 'You do not have permission to add reactions in this channel' });
         return;
       }
+    }
+    // taking your own reaction back is always allowed, even after Plus ends
+    const removing = message.reactions.some((r) => r.emoji === emoji && r.users.some((u) => u.toString() === userId));
+    const notAllowed =
+      emoji.startsWith('<') && !removing ? await contentRefusal(userId, emoji, String(message.serverId)) : null;
+    if (notAllowed) {
+      res.status(403).json(notAllowed);
+      return;
     }
 
     let added = false;

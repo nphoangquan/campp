@@ -1,5 +1,6 @@
 import { Server, Socket } from 'socket.io';
 import { verifyAccessToken } from '../utils/jwt';
+import { guardSocket } from './guard';
 import { registerMessageHandlers } from './handlers/message.handler';
 import { registerVoiceHandlers, handleVoiceDisconnect, getVoiceChannelUsers } from './handlers/voice.handler';
 import { registerPresenceHandlers, handlePresenceConnect, handlePresenceDisconnect } from './handlers/presence.handler';
@@ -47,6 +48,7 @@ export function initSocket(io: Server): void {
   io.on('connection', async (socket) => {
     const authSocket = socket as AuthenticatedSocket;
     const { userId } = authSocket;
+    guardSocket(socket);
 
     // Listeners go on first: anything the client sends right after connecting (it rejoins its
     // rooms on every reconnect) would be dropped if it arrived during an await below.

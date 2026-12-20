@@ -42,6 +42,22 @@ const envSchema = z.object({
   SENTRY_DSN: z.string().optional(),
   /** Optional version label shown on each report, e.g. the git commit */
   SENTRY_RELEASE: z.string().optional(),
+  /** Selling Camp Plus (docs/payments.md). A provider is offered once all of its keys are set. */
+  PAYOS_CLIENT_ID: z.string().optional(),
+  PAYOS_API_KEY: z.string().optional(),
+  PAYOS_CHECKSUM_KEY: z.string().optional(),
+  VNPAY_TMN_CODE: z.string().optional(),
+  VNPAY_HASH_SECRET: z.string().optional(),
+  /** VNPAY's live addresses, given with the live contract; the sandbox ones are built in */
+  VNPAY_PAY_URL: z.string().optional(),
+  VNPAY_API_URL: z.string().optional(),
+  PAYPAL_CLIENT_ID: z.string().optional(),
+  PAYPAL_CLIENT_SECRET: z.string().optional(),
+  /** "true": VNPAY and PayPal use their test systems. Test money gives real Plus: never on a live site. */
+  PAYMENT_SANDBOX: z
+    .string()
+    .optional()
+    .transform((v) => v === 'true'),
   VAPID_PUBLIC_KEY: z.string().optional(),
   VAPID_PRIVATE_KEY: z.string().optional(),
   /** mailto: or https: contact the push services can reach; defaults to CLIENT_URL when https. */

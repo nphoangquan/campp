@@ -43,7 +43,7 @@ export default function ReportDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="report-title"
-        className="w-full max-w-md bg-surface rounded-2xl shadow-[var(--shadow-pop)] overflow-hidden"
+        className="w-full max-w-md max-h-[88dvh] bg-surface rounded-xl shadow-[var(--shadow-pop)] overflow-y-auto"
       >
         <div className="px-5 pt-5 flex items-start gap-3">
           <div className="flex-1 min-w-0">

@@ -36,6 +36,7 @@ import {
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useServerStore } from '../../stores/useServerStore';
 import { usePermissions } from '../../hooks/usePermissions';
+import { useVoiceFace } from '../../hooks/useVoiceFace';
 import ChannelPermissionsDialog, { isPrivateChannel, useEveryoneRoleId } from './ChannelPermissionsDialog';
 import { useChannelReorder } from './useChannelReorder';
 import NicknameDialog from './NicknameDialog';
@@ -52,6 +53,8 @@ import type { Channel, Category } from '../../types';
 import { Permissions } from '../../types';
 
 interface Props {
+  /** A server is being opened and its channels aren't known yet. */
+  openingServer?: boolean;
   onLogout: () => void;
   onClose?: () => void;
   onChannelSelect?: () => void;
@@ -99,6 +102,7 @@ export const OPEN_SERVER_SETTINGS_EVENT = 'camp:open-server-settings';
 export const LEAVE_SERVER_EVENT = 'camp:leave-server';
 
 export default function ChannelSidebar({
+  openingServer,
   onLogout,
   onClose,
   onChannelSelect,
@@ -115,7 +119,6 @@ export default function ChannelSidebar({
     currentChannel,
     setCurrentChannel,
     setChannelData,
-    members,
     unreadCounts,
   } = useServerStore();
   const { voiceStates, channelId: voiceChannelId, speakingUsers } = useVoiceStore();
@@ -222,6 +225,7 @@ export default function ChannelSidebar({
   const isOwner = currentServer?.ownerId === user?._id;
   // What this person may do here, from their roles (owner and Administrator can do everything).
   const perms = usePermissions();
+  const faceOf = useVoiceFace();
   // Server events: the sidebar row shows what's live or coming; the dialog lists them
   const [eventsOpen, setEventsOpen] = useState(false);
   const { events: serverEvents, reload: reloadEvents } = useServerEvents(currentServer?._id);
@@ -644,15 +648,7 @@ export default function ChannelSidebar({
 
   const getVoiceParticipants = (channelId: string) => {
     const users = voiceStates[channelId] || [];
-    return users.map((vu) => {
-      const member = members.find((m) => m._id === vu.userId);
-      const isSelf = vu.userId === user?._id;
-      return {
-        ...vu,
-        displayName: isSelf && user ? user.displayName : member?.displayName || 'Unknown',
-        avatar: isSelf && user ? user.avatar : member?.avatar,
-      };
-    });
+    return users.map((vu) => ({ ...vu, ...faceOf(vu, currentServer?._id) }));
   };
 
   const shown = (c: Channel) =>
@@ -853,7 +849,7 @@ export default function ChannelSidebar({
                 />
               </>
             ) : (
-              <span className="text-fg-3 text-sm">Select a server</span>
+              <span className="text-fg-3 text-sm">{!openingServer && 'Select a server'}</span>
             )}
           </button>
         </div>
@@ -1038,7 +1034,7 @@ export default function ChannelSidebar({
             ) : null}
           </button>
         )}
-        {!currentServer && (
+        {!currentServer && !openingServer && (
           <p className="text-fg-3 text-[13px] px-2.5 py-4 leading-relaxed">
             {serverCount > 0
               ? 'Pick a server on the left to see its channels.'
@@ -1169,7 +1165,7 @@ export default function ChannelSidebar({
             onKeyDown={(e) => e.key === 'Escape' && setShowCreateChannel(false)}
           >
             <div
-              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
+              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md max-h-[88dvh] overflow-y-auto animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="p-6">
@@ -1308,7 +1304,7 @@ export default function ChannelSidebar({
             onKeyDown={(e) => e.key === 'Escape' && setDeleteConfirm(null)}
           >
             <div
-              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
+              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm max-h-[88dvh] overflow-y-auto animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="p-6">
@@ -1390,7 +1386,7 @@ export default function ChannelSidebar({
             onClick={() => setEditTarget(null)}
           >
             <div
-              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
+              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm max-h-[88dvh] overflow-y-auto animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="p-6">
@@ -1525,7 +1521,7 @@ export default function ChannelSidebar({
               role="dialog"
               aria-modal="true"
               aria-labelledby="leave-title"
-              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
+              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm max-h-[88dvh] overflow-y-auto animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="p-6">
@@ -1576,7 +1572,7 @@ export default function ChannelSidebar({
             }}
           >
             <div
-              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
+              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md max-h-[88dvh] overflow-y-auto animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="p-6">

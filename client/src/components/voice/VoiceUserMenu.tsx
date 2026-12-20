@@ -23,6 +23,8 @@ export interface VoiceUserMenuTarget {
   channelId: string;
   x: number;
   y: number;
+  /** open upward from y (for something at the foot of the screen) */
+  above?: boolean;
 }
 
 /**
@@ -36,7 +38,7 @@ export default function VoiceUserMenu({ target, onClose }: { target: VoiceUserMe
 }
 
 /** Clicks outside or Escape close a menu; it stays on screen once its size is known */
-function useMenuFrame(x: number, y: number, onClose: () => void, deps: unknown[] = []) {
+function useMenuFrame({ x, y, above }: VoiceUserMenuTarget, onClose: () => void, deps: unknown[] = []) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
   useEffect(() => {
@@ -55,10 +57,10 @@ function useMenuFrame(x: number, y: number, onClose: () => void, deps: unknown[]
     const r = el.getBoundingClientRect();
     setPos({
       left: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)),
-      top: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)),
+      top: Math.max(8, Math.min(above ? y - r.height : y, window.innerHeight - r.height - 8)),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [x, y, ...deps]);
+  }, [x, y, above, ...deps]);
   return { ref, pos };
 }
 
@@ -67,7 +69,7 @@ function SelfMenu({ target, onClose }: { target: VoiceUserMenuTarget; onClose: (
   const muted = useVoiceStore((s) => s.muted);
   const deafened = useVoiceStore((s) => s.deafened);
   const suppressed = useVoiceStore((s) => s.suppressed);
-  const { ref, pos } = useMenuFrame(target.x, target.y, onClose);
+  const { ref, pos } = useMenuFrame(target, onClose);
   return createPortal(
     <div
       ref={ref}
@@ -119,7 +121,7 @@ function SelfMenu({ target, onClose }: { target: VoiceUserMenuTarget; onClose: (
 }
 
 function OtherMenu({ target, onClose }: { target: VoiceUserMenuTarget; onClose: () => void }) {
-  const { userId, displayName, channelId, x, y } = target;
+  const { userId, displayName, channelId } = target;
   const volume = useVoiceStore((s) => s.userVolumes[userId] ?? 1);
   const localMuted = useVoiceStore((s) => !!s.localMutes[userId]);
   const state = useVoiceStore((s) => s.voiceStates[channelId]?.find((u) => u.userId === userId));
@@ -132,7 +134,8 @@ function OtherMenu({ target, onClose }: { target: VoiceUserMenuTarget; onClose: 
   const [busy, setBusy] = useState(false);
 
   const channel = allChannels.find((c) => c._id === channelId);
-  const can = perms.inChannel(channel);
+  // in a call in another server: what you may do here says nothing about there
+  const can = channel ? perms.inChannel(channel) : () => false;
   const isOwner = server?.ownerId === userId;
   const canMute = !isOwner && can(Permissions.MUTE_MEMBERS);
   const canDeafen = !isOwner && can(Permissions.DEAFEN_MEMBERS);
@@ -143,7 +146,7 @@ function OtherMenu({ target, onClose }: { target: VoiceUserMenuTarget; onClose: 
       )
     : [];
 
-  const { ref, pos } = useMenuFrame(x, y, onClose, [canMove, otherRooms.length]);
+  const { ref, pos } = useMenuFrame(target, onClose, [canMove, otherRooms.length]);
 
   const act = async (action: Parameters<typeof moderateVoice>[1], to?: string) => {
     setBusy(true);

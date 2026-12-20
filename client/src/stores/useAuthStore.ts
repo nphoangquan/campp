@@ -12,6 +12,7 @@ interface AuthState {
   setUser: (user: User) => void;
   setAccessToken: (token: string) => void;
   setUserStatus: (status: User['status']) => void;
+  setPlusUntil: (plusUntil: string | null) => void;
   logout: () => void;
   setLoading: (loading: boolean) => void;
 }
@@ -27,6 +28,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   setUser: (user) => set({ user }),
   setAccessToken: (accessToken) => set({ accessToken }),
   setUserStatus: (status) => set((s) => (s.user ? { user: { ...s.user, status } } : s)),
+  setPlusUntil: (plusUntil) => set((s) => (s.user ? { user: { ...s.user, plusUntil } } : s)),
   logout: () => set({ user: null, accessToken: null, isAuthenticated: false, isLoading: false, nextPath: null }),
   setLoading: (isLoading) => set({ isLoading }),
 }));

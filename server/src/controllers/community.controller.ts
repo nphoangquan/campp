@@ -8,7 +8,7 @@ import { Message } from '../models/Message';
 import { AuditLog } from '../models/AuditLog';
 import { getMemberAccess, notifyPermissionsChanged } from '../utils/memberPermissions';
 import { Permissions } from '../utils/permissions';
-import { getIO } from '../socket';
+import { announceMessage } from '../socket/announce';
 import type { IServer } from '../models/Server';
 
 const objectId = z.string().refine((v) => mongoose.isValidObjectId(v), 'Invalid id');
@@ -203,9 +203,7 @@ export async function announceJoin(serverId: mongoose.Types.ObjectId | string, u
       serverId,
     });
     const populated = await Message.findById(msg._id).populate('authorId', 'username displayName avatar banner status');
-    getIO()
-      ?.to(`channel:${String(channelId)}`)
-      .emit('messageReceived', populated);
+    announceMessage(populated);
   } catch (error) {
     console.error('Announce join error:', error);
   }

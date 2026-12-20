@@ -31,6 +31,7 @@ import {
 } from '../../services/voice/webrtcService';
 import VoiceUserMenu from './VoiceUserMenu';
 import { usePermissions } from '../../hooks/usePermissions';
+import { useVoiceFace } from '../../hooks/useVoiceFace';
 import { Permissions } from '../../types';
 
 interface VoiceCallViewProps {
@@ -63,10 +64,12 @@ export default function VoiceCallView({
     else void rootRef.current?.requestFullscreen().catch(() => {});
   };
   const user = useAuthStore((s) => s.user);
-  const { currentServer, members } = useServerStore();
+  const { currentServer } = useServerStore();
+  const faceOf = useVoiceFace();
   const {
     channelId,
     channelName,
+    serverId,
     muted,
     deafened,
     cameraEnabled,
@@ -105,7 +108,10 @@ export default function VoiceCallView({
 
   const participants = channelId ? voiceStates[channelId] || [] : [];
 
-  const getMember = (userId: string) => members.find((m) => m._id === userId);
+  const getMember = (userId: string) => {
+    const u = participants.find((p) => p.userId === userId);
+    return u && faceOf(u, serverId);
+  };
   // Disconnect needs Move Members in this channel (the server checks it again, and rank)
   const voiceChannel = useServerStore((s) =>
     [...s.uncategorizedChannels, ...s.categories.flatMap((c) => c.channels ?? [])].find((c) => c._id === channelId)
@@ -553,7 +559,7 @@ function ParticipantGrid({
   speakingUsers: Set<string>;
   currentUserId: string;
   ownerId: string;
-  getMember: (id: string) => { _id: string; displayName: string; avatar: string; status: string } | undefined;
+  getMember: (id: string) => { displayName: string; avatar: string } | undefined;
   cameraEnabled: boolean;
   screenShareEnabled?: boolean;
   canKick?: boolean;

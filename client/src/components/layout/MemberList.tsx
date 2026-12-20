@@ -811,7 +811,7 @@ export default function MemberList({ onOpenDM, onClose, showCloseButton }: Props
             onKeyDown={(e) => e.key === 'Escape' && setShowReasonModal(null)}
           >
             <div
-              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
+              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-md max-h-[88dvh] overflow-y-auto animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="p-6">

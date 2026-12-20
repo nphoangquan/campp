@@ -5,6 +5,7 @@ import { isPictureValue } from '../../utils/picture';
 import DataExportCard from '../settings/DataExportCard';
 import ChatPrefsPage from '../settings/ChatPrefsPage';
 import KeybindsPage from '../settings/KeybindsPage';
+import CampPlusPage from '../settings/CampPlusPage';
 import {
   User as UserIcon,
   Smile,
@@ -47,6 +48,7 @@ import ReadAloudCard from '../settings/ReadAloudCard';
 import AppearancePage from '../settings/AppearancePage';
 import { KeywordsCard, QuietHoursCard, ServerLevelsCard } from '../settings/NotificationPrefsCards';
 import VoiceVideoPage from '../settings/VoiceVideoPage';
+import { PlusMark } from '../ui/PlusMark';
 import type { User, FriendRequestLevel } from '../../types';
 
 type Page =
@@ -58,7 +60,8 @@ type Page =
   | 'notifications'
   | 'keybinds'
   | 'privacy'
-  | 'accessibility';
+  | 'accessibility'
+  | 'plus';
 
 interface Props {
   onClose: () => void;
@@ -88,6 +91,7 @@ export default function UserSettings({ onClose }: Props) {
           <NavSection title="Account">
             {item('my-account', 'My account', <UserIcon className="w-4 h-4" />)}
             {item('profile', 'Profile', <Smile className="w-4 h-4" />)}
+            {item('plus', 'Camp Plus', <PlusMark />)}
           </NavSection>
           <NavSection title="App">
             {item('appearance', 'Appearance', <Palette className="w-4 h-4" />)}
@@ -98,6 +102,14 @@ export default function UserSettings({ onClose }: Props) {
             {item('privacy', 'Privacy', <Shield className="w-4 h-4" />)}
             {item('accessibility', 'Accessibility', <Volume2 className="w-4 h-4" />)}
           </NavSection>
+          <div className="px-2.5 md:pt-4 flex md:flex-wrap shrink-0 items-center whitespace-nowrap gap-x-3 gap-y-1 text-[12px] text-fg-4">
+            <a href="/terms" target="_blank" rel="noopener" className="hover:text-fg-2 hover:underline">
+              Terms of Service
+            </a>
+            <a href="/privacy" target="_blank" rel="noopener" className="hover:text-fg-2 hover:underline">
+              Privacy Policy
+            </a>
+          </div>
         </>
       }
     >
@@ -115,6 +127,8 @@ export default function UserSettings({ onClose }: Props) {
         <KeybindsPage />
       ) : page === 'voice' ? (
         <VoiceVideoPage />
+      ) : page === 'plus' ? (
+        <CampPlusPage />
       ) : page === 'accessibility' ? (
         <Page title="Accessibility" description="Make Camp easier to listen to.">
           <ReadAloudCard />
@@ -380,7 +394,17 @@ function DeleteAccountSection() {
     <Card
       danger
       title="Delete account"
-      description="Removes your account, your messages and your place in every server. This can't be undone."
+      description={
+        <>
+          Removes your profile, friends, devices and settings, and takes you out of every server. Messages you sent
+          stay, shown as from &ldquo;Deleted User&rdquo;; delete any you want gone first. If you own a server, hand it
+          over or delete it before this. Any Camp Plus time left is lost and isn&rsquo;t refunded.{' '}
+          <a href="/privacy#delete" target="_blank" rel="noopener" className="text-link hover:underline">
+            What gets deleted
+          </a>
+          . This can&rsquo;t be undone.
+        </>
+      }
     >
       {step === 'idle' && (
         <button
@@ -821,8 +845,19 @@ function PushRow() {
         setState('off');
         toast.success('Push notifications are off for this device');
       }
-    } catch {
-      toast.error("Couldn't change push notifications. Try again.");
+    } catch (error) {
+      // AbortError from pushManager.subscribe: the browser's push service is off or unreachable
+      // (Brave turns it off by default), so "try again" would never help.
+      const pushServiceDown = on && error instanceof DOMException && error.name === 'AbortError';
+      const brave = 'brave' in navigator;
+      toast.error(
+        !pushServiceDown
+          ? "Couldn't change push notifications. Try again."
+          : brave
+            ? 'Brave has push messaging turned off. Turn on "Use Google services for push messaging" in Brave settings, Privacy and security, then restart Brave.'
+            : "Your browser couldn't reach its push service. Check its notification settings or your network, then try again.",
+        pushServiceDown ? { duration: 10000 } : undefined
+      );
     } finally {
       setBusy(false);
     }

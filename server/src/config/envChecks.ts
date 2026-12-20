@@ -11,6 +11,7 @@ export interface ProductionEnv {
   JWT_ACCESS_SECRET: string;
   JWT_REFRESH_SECRET: string;
   CLIENT_URL: string;
+  PAYMENT_SANDBOX?: boolean;
 }
 
 /**
@@ -37,6 +38,9 @@ export function checkProductionEnv(env: ProductionEnv): { problems: string[]; wa
     warnings.push(
       `CLIENT_URL is "${env.CLIENT_URL}". Fine for a local Docker run; on a real server set it to the public address.`
     );
+  }
+  if (env.PAYMENT_SANDBOX) {
+    warnings.push('PAYMENT_SANDBOX is on: anyone can get Camp Plus with test money. Turn it off before opening.');
   }
   return { problems, warnings };
 }

@@ -248,6 +248,10 @@ export function removeFromServerRooms(
   const io = getIO();
   if (!io || userIds.length === 0) return;
   const sid = String(serverId);
+  const gone = new Set(userIds.map(String));
+  void import('../socket/handlers/voice.handler')
+    .then(({ dropFromVoice }) => dropFromVoice(io, 'removed', (server, u) => server === sid && gone.has(u.userId)))
+    .catch((err) => console.error('Voice removal error:', err));
   void (async () => {
     const { Channel } = await import('../models/Channel');
     const channelRooms = (await Channel.find({ serverId: sid }).select('_id').lean()).map(

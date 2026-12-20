@@ -24,6 +24,8 @@ export interface VoiceSettings {
   pttKey: PttKey;
   /** 'auto' = always open while unmuted; a number = open only above this level (0–100) */
   sensitivity: 'auto' | number;
+  /** How loud soundboard sounds play for you (0–1) */
+  soundVolume: number;
 }
 
 const KEY = 'camp-voice-settings';
@@ -38,6 +40,7 @@ const DEFAULTS: VoiceSettings = {
   mode: 'voice',
   pttKey: { code: 'Backquote', label: '`' },
   sensitivity: 'auto',
+  soundVolume: 1,
 };
 
 function read(): VoiceSettings {

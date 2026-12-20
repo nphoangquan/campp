@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Compass, Search, Sparkles, Users } from '../ui/icons';
+import { Compass, Search, Users } from '../ui/icons';
 import {
   categoryLabel,
   discoveryApi,
@@ -189,9 +189,7 @@ export default function DiscoverPage({ onOpenServer }: { onOpenServer: (serverId
 
         {!browsing && (recommended === null || recommended.length > 0) && (
           <section className="mt-8">
-            <h2 className="flex items-center gap-2 text-[18px] font-bold text-fg">
-              <Sparkles aria-hidden="true" className="w-5 h-5 text-fg-3" /> For you
-            </h2>
+            <h2 className="text-[18px] font-bold text-fg">For you</h2>
             <p className="text-[13px] text-fg-3 mt-0.5">From your friends, the servers you’re in, and what’s active.</p>
             {recommended === null ? (
               <div className={`mt-4 ${grid}`}>

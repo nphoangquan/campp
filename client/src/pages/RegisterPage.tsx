@@ -14,6 +14,7 @@ import {
   useCooldown,
 } from '../components/firstrun/parts';
 import { InviteStrip, inviteCodeFrom, useInvitePreview } from '../components/firstrun/InviteContext';
+import { Checkbox } from '../components/ui/controls/Checkbox';
 
 const USERNAME_RE = /^[a-zA-Z0-9._]+$/;
 
@@ -29,6 +30,8 @@ export default function RegisterPage() {
   const [form, setForm] = useState({ email: '', displayName: '', username: '', password: '' });
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof typeof form, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [accepted, setAccepted] = useState(false);
+  const [termsError, setTermsError] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
@@ -54,7 +57,9 @@ export default function RegisterPage() {
     else if (form.username.length < 2) fe.username = 'Usernames need at least 2 characters.';
     if (form.password.length < 8) fe.password = 'Passwords need at least 8 characters.';
     setFieldErrors(fe);
-    return Object.keys(fe).length === 0;
+    const termsOk = accepted;
+    setTermsError(termsOk ? null : 'Tick the box to confirm your age and accept the terms.');
+    return Object.keys(fe).length === 0 && termsOk;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -63,7 +68,7 @@ export default function RegisterPage() {
     setIsLoading(true);
     setFormError(null);
     try {
-      const { email: returned } = await authApi.register(form);
+      const { email: returned } = await authApi.register({ ...form, acceptTerms: true });
       setEmail(returned);
       setDigits(Array(OTP_LENGTH).fill(''));
       setCodeError(null);
@@ -193,6 +198,30 @@ export default function RegisterPage() {
               autoComplete="new-password"
               error={fieldErrors.password}
             />
+            <div className="sm:col-span-2">
+              <Checkbox
+                checked={accepted}
+                onChange={(on) => {
+                  setAccepted(on);
+                  if (on) setTermsError(null);
+                  setFormError(null);
+                }}
+                label={
+                  <span className="text-[14px] leading-snug text-fg-2">
+                    I'm 16 or older and I agree to the{' '}
+                    <a href="/terms" target="_blank" rel="noopener" className="fr-link text-fg">
+                      Terms of Service
+                    </a>{' '}
+                    and{' '}
+                    <a href="/privacy" target="_blank" rel="noopener" className="fr-link text-fg">
+                      Privacy Policy
+                    </a>
+                    .
+                  </span>
+                }
+              />
+              {termsError && <ErrorLine>{termsError}</ErrorLine>}
+            </div>
             <div className="sm:col-span-2 pt-2">
               {formError && (
                 <div className="mb-4">

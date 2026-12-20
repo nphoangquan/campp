@@ -14,8 +14,11 @@ export function registerPresenceHandlers(io: Server, socket: Socket, userId: str
   socket.on('updateStatus', async (status: string) => {
     const validStatuses = ['online', 'idle', 'dnd', 'invisible'];
     if (!validStatuses.includes(status)) return;
-    const updates: { status: string; invisibleMode?: boolean } = { status };
-    updates.invisibleMode = status === 'invisible';
+    const updates: { status: string; invisibleMode: boolean; chosenStatus?: string } = {
+      status,
+      invisibleMode: status === 'invisible',
+    };
+    if (status !== 'invisible') updates.chosenStatus = status; // kept for the next time you connect
     await User.findByIdAndUpdate(userId, updates).catch(() => null);
     const rooms = await presenceRooms(userId);
     const self = `user:${userId}`;
@@ -54,9 +57,11 @@ export async function handlePresenceConnect(io: Server, socket: Socket, userId: 
       socket.to(rooms).except(`user:${userId}`).emit('userStatusChanged', { userId, status: 'offline' });
     socket.emit('initialStatus', { status: 'invisible' });
   } else {
-    await User.findByIdAndUpdate(userId, { status: 'online' }).catch(() => null);
-    if (rooms.length) io.to(rooms).emit('userStatusChanged', { userId, status: 'online' });
-    socket.emit('initialStatus', { status: 'online' });
+    // Do not disturb or Idle stays on through a reload, another tab or a dropped connection
+    const status = user?.chosenStatus ?? 'online';
+    await User.findByIdAndUpdate(userId, { status }).catch(() => null);
+    if (rooms.length) io.to(rooms).emit('userStatusChanged', { userId, status });
+    socket.emit('initialStatus', { status });
   }
 
   socket.join(`user:${userId}`);

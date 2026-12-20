@@ -13,6 +13,9 @@ import { slowModeMessage, slowModeWait } from '../../utils/slowMode';
 import { noteThreadMessage } from '../../controllers/thread.controller';
 import { socketMessageSchema } from '../../validators/server.validator';
 import { softDeleteMessage } from '../../utils/softDelete';
+import { contentRefusal } from '../../utils/plus';
+import { LIMITS } from '../../utils/limits';
+import { announceMessage } from '../announce';
 
 export function registerMessageHandlers(io: Server, socket: Socket, userId: string): void {
   socket.on(
@@ -83,8 +86,9 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
           callback?.({ success: false, error: 'Message content or attachments required' });
           return;
         }
-        if (hasContent && data.content!.length > 2000) {
-          callback?.({ success: false, error: 'Message must not exceed 2000 characters' });
+        const tooMuch = hasContent ? await contentRefusal(userId, data.content!, String(channel.serverId)) : null;
+        if (tooMuch) {
+          callback?.({ success: false, ...tooMuch });
           return;
         }
 
@@ -126,7 +130,7 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
             populate: { path: 'authorId', select: 'username displayName' },
           });
 
-        io.to(`channel:${data.channelId}`).emit('messageReceived', populated);
+        announceMessage(populated);
         callback?.({ success: true, message: populated });
         void noteThreadMessage(channel);
       } catch (error) {
@@ -168,8 +172,13 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
           }
         }
 
-        if (!data.content || data.content.trim().length === 0 || data.content.length > 2000) {
+        if (typeof data.content !== 'string' || data.content.trim().length === 0) {
           callback?.({ success: false, error: 'Invalid content' });
+          return;
+        }
+        const tooMuch = await contentRefusal(userId, data.content, String(message.serverId), message.content);
+        if (tooMuch) {
+          callback?.({ success: false, ...tooMuch });
           return;
         }
 
@@ -262,6 +271,18 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
             return;
           }
         }
+        // another server's emoji needs Plus to add; taking your own reaction back never does
+        const mine = message.reactions.some(
+          (r) => r.emoji === data.emoji && r.users.some((u) => u.toString() === userId)
+        );
+        const notAllowed =
+          data.emoji.startsWith('<') && !mine
+            ? await contentRefusal(userId, data.emoji, String(message.serverId))
+            : null;
+        if (notAllowed) {
+          callback?.({ success: false, ...notAllowed });
+          return;
+        }
 
         let added = false;
         const existingReaction = message.reactions.find((r) => r.emoji === data.emoji);
@@ -277,6 +298,10 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
             added = true;
           }
         } else {
+          if (message.reactions.length >= LIMITS.REACTIONS_PER_MESSAGE) {
+            callback?.({ success: false, error: 'This message has too many different reactions' });
+            return;
+          }
           message.reactions.push({ emoji: data.emoji, users: [userId as any] });
           added = true;
         }

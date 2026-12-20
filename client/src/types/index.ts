@@ -25,6 +25,8 @@ export interface User {
   notificationSound?: boolean;
   desktopNotifications?: boolean;
   notificationPrefs?: NotificationPrefs;
+  /** Only on your own account (/auth/me): Camp Plus lasts until this moment. */
+  plusUntil?: string | null;
   createdAt: string;
   updatedAt: string;
 }

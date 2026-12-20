@@ -15,15 +15,22 @@ const RegisterPage = lazy(() => import('./pages/RegisterPage'));
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
 const VerifyOtpPage = lazy(() => import('./pages/VerifyOtpPage'));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
-const AppPage = lazy(() => import('./pages/AppPage'));
+const loadApp = () => import('./pages/AppPage');
+const AppPage = lazy(loadApp);
 const InvitePage = lazy(() => import('./pages/InvitePage'));
 const WelcomePage = lazy(() => import('./pages/WelcomePage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
+const PlusReturnPage = lazy(() => import('./pages/PlusReturnPage'));
+const LegalPage = lazy(() => import('./pages/legal/LegalPage'));
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuthStore();
   const location = useLocation();
-  return isAuthenticated ? <>{children}</> : <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  return isAuthenticated ? (
+    <>{children}</>
+  ) : (
+    <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
+  );
 }
 
 function GuestRoute({ children }: { children: React.ReactNode }) {
@@ -61,6 +68,7 @@ export default function App() {
       }
       setLoaderMessage(undefined);
       useAuthStore.getState().setAccessToken(r.accessToken);
+      loadApp().catch(() => {}); // signed in: fetch the app now, not after getMe (the route reports a failure)
       try {
         const { user } = await authApi.getMe();
         if (cancelled) return;
@@ -201,6 +209,18 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          {/* where payOS, VNPAY and PayPal send people back to */}
+          <Route
+            path="/plus/return/:orderId"
+            element={
+              <ProtectedRoute>
+                <PlusReturnPage />
+              </ProtectedRoute>
+            }
+          />
+          {/* public: readable signed in or out */}
+          <Route path="/terms" element={<LegalPage kind="terms" />} />
+          <Route path="/privacy" element={<LegalPage kind="privacy" />} />
           <Route path="/" element={<Navigate to="/channels" replace />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>

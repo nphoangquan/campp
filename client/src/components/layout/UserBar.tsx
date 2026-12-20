@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import {
   Check,
   ChevronDown,
   ChevronRight,
+  Confetti,
   Copy,
   Headphones,
   HeadphoneOff,
@@ -18,13 +19,19 @@ import {
   Pencil,
   PhoneOff,
   Settings,
+  SignalGood,
+  SignalWeak,
   Sun,
   Video,
   VideoOff,
+  Waveform,
   X,
 } from '../ui/icons';
 import { SHORTCUTS_EVENT } from '../ui/ShortcutSheet';
 import StatusDot from '../ui/StatusDot';
+import VolumeSlider from '../ui/VolumeSlider';
+import CallSeats, { useCallPeople } from '../voice/CallSeats';
+import type { CallMenu } from '../voice/CallMenus';
 import { bannerStyle } from '../ui/UserProfilePopup';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
@@ -33,6 +40,7 @@ import { useServerStore } from '../../stores/useServerStore';
 import { getSocket } from '../../services/socket/socketService';
 import { userApi } from '../../services/api/user.api';
 import {
+  callQuality,
   leaveVoiceChannel,
   setInputVolume,
   setMasterVolume,
@@ -50,8 +58,13 @@ import {
   useVoiceSettings,
 } from '../../services/voice/voiceSettings';
 import { useTheme } from '../../hooks/useTheme';
-import { avatarStyle } from '../../utils/identity';
+import { useVoiceFace } from '../../hooks/useVoiceFace';
+import { avatarStyle, seatStyle } from '../../utils/identity';
 import type { User } from '../../types';
+import { isPlus } from '../../utils/plus';
+import { PlusBadge } from '../ui/PlusMark';
+
+const CallMenus = lazy(() => import('../voice/CallMenus'));
 
 type Status = 'online' | 'idle' | 'dnd' | 'invisible';
 const STATUSES: { key: Status; label: string; hint?: string }[] = [
@@ -62,12 +75,13 @@ const STATUSES: { key: Status; label: string; hint?: string }[] = [
 ];
 const statusLabel = (s?: string) => STATUSES.find((x) => x.key === s)?.label ?? 'Online';
 
-type Menu = 'profile' | 'input' | 'output' | null;
+type Menu = 'profile' | 'input' | 'output' | CallMenu | null;
 
 /**
- * The signed-in person's bar, floating at the foot of every sidebar: who you are (opens your
- * profile card: status, custom status, profile, theme, log out), then mic and headphones, each
- * with its own device menu, and settings.
+ * The signed-in person's bar, floating at the foot of every sidebar. Your picture sits on its top
+ * edge, and in a call everyone else sits down beside you. Below: your name (opens your profile
+ * card: status, custom status, profile, theme, log out), then mic and headphones, each with its
+ * own device menu, and settings.
  */
 export default function UserBar({
   onLogout,
@@ -88,15 +102,27 @@ export default function UserBar({
   const connected = useVoiceStore((s) => s.connected);
   const [menu, setMenu] = useState<Menu>(null);
   const ref = useRef<HTMLDivElement>(null);
-  // the spacer follows the floating bar's height (it grows while you're in a call)
-  const [barHeight, setBarHeight] = useState(68);
+  // the spacer, the server rail and the profile card make room for the bar (it grows in a call)
+  const [barHeight, setBarHeight] = useState(84);
   useEffect(() => {
     const el = ref.current;
-    if (!overRail || !el) return;
-    const ro = new ResizeObserver(() => setBarHeight(el.offsetHeight));
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      setBarHeight(el.offsetHeight);
+      document.documentElement.style.setProperty('--user-bar', `${el.offsetHeight}px`);
+    });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [overRail]);
+  }, []);
+  const [weak, setWeak] = useState(false);
+  useEffect(() => {
+    if (!connected) return;
+    const t = setInterval(() => void callQuality().then((q) => setWeak((q.ping ?? 0) > 300 || q.loss > 8)), 5000);
+    return () => {
+      clearInterval(t);
+      setWeak(false);
+    };
+  }, [connected]);
 
   useEffect(() => {
     if (!menu) return;
@@ -124,12 +150,15 @@ export default function UserBar({
       <div
         ref={ref}
         className={
-          overRail ? 'absolute bottom-0 -left-[72px] right-0 z-30 px-2 pb-2 pt-1' : 'relative shrink-0 px-2 pb-2 pt-1'
+          // the strip beside the pictures isn't part of the bar: clicks there reach the list behind
+          `px-2 pb-2 pt-6 pointer-events-none *:pointer-events-auto ${overRail ? 'absolute bottom-0 -left-[72px] right-0 z-30' : 'relative shrink-0'}`
         }
       >
         <div className="pop rounded-xl overflow-visible">
-          {connected && <VoiceSection callVisible={callVisible} onOpenCall={onOpenCall} />}
-          <div className="h-[52px] flex items-center gap-0.5 pl-1 pr-1">
+          {connected && (
+            <VoiceSection callVisible={callVisible} onOpenCall={onOpenCall} menu={menu} setMenu={setMenu} weak={weak} />
+          )}
+          <div className="h-[52px] flex items-center gap-0.5 px-1">
             <button
               type="button"
               onClick={() => flip('profile')}
@@ -138,20 +167,23 @@ export default function UserBar({
               aria-label="Your profile and status"
               className={`flex items-center gap-2.5 flex-1 min-w-0 h-11 pl-1 pr-1.5 rounded-lg cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-link ${menu === 'profile' ? 'bg-surface-2' : 'hover:bg-surface-2'}`}
             >
-              <span className="relative shrink-0">
-                <Avatar user={user} size={32} />
-                <StatusDot
-                  status={user?.status}
-                  ringClass="ring-[var(--pop-bg)]"
-                  className="absolute -bottom-0.5 -right-0.5"
-                />
-              </span>
+              {/* in a call your picture is at the table above */}
+              {!connected && (
+                <span className="relative shrink-0 -mt-7 ml-0.5 rounded-full shadow-[0_0_0_3px_var(--pop-bg)]">
+                  <Avatar user={user} size={44} seat />
+                  <StatusDot
+                    status={user?.status}
+                    ringClass="ring-[var(--pop-bg)]"
+                    className="absolute -bottom-0.5 -right-0.5"
+                  />
+                </span>
+              )}
               <span className="flex-1 min-w-0 text-left">
                 <span className="block text-fg text-[13.5px] font-semibold leading-tight truncate">
                   {user?.displayName}
                 </span>
                 <span className="block text-fg-3 text-xs leading-tight truncate mt-0.5">
-                  {user?.activityStatus || statusLabel(user?.status)}
+                  {connected ? <CallLine weak={weak} /> : user?.activityStatus || statusLabel(user?.status)}
                 </span>
               </span>
             </button>
@@ -192,58 +224,108 @@ export default function UserBar({
             </button>
           </div>
         </div>
-        {menu === 'profile' && user && <ProfileCard user={user} onClose={() => setMenu(null)} onLogout={onLogout} />}
+        {menu === 'profile' && user && (
+          <ProfileCard user={user} barHeight={barHeight} onClose={() => setMenu(null)} onLogout={onLogout} />
+        )}
       </div>
     </>
   );
 }
 
-/**
- * While you're in a call, the top of the floating bar: where you are (opens the call), leave,
- * and camera / screen share. Mute and deafen stay on the row below, as everywhere else.
- */
-function VoiceSection({ callVisible, onOpenCall }: { callVisible: boolean; onOpenCall?: () => void }) {
-  const { channelName, serverId, cameraEnabled, screenShareEnabled, muted, suppressed, pttActive } = useVoiceStore();
+/** Under your name in a call: a sound just played, a weak connection, push-to-talk, or the room */
+function CallLine({ weak }: { weak: boolean }) {
+  const { channelName, channelId, serverId, muted, suppressed, pttActive, lastSound, voiceStates } = useVoiceStore();
   const { mode, pttKey } = useVoiceSettings();
   const serverName = useServerStore((s) => s.servers.find((x) => x._id === serverId)?.name);
+  const faceOf = useVoiceFace();
+  if (lastSound) {
+    const player = voiceStates[channelId ?? '']?.find((u) => u.userId === lastSound.userId);
+    return `${player ? faceOf(player, serverId).displayName : 'Someone'} played ${lastSound.label}`;
+  }
+  if (weak) return <span className="text-unread font-semibold">Weak connection</span>;
+  if (mode === 'ptt' && !muted && !suppressed && !pttActive) return `Hold ${pttKey.label} to talk`;
+  return (
+    <span className="text-online font-semibold" title={serverName ? `${channelName} / ${serverName}` : undefined}>
+      {mode === 'ptt' && pttActive ? 'Talking' : `In ${channelName}`}
+    </span>
+  );
+}
+
+/**
+ * While you're in a call, the top of the bar: the people in it, then connection, noise
+ * suppression and leave; then camera, screen share, soundboard and the call itself.
+ * Up to three people share a row with the buttons. From the fourth they get their own above:
+ * the bar only grows upward, so no button moves when someone joins.
+ */
+function VoiceSection({
+  callVisible,
+  onOpenCall,
+  menu,
+  setMenu,
+  weak,
+}: {
+  callVisible: boolean;
+  onOpenCall?: () => void;
+  menu: Menu;
+  setMenu: (m: Menu) => void;
+  weak: boolean;
+}) {
+  const { cameraEnabled, screenShareEnabled } = useVoiceStore();
+  const people = useCallPeople().length;
+  const crowded = people > 3;
   const canOpen = !!onOpenCall && !callVisible;
+  // the call ended with one of its panels open: don't greet the next call with it
+  useEffect(() => () => setMenu(null), [setMenu]);
+  const open = menu === 'noise' || menu === 'sounds' || menu === 'quality' ? menu : null;
+  const panel = (m: CallMenu, label: string) => ({
+    type: 'button' as const,
+    onClick: () => setMenu(menu === m ? null : m),
+    'aria-haspopup': 'dialog' as const,
+    'aria-expanded': menu === m,
+    'aria-label': label,
+    title: label,
+  });
+  const small = (m: CallMenu) =>
+    `w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors shrink-0 ${menu === m ? 'bg-surface-2' : 'hover:bg-surface-2'}`;
   const tool = (on: boolean) =>
     `h-9 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
       on ? 'bg-fg text-bg' : 'bg-surface-2 text-fg-2 hover:text-fg hover:bg-raised'
     }`;
   return (
-    <div className="px-2 pt-2 pb-2 shadow-[0_1px_0_var(--line)]" role="region" aria-label="Voice connection">
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          onClick={onOpenCall}
-          disabled={!canOpen}
-          title={canOpen ? 'Open the call' : undefined}
-          className="flex-1 min-w-0 text-left px-1.5 py-1 rounded-lg enabled:hover:bg-surface-2 enabled:cursor-pointer transition-colors"
-        >
-          <span className="block text-online text-[13px] font-semibold truncate">Voice connected</span>
-          <span className="block text-fg-3 text-xs truncate">
-            {channelName}
-            {serverName ? ` / ${serverName}` : ''}
-            {mode === 'ptt' && !muted && !suppressed && (
-              <span className={pttActive ? 'text-online font-semibold' : ''}>
-                {' · '}
-                {pttActive ? 'Talking' : `Hold ${pttKey.label} to talk`}
-              </span>
-            )}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={leaveVoiceChannel}
-          aria-label="Leave call"
-          title="Leave call"
-          className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors text-mention hover:bg-danger-500 hover:text-white shrink-0"
-        >
-          <PhoneOff className="w-[18px] h-[18px]" />
-        </button>
+    <div className="relative px-2 pb-1" role="region" aria-label="Voice connection">
+      {open && (
+        <Suspense fallback={null}>
+          <CallMenus menu={open} />
+        </Suspense>
+      )}
+      <div className={crowded ? '' : 'flex items-start gap-1'}>
+        <CallSeats selfOpen={menu === 'profile'} onSelf={() => setMenu(menu === 'profile' ? null : 'profile')} />
+        <div className="flex items-center gap-1 shrink-0 pt-1">
+          {crowded && <span className="flex-1 min-w-0 pl-1 text-fg-3 text-[13px] truncate">{people} people</span>}
+          <button
+            {...panel('quality', weak ? 'Weak connection: details' : 'Connection details')}
+            className={`${small('quality')} ${weak ? 'text-unread' : 'text-online'}`}
+          >
+            {weak ? <SignalWeak className="w-[18px] h-[18px]" /> : <SignalGood className="w-[18px] h-[18px]" />}
+          </button>
+          <button
+            {...panel('noise', 'Noise suppression and mic test')}
+            className={`${small('noise')} text-fg-2 hover:text-fg`}
+          >
+            <Waveform className="w-[18px] h-[18px]" />
+          </button>
+          <button
+            type="button"
+            onClick={leaveVoiceChannel}
+            aria-label="Leave call"
+            title="Leave call"
+            className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors text-mention hover:bg-danger-500 hover:text-white shrink-0"
+          >
+            <PhoneOff className="w-[18px] h-[18px]" />
+          </button>
+        </div>
       </div>
-      <div className={`mt-1.5 grid gap-1.5 ${canOpen ? 'grid-cols-3' : 'grid-cols-2'}`}>
+      <div className={`mt-1.5 grid gap-1.5 ${canOpen ? 'grid-cols-4' : 'grid-cols-3'}`}>
         <button
           type="button"
           onClick={() => void toggleCamera()}
@@ -268,6 +350,9 @@ function VoiceSection({ callVisible, onOpenCall }: { callVisible: boolean; onOpe
             <Monitor className="w-[18px] h-[18px]" />
           )}
         </button>
+        <button {...panel('sounds', 'Soundboard')} className={tool(menu === 'sounds')}>
+          <Confetti className="w-[18px] h-[18px]" />
+        </button>
         {canOpen && (
           <button
             type="button"
@@ -284,10 +369,10 @@ function VoiceSection({ callVisible, onOpenCall }: { callVisible: boolean; onOpe
   );
 }
 
-function Avatar({ user, size }: { user: User | null; size: number }) {
+function Avatar({ user, size, seat }: { user: User | null; size: number; seat?: boolean }) {
   return (
     <span
-      style={{ ...avatarStyle(user?._id), width: size, height: size }}
+      style={{ ...(seat ? seatStyle : avatarStyle)(user?._id), width: size, height: size }}
       className="rounded-full flex items-center justify-center overflow-hidden"
     >
       {user?.avatar ? (
@@ -326,7 +411,7 @@ function SplitButton({
 }) {
   const tone = on ? 'text-mention bg-mention/12 hover:bg-mention/20' : 'text-fg-2 hover:text-fg hover:bg-surface-2';
   return (
-    <div className="relative flex items-center shrink-0">
+    <div className="relative max-md:static flex items-center shrink-0">
       <button
         type="button"
         onClick={onToggle}
@@ -353,11 +438,14 @@ function SplitButton({
   );
 }
 
-/** Opens above its button, as wide as it needs to be (the sidebar stays visible) */
-const sheet = 'pop absolute bottom-full mb-2 left-0 w-64 rounded-xl z-50 p-1.5';
-// the padding (not a margin) joins the list to its row, so the pointer never crosses a gap
-const flyoutFrame = 'absolute left-full top-0 pl-1.5 z-50';
-const flyout = 'pop w-64 rounded-xl p-1.5 max-h-[min(320px,calc(100vh-120px))] overflow-y-auto';
+/** Opens above its button, as wide as it needs to be (the sidebar stays visible); on a phone, across the bar */
+const sheet =
+  'pop absolute bottom-full mb-2 left-0 w-64 rounded-xl z-50 p-1.5 max-md:mb-1 max-md:inset-x-2 max-md:w-auto max-md:max-h-[60vh] max-md:overflow-y-auto';
+// the padding (not a margin) joins the list to its row, so the pointer never crosses a gap;
+// on a phone there's no room beside, so the list opens under its row
+const flyoutFrame = 'absolute left-full top-0 pl-1.5 z-50 max-md:static max-md:pl-3';
+const flyout =
+  'pop w-64 rounded-xl p-1.5 max-h-[min(320px,calc(100vh-120px))] overflow-y-auto max-md:w-auto max-md:shadow-none max-md:p-0';
 
 /**
  * Mics and speakers. Browsers keep device names hidden until the site may use the mic, so
@@ -437,9 +525,11 @@ function PickerRow<T extends string>({
   return (
     <div
       className="relative"
-      onMouseEnter={show}
+      // a tap also "enters": only a mouse opens by hovering, so the tap's click isn't a second toggle
+      onPointerEnter={(e) => e.pointerType === 'mouse' && show()}
       // a short grace period: moving toward the list on a slant may brush past its edge
-      onMouseLeave={() => {
+      onPointerLeave={(e) => {
+        if (e.pointerType !== 'mouse') return;
         stay();
         closing.current = setTimeout(hide, 250);
       }}
@@ -491,26 +581,6 @@ function PickerRow<T extends string>({
   );
 }
 
-function Slider({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
-  return (
-    <div className="px-2.5 pt-1.5 pb-2.5">
-      <div className="flex items-baseline justify-between mb-1.5">
-        <span className="text-[13.5px] text-fg font-medium">{label}</span>
-        <span className="text-xs text-fg-3 tabular-nums">{Math.round(value * 100)}%</span>
-      </div>
-      <input
-        type="range"
-        min={0}
-        max={100}
-        value={Math.round(value * 100)}
-        onChange={(e) => onChange(Number(e.target.value) / 100)}
-        aria-label={label}
-        className="w-full accent-[var(--fg)] cursor-pointer"
-      />
-    </div>
-  );
-}
-
 const Divider = () => <div role="separator" className="mx-2 my-1 h-px bg-line" />;
 
 function SettingsLink({ onClick }: { onClick: () => void }) {
@@ -537,7 +607,7 @@ function InputMenu({ onSettings }: { onSettings: () => void }) {
       {hidden && <ShowDevices onClick={() => void askAccess()} />}
       <PickerRow title="Input profile" options={INPUT_PROFILES} value={s.inputProfile} onPick={setInputProfile} />
       <Divider />
-      <Slider label="Input volume" value={inputVolume} onChange={setInputVolume} />
+      <VolumeSlider label="Input volume" value={inputVolume} onChange={setInputVolume} />
       <Divider />
       <SettingsLink onClick={onSettings} />
     </div>
@@ -564,7 +634,7 @@ function OutputMenu({ onSettings }: { onSettings: () => void }) {
         <p className="px-2.5 py-2 text-xs text-fg-3">This browser always plays through the system speakers.</p>
       )}
       <Divider />
-      <Slider label="Output volume" value={masterVolume} onChange={setMasterVolume} />
+      <VolumeSlider label="Output volume" value={masterVolume} onChange={setMasterVolume} />
       <Divider />
       <SettingsLink onClick={onSettings} />
     </div>
@@ -605,7 +675,17 @@ function Row({
  * Your card, opened from the bar: banner and picture, a custom status you can set right here,
  * then status, profile, theme, shortcuts, your ID and log out.
  */
-function ProfileCard({ user, onClose, onLogout }: { user: User; onClose: () => void; onLogout: () => void }) {
+function ProfileCard({
+  user,
+  barHeight,
+  onClose,
+  onLogout,
+}: {
+  user: User;
+  barHeight: number;
+  onClose: () => void;
+  onLogout: () => void;
+}) {
   const { resolved, toggle } = useTheme();
   const [statusOpen, setStatusOpen] = useState(false);
   const [custom, setCustom] = useState(user.activityStatus ?? '');
@@ -636,7 +716,8 @@ function ProfileCard({ user, onClose, onLogout }: { user: User; onClose: () => v
     <div
       role="dialog"
       aria-label="Your profile"
-      className="pop absolute bottom-full mb-1 left-2 right-2 rounded-xl z-50 overflow-y-auto overflow-x-hidden max-h-[calc(100vh-96px)]"
+      className="pop absolute bottom-full mb-1 left-2 right-2 rounded-xl z-50 overflow-y-auto overflow-x-hidden"
+      style={{ maxHeight: `calc(100vh - ${barHeight + 12}px)` }}
     >
       <div className="h-14" style={bannerStyle(user)} />
       <div className="px-3 -mt-7">
@@ -648,7 +729,10 @@ function ProfileCard({ user, onClose, onLogout }: { user: User; onClose: () => v
             className="absolute bottom-0.5 right-0.5 scale-125"
           />
         </span>
-        <p className="mt-1.5 text-fg font-bold text-[16px] leading-tight truncate">{user.displayName}</p>
+        <div className="mt-1.5 flex items-center gap-2 min-w-0">
+          <p className="text-fg font-bold text-[16px] leading-tight truncate">{user.displayName}</p>
+          {isPlus(user) && <PlusBadge />}
+        </div>
         <p className="text-fg-3 text-[13px] truncate">@{user.username}</p>
 
         <form

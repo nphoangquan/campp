@@ -2,7 +2,9 @@ import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { Upload, type IUpload } from '../models/Upload';
-import { UPLOAD_KINDS, UPLOADS_PER_HOUR, type UploadKind } from '../config/uploadKinds';
+import { maxFor, UPLOAD_KINDS, UPLOADS_PER_HOUR, type UploadKind } from '../config/uploadKinds';
+import { DAILY_UPLOAD_BYTES, PLUS_DAILY_UPLOAD_BYTES } from '../config/plus';
+import { userIsPlus } from '../utils/plus';
 import { ACCEPTED_DESCRIPTION, sniff, type FileKind } from '../utils/sniff';
 import { directUploadToken, INLINE_EXT, localStorageDriver, newKey, storage } from '../services/storage';
 import { MediaError, processFile } from '../services/media';
@@ -70,7 +72,8 @@ export async function createIntent(req: Request, res: Response): Promise<void> {
   const { kind, name, size, type } = parsed.data;
   const rule = UPLOAD_KINDS[kind];
   const family = familyOf(type);
-  const max = rule.max[family];
+  const plus = kind === 'attachment' && (await userIsPlus(req.user!.userId));
+  const max = maxFor(kind, family, plus);
   if (!rule.accept.includes(family) || !max) {
     res.status(415).json({
       error:
@@ -81,7 +84,12 @@ export async function createIntent(req: Request, res: Response): Promise<void> {
     return;
   }
   if (size > max) {
-    res.status(413).json({ error: `That file is ${megabytes(size)}. The limit here is ${megabytes(max)}.` });
+    const freeMax = maxFor(kind, family, false) ?? 0;
+    const more = !plus && kind === 'attachment' && (maxFor(kind, family, true) ?? 0) > freeMax;
+    res.status(413).json({
+      error: `That file is ${megabytes(size)}. The limit here is ${megabytes(max)}${more ? ' (larger with Camp Plus)' : ''}.`,
+      ...(more && { plus: 'upload' }),
+    });
     return;
   }
   try {
@@ -93,6 +101,25 @@ export async function createIntent(req: Request, res: Response): Promise<void> {
     if (recent >= UPLOADS_PER_HOUR) {
       res.status(429).json({ error: "You've uploaded a lot in the last hour. Take a short break and try again." });
       return;
+    }
+    if (kind === 'attachment') {
+      const [day] = await Upload.aggregate<{ bytes: number }>([
+        {
+          $match: {
+            ownerId: new mongoose.Types.ObjectId(userId),
+            kind: 'attachment',
+            createdAt: { $gte: new Date(Date.now() - 86_400_000) },
+          },
+        },
+        { $group: { _id: null, bytes: { $sum: '$declaredSize' } } },
+      ]);
+      if ((day?.bytes ?? 0) + size > (plus ? PLUS_DAILY_UPLOAD_BYTES : DAILY_UPLOAD_BYTES)) {
+        res.status(429).json({
+          error: "You've reached today's upload allowance. Try again tomorrow.",
+          ...(!plus && { plus: 'upload' }),
+        });
+        return;
+      }
     }
     const contentType = type || 'application/octet-stream';
     const upload = await Upload.create({
@@ -190,7 +217,7 @@ export async function completeUpload(req: Request, res: Response): Promise<void>
           : "That file isn't a picture Camp can use (JPG, PNG, GIF, WebP or AVIF)."
       ));
     }
-    const max = rule.max[sniffed.kind];
+    const max = maxFor(upload.kind, sniffed.kind, upload.kind === 'attachment' && (await userIsPlus(req.user!.userId)));
     if (!max || size > max)
       return void (await fail(413, `That file is too big for here (limit ${megabytes(max ?? 0)}).`));
 

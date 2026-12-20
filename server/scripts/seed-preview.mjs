@@ -4,7 +4,7 @@
 import { createRequire } from 'module';
 const require = createRequire(new URL('../package.json', import.meta.url));
 const mongoose = require('mongoose');
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt');
 
 const API = 'http://localhost:5000/api';
 const PASSWORD = 'preview-pass-2026';

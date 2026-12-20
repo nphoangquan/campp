@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Message, Reaction } from '../types';
+import { mergeLatest, PAGE } from '../utils/mergeMessages';
 
 /** How many channels keep their messages in memory, and how many each keeps once you leave it. */
 const CACHED_CHANNELS = 15;
@@ -17,7 +18,10 @@ interface MessageState {
   currentChannelId: string | null;
   isLoading: boolean;
   setCurrentChannelId: (channelId: string | null) => void;
-  setMessages: (channelId: string, messages: Message[], hasMore: boolean) => void;
+  /** The open channel once it's caught up with the server (a kept list may be behind until then). */
+  freshChannelId: string | null;
+  /** The newest page, as just loaded; `known` = message ids held when it was asked for. */
+  refresh: (channelId: string, latest: Message[], known: Set<string>) => void;
   addMessage: (message: Message) => void;
   addOptimisticMessage: (message: Message) => string;
   replaceOptimisticMessage: (tempId: string, realMessage: Message) => void;
@@ -58,6 +62,7 @@ export const useMessageStore = create<MessageState>((set, get) => ({
   messageCache: {},
   recentChannels: [],
   currentChannelId: null,
+  freshChannelId: null,
   isLoading: false,
 
   // Switching channels also bounds memory: channels you left keep only their newest messages
@@ -74,16 +79,26 @@ export const useMessageStore = create<MessageState>((set, get) => ({
             ? { messages: data.messages.slice(-KEEP_PER_CHANNEL), hasMore: true }
             : data;
       }
-      return { currentChannelId: channelId, messageCache, recentChannels: recent.slice(0, CACHED_CHANNELS) };
+      return {
+        currentChannelId: channelId,
+        freshChannelId: null,
+        messageCache,
+        recentChannels: recent.slice(0, CACHED_CHANNELS),
+      };
     }),
 
-  setMessages: (channelId, messages, hasMore) =>
-    set((s) => ({
-      messageCache: {
-        ...s.messageCache,
-        [channelId]: { messages, hasMore },
-      },
-    })),
+  refresh: (channelId, latest, known) =>
+    set((s) => {
+      const existing = s.messageCache[channelId];
+      const { list, joins } = mergeLatest(existing?.messages ?? [], latest, known);
+      return {
+        messageCache: {
+          ...s.messageCache,
+          [channelId]: { messages: list, hasMore: joins ? existing.hasMore : latest.length >= PAGE },
+        },
+        freshChannelId: s.currentChannelId === channelId ? channelId : s.freshChannelId,
+      };
+    }),
 
   addMessage: (message) =>
     set((s) => {

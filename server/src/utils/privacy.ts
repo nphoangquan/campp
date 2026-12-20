@@ -18,9 +18,10 @@ export function eitherBlocked(a: Pick<IUser, '_id' | 'blockedUsers'>, b: Pick<IU
 export async function dmRefusal(senderId: string, recipientId: string): Promise<string | null> {
   const [sender, recipient] = await Promise.all([
     User.findById(senderId).select('blockedUsers friends').lean(),
-    User.findById(recipientId).select('blockedUsers allowDMs').lean(),
+    User.findById(recipientId).select('blockedUsers allowDMs deletedAt').lean(),
   ]);
   if (!sender || !recipient) return 'User not found';
+  if (recipient.deletedAt) return 'This account has been deleted.';
   if (eitherBlocked(sender as IUser, recipient as IUser)) return "You can't send messages to this person.";
   if (has(sender.friends, recipientId)) return null;
   if (recipient.allowDMs === false) return 'This person only accepts direct messages from friends.';

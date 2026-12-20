@@ -7,6 +7,8 @@ import type { IChannel } from '../models/Channel';
 import { canViewChannel, getMemberAccess, notifyPermissionsChanged } from '../utils/memberPermissions';
 import { Permissions } from '../utils/permissions';
 import { createChannelSchema, updateChannelSchema } from '../validators/server.validator';
+import { getIO } from '../socket';
+import { dropFromVoice } from '../socket/handlers/voice.handler';
 import { purgeChannels } from '../utils/cleanup';
 import { LIMITS } from '../utils/limits';
 
@@ -148,6 +150,8 @@ export async function deleteChannel(req: Request, res: Response): Promise<void> 
     const threadIds = (await Channel.find({ parentId: channelId }).select('_id').lean()).map((t) => t._id);
     await Channel.deleteMany({ _id: { $in: threadIds } });
     void purgeChannels([channelId, ...threadIds]);
+    const io = getIO();
+    if (io) dropFromVoice(io, 'deleted', (_server, _user, ch) => ch === channelId); // anyone talking in it is out of the call
     res.json({ message: 'Channel deleted' });
   } catch (error) {
     console.error('Delete channel error:', error);

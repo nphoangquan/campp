@@ -74,6 +74,9 @@ function loadInputVolume(): number {
 export interface VoiceUser {
   socketId: string;
   userId: string;
+  /** Name and picture when they joined; see useVoiceFace */
+  displayName?: string;
+  avatar?: string;
   muted: boolean;
   deafened: boolean;
   camera?: boolean;
@@ -100,6 +103,8 @@ interface VoiceState {
   screenShareEnabled: boolean;
   voiceStates: Record<string, VoiceUser[]>;
   speakingUsers: Set<string>;
+  /** The soundboard sound playing in your call, and who played it */
+  lastSound: { userId: string; label: string } | null;
   localStream: MediaStream | null;
   remoteStreams: Record<string, MediaStream>;
   /** Screen share stream from local user (host sees their own screen) */
@@ -132,6 +137,7 @@ interface VoiceState {
   updateVoiceState: (channelId: string, users: VoiceUser[]) => void;
   setAllVoiceStates: (states: Record<string, VoiceUser[]>) => void;
   setSpeaking: (userId: string, speaking: boolean) => void;
+  setLastSound: (lastSound: VoiceState['lastSound']) => void;
   setLocalStream: (stream: MediaStream | null) => void;
   setRemoteStream: (peerId: string, stream: MediaStream | null) => void;
   setLocalScreenStream: (stream: MediaStream | null) => void;
@@ -155,6 +161,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   screenShareEnabled: false,
   voiceStates: {},
   speakingUsers: new Set(),
+  lastSound: null,
   localStream: null,
   remoteStreams: {},
   localScreenStream: null,
@@ -237,6 +244,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
       else next.delete(userId);
       return { speakingUsers: next };
     }),
+  setLastSound: (lastSound) => set({ lastSound }),
   setLocalStream: (localStream) => set({ localStream }),
   setRemoteStream: (peerId, stream) =>
     set((s) => {
