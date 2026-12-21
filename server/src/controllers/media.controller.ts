@@ -233,7 +233,7 @@ export async function completeUpload(req: Request, res: Response): Promise<void>
       result = { key: upload.rawKey, url: storage.publicUrl(upload.rawKey), mime: sniffed.mime, size, variants: {} };
     } else {
       try {
-        result = await processFile(await storage.get(upload.rawKey), rule, sniffed, upload.name);
+        result = await processFile(() => storage.get(upload.rawKey), rule, sniffed, upload.name);
       } catch (err) {
         if (err instanceof MediaError) return void (await fail(err.status, err.message));
         throw err;

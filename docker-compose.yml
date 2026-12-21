@@ -24,8 +24,13 @@ services:
     image: mongo:7
     container_name: camp-mongo
     restart: unless-stopped
+    # Chỉ máy này vào được: Docker mở cổng vượt qua cả tường lửa ufw
     ports:
-      - '27017:27017'
+      - '127.0.0.1:27017:27017'
+    # MONGO_INITDB_ROOT_USERNAME / _PASSWORD: tạo tài khoản và bật đăng nhập ở lần chạy đầu tiên
+    # (volume còn trống). Volume cũ chưa có mật khẩu: xem docs/security.md
+    env_file:
+      - .env.docker
     volumes:
       # Gắn cả 2 path image khai báo VOLUME để tránh volume ẩn (tên hash)
       - mongo-data:/data/db

@@ -41,8 +41,9 @@ services:
     # Nếu mở, người ngoài gọi thẳng vào đây được và có thể giả X-Forwarded-For để né rate limit
     # (server tin 1 proxy phía trước, xem TRUST_PROXY).
     ports: !reset []
-    mem_limit: 256m
-    cpus: 0.5
+    # Nén lại một ảnh lớn (50 megapixel) cần vài trăm MB; ít hơn mức này thì server bị tắt giữa chừng
+    mem_limit: 768m
+    cpus: 1
     logging:
       driver: json-file
       options:

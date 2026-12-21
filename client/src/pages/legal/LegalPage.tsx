@@ -154,6 +154,29 @@ export default function LegalPage({ kind }: { kind: LegalKind }) {
               {signedIn ? (vi ? 'Quay lại Camp' : 'Back to Camp') : vi ? 'Đăng nhập' : 'Sign in'}
             </Link>
           </p>
+          <p className="mt-10 text-[13px] text-fg-4">
+            {vi ? 'Hình emoji: ' : 'Emoji artwork: '}
+            <a
+              href="https://github.com/jdecked/twemoji"
+              target="_blank"
+              rel="noopener"
+              className="text-link hover:underline"
+            >
+              Twemoji
+            </a>
+            {vi
+              ? ' của Twitter, Inc. và những người đóng góp, giấy phép '
+              : ' by Twitter, Inc. and other contributors, '}
+            <a
+              href="https://creativecommons.org/licenses/by/4.0/"
+              target="_blank"
+              rel="noopener"
+              className="text-link hover:underline"
+            >
+              CC-BY 4.0
+            </a>
+            .
+          </p>
         </main>
 
         {/* Beside the text on wide screens, following along; on smaller ones it folds above the text */}

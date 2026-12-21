@@ -66,6 +66,25 @@ describe('profile pictures', () => {
   });
 });
 
+describe('pictures take turns', () => {
+  it('a broken picture does not hold up the ones after it', async () => {
+    const auth = { Authorization: `Bearer ${w.tokens.member}` };
+    // the first bytes of a JPEG, then nothing readable
+    const broken = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(2000, 7)]);
+    const intent = await request(app)
+      .post('/api/media/intent')
+      .set(auth)
+      .send({ kind: 'avatar', name: 'b.jpg', size: broken.length, type: 'image/jpeg' });
+    await request(app).put(intent.body.upload.url).set(intent.body.upload.headers).send(broken);
+    const [bad] = await Promise.all([
+      request(app).post(`/api/media/${intent.body.id}/complete`).set(auth),
+      upload(w.tokens.member, 'avatar'),
+      upload(w.tokens.member, 'avatar'),
+    ]);
+    expect(bad.status).toBe(422);
+  });
+});
+
 describe('server pictures', () => {
   it('icon and banner need uploads of the right kind', async () => {
     const icon = await upload(w.tokens.owner, 'server_icon');
