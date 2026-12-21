@@ -145,6 +145,9 @@ Stop: `docker compose down`. For production-style overrides:
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
+On a real server, add `-f docker-compose.https.yml` as well: Caddy gets the certificate for the address in
+`CLIENT_URL` and serves HTTPS and HTTP/2. Set `TRUST_PROXY=2`.
+
 The production stack also backs up the database once a day, see [docs/backup.md](docs/backup.md).
 The web app is served with a Content-Security-Policy; outside services it talks to must be listed, see [docs/security.md](docs/security.md).
 Terms of Service, Privacy Policy, the 16+ age rule and account deletion are described in [docs/legal.md](docs/legal.md); fill in its placeholders before opening Camp to the public.
