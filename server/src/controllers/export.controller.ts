@@ -5,6 +5,7 @@ import { Message } from '../models/Message';
 import { DirectMessage } from '../models/DirectMessage';
 import { Channel } from '../models/Channel';
 import { Notification } from '../models/Notification';
+import { PlusOrder } from '../models/PlusOrder';
 
 /** One export per person every 10 minutes (it reads everything they ever wrote). */
 const lastExport = new Map<string, number>();
@@ -79,6 +80,12 @@ export async function exportMyData(req: Request, res: Response): Promise<void> {
       `"blocked": ${JSON.stringify((blockedUsers ?? []).map((f) => ({ username: f.username, displayName: f.displayName })))},\n`
     );
     write(`"servers": ${JSON.stringify(serverInfo)},\n`);
+
+    const purchases = await PlusOrder.find({ userId })
+      .select('-_id code plan days provider amount currency status createdAt paidAt')
+      .sort({ createdAt: 1 })
+      .lean();
+    write(`"purchases": ${JSON.stringify(purchases)},\n`);
 
     write('"messages": [');
     let first = true;

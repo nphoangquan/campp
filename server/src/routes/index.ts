@@ -1,4 +1,5 @@
 import { validateIds } from '../middleware/validateIds';
+import { getIceServers } from '../controllers/voice.controller';
 import {
   createWebhook,
   deleteWebhook,
@@ -21,6 +22,8 @@ import serverRoutes from './server.routes';
 import messageRoutes from './message.routes';
 import uploadRoutes from './upload.routes';
 import mediaRoutes from './media.routes';
+import emojiRoutes from './emoji.routes';
+import { payRoutes, plusRoutes } from './plus.routes';
 import roleRoutes from './role.routes';
 import moderationRoutes from './moderation.routes';
 import friendRoutes from './friend.routes';
@@ -54,6 +57,10 @@ router.use('/servers', serverRoutes);
 router.use('/channels', messageRoutes);
 router.use('/upload', uploadRoutes);
 router.use('/media', mediaRoutes);
+router.use('/emojis', emojiRoutes);
+router.use('/plus', plusRoutes);
+router.use('/pay', payRoutes);
+router.get('/voice/ice', authenticate, getIceServers);
 router.use('/moderation', moderationRoutes);
 router.use('/friends', friendRoutes);
 router.use('/dm', dmRoutes);

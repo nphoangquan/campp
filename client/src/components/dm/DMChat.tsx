@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { AttachmentTray, FileCard, pictureBox, useAttachmentUploads } from '../ui/AttachmentUploads';
 import ImageViewer, { type ViewerState } from '../ui/ImageViewer';
 import StillGif from '../ui/StillGif';
@@ -12,10 +12,11 @@ import { findCustomEmoji } from '../emoji/Emoji';
 import { encodeShortcodes } from '../emoji/emojiCore';
 import { usePendingCaret } from '../../hooks/usePendingCaret';
 import InboxButton from '../ui/InboxButton';
+import { useNavigate } from 'react-router-dom';
 import { useDMStore } from '../../stores/useDMStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { dmApi } from '../../services/api/dm.api';
-import { getSocket, stayInRoom, SOCKET_RECONNECTED_EVENT } from '../../services/socket/socketService';
+import { ask, getSocket, stayInRoom, SOCKET_RECONNECTED_EVENT } from '../../services/socket/socketService';
 import { toast } from 'sonner';
 import type { DirectMessage, Attachment, User } from '../../types';
 import MarkdownContent from '../ui/MarkdownContent';
@@ -26,7 +27,11 @@ import UserProfilePopup, { profileAnchor, type ProfileAnchor } from '../ui/UserP
 import { extractUrls } from '../../utils/extractUrls';
 
 const DM_TYPING_TIMEOUT_MS = 5000;
-import CharCounter, { MESSAGE_MAX } from '../ui/CharCounter';
+import CharCounter, { PLUS_MESSAGE_MAX, useMessageMax } from '../ui/CharCounter';
+import { offerPlusFor, offerPlusForEmoji } from '../../utils/plus';
+import { giveBack, useDraft } from '../../hooks/useDraft';
+import { PAGE } from '../../utils/mergeMessages';
+import { useUIStore } from '../../stores/useUIStore';
 import { avatarStyle, nameStyle } from '../../utils/identity';
 
 const gutterTime = gutterClock;
@@ -68,11 +73,14 @@ function Avatar({ user, size }: { user: Pick<User, '_id' | 'avatar' | 'displayNa
 }
 
 export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton }: Props) {
+  const messageMax = useMessageMax();
   useAppearance((s) => s.clock); // times follow the 12/24-hour setting
   const {
     messages,
     loading,
-    setMessages,
+    hasMore,
+    refresh,
+    prependMessages,
     addMessage,
     setHasMore,
     setLoading,
@@ -83,7 +91,11 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
   const user = useAuthStore((s) => s.user);
   const [input, setInput] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<Attachment[]>([]);
-  const uploads = useAttachmentUploads((a) => setPendingAttachments((prev) => [...prev, a]));
+  const uploads = useAttachmentUploads(conversationId);
+  useDraft(conversationId, { text: input, attachments: pendingAttachments }, (d) => {
+    setInput(d.text);
+    setPendingAttachments(d.attachments);
+  });
   const [viewer, setViewer] = useState<ViewerState | null>(null);
   const [emojiAt, setEmojiAt] = useState<DOMRect | null>(null);
   const [reactPicker, setReactPicker] = useState<{ id: string; rect: DOMRect } | null>(null);
@@ -95,6 +107,9 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
     const me = user?._id;
     const msg = useDMStore.getState().messages.find((m) => m._id === messageId);
     if (!me || !msg) return;
+    // server emoji in a DM need Plus: offer it instead of reacting (taking yours back is fine)
+    const mine = msg.reactions?.some((r) => r.emoji === emoji && r.users.includes(me));
+    if (!mine && offerPlusForEmoji(emoji, null)) return;
     const next = (msg.reactions ?? []).map((r) => ({ ...r, users: [...r.users] }));
     const hit = next.find((r) => r.emoji === emoji);
     if (hit) {
@@ -104,12 +119,16 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
       messageId,
       next.filter((r) => r.users.length > 0)
     );
-    getSocket()?.emit('toggleDMReaction', { messageId, emoji }, (res: { success: boolean; error?: string }) => {
-      if (!res?.success) {
-        updateReactions(messageId, msg.reactions ?? []);
-        toast.error(res?.error || "Couldn't add that reaction.");
+    getSocket()?.emit(
+      'toggleDMReaction',
+      { messageId, emoji },
+      (res: { success: boolean; error?: string; plus?: string }) => {
+        if (!res?.success) {
+          updateReactions(messageId, msg.reactions ?? []);
+          if (!offerPlusFor(res)) toast.error(res?.error || "Couldn't add that reaction.");
+        }
       }
-    });
+    );
   };
   const [profile, setProfile] = useState<{ user: User; position: ProfileAnchor } | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -123,39 +142,77 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
   const lastTypingSent = useRef(0);
   const otherStatus = otherUser?.status === 'invisible' ? 'offline' : otherUser?.status || 'offline';
 
-  const loadMessages = useCallback(async () => {
-    setLoading(true);
-    clearMessages();
-    try {
-      const { messages: msgs } = await dmApi.getMessages(conversationId);
-      setMessages(msgs);
-      setHasMore(msgs.length >= 50);
-    } catch {
-      toast.error("Couldn't load this conversation. Try again.");
-    } finally {
-      setLoading(false);
-    }
-  }, [conversationId, setMessages, setHasMore, setLoading, clearMessages]);
+  const navigateRef = useRef(useNavigate());
+  // The conversation on screen: an answer for one you've already left is dropped, never shown here
+  const shown = useRef(conversationId);
+  shown.current = conversationId;
 
   useEffect(() => {
-    loadMessages();
+    let left = false;
+    setLoading(true);
+    clearMessages();
+    atBottom.current = true;
+    dmApi
+      .getMessages(conversationId)
+      .then(({ messages: msgs }) => !left && refresh(msgs, new Set()))
+      .catch((err) => {
+        if (left) return;
+        // not yours or gone (an old link, or someone else signed in here): back to Friends
+        if ([400, 403, 404].includes(err?.response?.status)) navigateRef.current('/channels/@me', { replace: true });
+        else toast.error("Couldn't load this conversation. Try again.");
+      })
+      .finally(() => !left && setLoading(false));
     // joined again automatically after a reconnect
     const leaveRoom = stayInRoom('joinDM', conversationId);
     getSocket()?.emit('markDMRead', conversationId);
     useDMStore.getState().setUnread(conversationId, 0);
     return () => {
+      left = true;
       leaveRoom();
       getSocket()?.emit('leaveDM', conversationId);
     };
-  }, [conversationId, loadMessages]);
+  }, [conversationId, refresh, setLoading, clearMessages]);
+
+  // Scrolled to the top: the next 50 older messages, keeping your place
+  const listRef = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+  const loadingOlder = useRef(false);
+  const onScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+    const oldest = messages[0];
+    if (el.scrollTop > 50 || !hasMore || loading || loadingOlder.current || !oldest) return;
+    loadingOlder.current = true;
+    const height = el.scrollHeight;
+    dmApi
+      .getMessages(conversationId, oldest._id)
+      .then(({ messages: older }) => {
+        if (shown.current !== conversationId) {
+          loadingOlder.current = false;
+          return;
+        }
+        setHasMore(older.length >= PAGE);
+        prependMessages(older);
+        requestAnimationFrame(() => {
+          el.scrollTop = el.scrollHeight - height;
+          loadingOlder.current = false; // only now: still at the top, it would load the next page too
+        });
+      })
+      .catch(() => {
+        loadingOlder.current = false;
+        toast.error("Couldn't load older messages. Scroll up again to retry.", { id: 'load-older' });
+      });
+  };
 
   // Back from a dropped connection: add whatever arrived meanwhile.
   useEffect(() => {
     const onBack = () => {
+      const known = new Set(useDMStore.getState().messages.map((m) => m._id));
       dmApi
         .getMessages(conversationId)
         .then(({ messages: msgs }) => {
-          for (const m of msgs) useDMStore.getState().addMessage(m);
+          if (shown.current === conversationId) refresh(msgs, known);
         })
         .catch(() => {
           /* the next message or a reopen fills the gap */
@@ -163,6 +220,15 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
     };
     window.addEventListener(SOCKET_RECONNECTED_EVENT, onBack);
     return () => window.removeEventListener(SOCKET_RECONNECTED_EVENT, onBack);
+  }, [conversationId, refresh]);
+
+  // "Seen" is only said when the conversation is really on screen
+  useEffect(() => {
+    const onShow = () => {
+      if (document.visibilityState === 'visible') getSocket()?.emit('markDMRead', conversationId);
+    };
+    document.addEventListener('visibilitychange', onShow);
+    return () => document.removeEventListener('visibilitychange', onShow);
   }, [conversationId]);
 
   useEffect(() => {
@@ -171,9 +237,11 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
 
     const handleDM = (message: DirectMessage) => {
       if (message.conversationId === conversationId) {
-        addMessage(message);
+        // read as it lands when it's on screen, so it never gets the "New messages" line
+        const seen = !!user && message.authorId._id !== user._id && document.visibilityState === 'visible';
+        addMessage(seen ? { ...message, readBy: [...(message.readBy ?? []), user._id] } : message);
         updateConversationLastMessage(conversationId, message);
-        if (message.authorId._id !== user?._id) socket.emit('markDMRead', conversationId);
+        if (seen) socket.emit('markDMRead', conversationId);
       }
     };
 
@@ -215,36 +283,37 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
       window.clearTimeout(typingTimer.current);
       setOtherTyping(false);
     };
-  }, [conversationId, addMessage, updateConversationLastMessage, user?._id]);
+  }, [conversationId, addMessage, updateConversationLastMessage, user]);
 
+  // Follow new messages at the bottom, or your own; never pull someone reading back down
+  const newest = messages[messages.length - 1];
+  const newestIsMine = newest?.authorId._id === user?._id;
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+    if (atBottom.current || newestIsMine) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [newest?._id, newestIsMine]);
 
-  const canSend = (!!input.trim() || pendingAttachments.length > 0) && input.length <= MESSAGE_MAX;
+  // a message over the free limit can still be "sent": that opens the Camp Plus offer
+  const canSend = (!!input.trim() || pendingAttachments.length > 0) && input.length <= PLUS_MESSAGE_MAX;
 
   const handleSend = async () => {
     const content = encodeShortcodes(input.trim(), (n) => findCustomEmoji(n));
-    if (!canSend) return;
-    const socket = getSocket();
-    if (!socket) {
-      toast.error("You're offline. Your message wasn't sent.");
+    if (input.length > messageMax && messageMax < PLUS_MESSAGE_MAX && input.length <= PLUS_MESSAGE_MAX) {
+      useUIStore.getState().setPlusOffer({ reason: 'length', length: input.length });
       return;
     }
-    const draft = input;
-    const draftAttachments = pendingAttachments;
-    socket.emit(
+    if (!canSend) return;
+    const draft = { text: input, attachments: pendingAttachments };
+    ask(
       'sendDM',
       {
         conversationId,
         content: content || '',
         attachments: pendingAttachments.length > 0 ? pendingAttachments : undefined,
       },
-      (res: { success?: boolean; error?: string; retryAfter?: number; tooFast?: boolean }) => {
+      (res: { success: boolean; error?: string; plus?: string; retryAfter?: number; tooFast?: boolean }) => {
         if (!res?.success) {
           // Put the words back so nothing typed is lost.
-          setInput((now) => (now ? now : draft));
-          setPendingAttachments((now) => (now.length ? now : draftAttachments));
+          giveBack(conversationId, draft);
           if (res?.tooFast) {
             toast.warning('Easy there!', {
               id: 'too-fast',
@@ -252,6 +321,7 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
             });
             return;
           }
+          if (offerPlusFor(res)) return;
           toast.error(
             res?.error
               ? `${res.error.replace(/\.$/, '')}. Your message is back in the box.`
@@ -337,12 +407,18 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-3 pt-3 pb-3" role="log" aria-label="Messages">
+      <div
+        ref={listRef}
+        onScroll={onScroll}
+        className="flex-1 overflow-y-auto px-3 pt-3 pb-3"
+        role="log"
+        aria-label="Messages"
+      >
         {loading && visible.length === 0 ? (
           <MessageSkeleton />
         ) : (
           <div className={visible.length === 0 ? 'min-h-full flex flex-col justify-end' : ''}>
-            {otherUser && (
+            {otherUser && !hasMore && (
               <div className="pt-10 pb-4 px-3">
                 <Avatar user={otherUser} size={72} />
                 <h2 className="mt-4 text-[28px] leading-tight font-bold tracking-[-0.02em] text-fg">
@@ -667,6 +743,8 @@ function AttachmentList({
               key={i}
               src={att.thumb || att.url}
               alt={att.name}
+              loading="lazy"
+              decoding="async"
               style={pictureBox(att, 400, 300)}
               onClick={() => onOpenImage(att)}
               className="max-w-[400px] max-h-[300px] object-cover rounded-xl cursor-pointer hover:brightness-105 transition-all"

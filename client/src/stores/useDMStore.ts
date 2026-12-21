@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Conversation, DirectMessage, User, UserStatus } from '../types';
+import { mergeLatest, PAGE } from '../utils/mergeMessages';
 
 interface DMState {
   conversations: Conversation[];
@@ -13,7 +14,8 @@ interface DMState {
 
   setConversations: (conversations: Conversation[]) => void;
   setCurrentConversation: (conversation: Conversation | null) => void;
-  setMessages: (messages: DirectMessage[]) => void;
+  /** The open conversation's newest page; `known` = message ids held when it was asked for. */
+  refresh: (latest: DirectMessage[], known: Set<string>) => void;
   addMessage: (message: DirectMessage) => void;
   prependMessages: (messages: DirectMessage[]) => void;
   setFriends: (friends: User[], incoming: User[], outgoing: User[]) => void;
@@ -37,16 +39,28 @@ export const useDMStore = create<DMState>((set) => ({
   loading: false,
   hasMore: false,
 
-  setConversations: (conversations) => set({ conversations }),
+  // the one on screen is being read, whatever the count was when the list was made
+  setConversations: (conversations) =>
+    set((s) => ({
+      conversations: conversations.map((c) => (c._id === s.currentConversation?._id ? { ...c, unreadCount: 0 } : c)),
+    })),
   setCurrentConversation: (conversation) => set({ currentConversation: conversation }),
-  setMessages: (messages) => set({ messages }),
+  refresh: (latest, known) =>
+    set((s) => {
+      const { list, joins } = mergeLatest(s.messages, latest, known);
+      return { messages: list, hasMore: joins ? s.hasMore : latest.length >= PAGE };
+    }),
   addMessage: (message) =>
     set((s) => {
       const exists = s.messages.some((m) => m._id === message._id);
       if (exists) return s;
       return { messages: [...s.messages, message] };
     }),
-  prependMessages: (messages) => set((s) => ({ messages: [...messages, ...s.messages] })),
+  prependMessages: (messages) =>
+    set((s) => {
+      const have = new Set(s.messages.map((m) => m._id));
+      return { messages: [...messages.filter((m) => !have.has(m._id)), ...s.messages] };
+    }),
   setFriends: (friends, incoming, outgoing) => set({ friends, incoming, outgoing }),
   setLoading: (loading) => set({ loading }),
   setHasMore: (hasMore) => set({ hasMore }),

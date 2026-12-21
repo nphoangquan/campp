@@ -19,6 +19,7 @@ import { SIGNALS_REFRESH_EVENT } from '../../hooks/useServerSignals';
 import { INBOX_REFRESH_EVENT } from '../ui/InboxButton';
 import { inviteUrl } from './InviteDialog';
 import { LEAVE_SERVER_EVENT, OPEN_SERVER_SETTINGS_EVENT } from './ChannelSidebar';
+import CampMark from '../ui/CampMark';
 
 interface Props {
   onSelectServer: (serverId: string) => void;
@@ -152,10 +153,10 @@ export default function ServerList({ onSelectServer, isHome }: Props) {
     <>
       <nav
         aria-label="Servers"
-        className="w-[72px] shrink-0 bg-rail flex flex-col items-center pt-3 pb-3 gap-2 overflow-y-auto"
+        className="w-[72px] shrink-0 bg-rail flex flex-col items-center pt-3 pb-[var(--user-bar,76px)] gap-2 overflow-y-auto"
       >
         <RailItem label="Direct messages" active={!!isHome} mentions={dmUnread} onClick={() => onSelectServer('')}>
-          <span className="font-bold text-[18px] leading-none">C</span>
+          <CampMark size={26} />
         </RailItem>
 
         <span aria-hidden="true" className="block w-6 h-px bg-line-strong my-1.5" />

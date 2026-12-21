@@ -26,6 +26,11 @@ export function avatarStyle(id: string | undefined | null): CSSProperties {
   return { backgroundColor: `color-mix(in oklab, ${c} 16%, var(--surface))`, color: c };
 }
 
+/** A seat on the edge of the user bar: the colour solid, so it stands out from the rail behind it. */
+export function seatStyle(id: string | undefined | null): CSSProperties {
+  return { backgroundColor: identityColor(id), color: 'var(--bg)' };
+}
+
 /** Up to two initials, so "Hội Bạn Thân" reads as "HB" rather than one letter. */
 export function initials(name: string) {
   // letters and digits only, so "[e2e] check" reads as "EC", not "[C"
@@ -33,4 +38,12 @@ export function initials(name: string) {
   const words = clean.split(/\s+/).filter(Boolean);
   const pick = words.length > 1 ? words[0][0] + words[1][0] : clean.slice(0, 2);
   return pick.toUpperCase();
+}
+
+/**
+ * A deleted account (server/src/utils/accountDeletion.ts) keeps its id with the username
+ * "deleted_<id>", which no living account can have.
+ */
+export function isDeletedUser(user: { _id: string; username?: string } | null | undefined): boolean {
+  return !!user && user.username === `deleted_${user._id}`;
 }

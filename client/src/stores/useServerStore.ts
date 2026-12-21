@@ -24,6 +24,8 @@ interface ServerState {
   ) => void;
   setUnreadCounts: (counts: Record<string, number>) => void;
   clearUnread: (channelId: string) => void;
+  /** Channel you marked unread: reading marks leave it alone until you open it again. */
+  keepUnread: string | null;
   /** Unread count of the channel just opened, taken before it was cleared (for the New messages line). */
   openedUnread: { channelId: string; count: number } | null;
   /** The server's count for the channel just opened, if it's higher than the one known locally. */
@@ -81,6 +83,7 @@ export const useServerStore = create<ServerState>((set) => ({
       return { unreadCounts: next };
     }),
   openedUnread: null,
+  keepUnread: null,
   noteOpenedUnread: (channelId, count) =>
     set((s) =>
       s.currentChannel?._id === channelId &&

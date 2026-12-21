@@ -4,6 +4,7 @@ import { PushSubscription } from '../models/PushSubscription';
 import { getIO } from '../socket';
 import { User } from '../models/User';
 import { inQuietHours } from '../utils/notifyPrefs';
+import { assertPublicHost, publicHttpsAgent } from '../utils/publicFetch';
 
 /**
  * Web push for mentions and DMs, to devices that turned it on. Only sent to people with no Camp
@@ -79,16 +80,18 @@ export async function sendPush(userIds: string[], payload: PushPayload): Promise
     const subs = await PushSubscription.find({ userId: { $in: send } }).lean();
     const body = JSON.stringify(payload);
     await Promise.all(
-      subs.map((s) =>
-        webpush
-          .sendNotification({ endpoint: s.endpoint, keys: s.keys }, body, { TTL: 60 * 60 })
-          .catch(async (err: { statusCode?: number }) => {
-            // Gone or expired at the push service: forget this device
-            if (err?.statusCode === 404 || err?.statusCode === 410) {
-              await PushSubscription.deleteOne({ _id: s._id }).catch(() => null);
-            }
-          })
-      )
+      subs.map(async (s) => {
+        try {
+          // the endpoint comes from the browser, so it can be any address
+          assertPublicHost(new URL(s.endpoint));
+          const options = { TTL: 60 * 60, timeout: 10_000, agent: publicHttpsAgent };
+          await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, body, options);
+        } catch (err) {
+          // Gone or expired at the push service: forget this device
+          const status = (err as { statusCode?: number })?.statusCode;
+          if (status === 404 || status === 410) await PushSubscription.deleteOne({ _id: s._id }).catch(() => null);
+        }
+      })
     );
   } catch (error) {
     console.error('Push send error:', error);

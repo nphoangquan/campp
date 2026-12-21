@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { usePendingCaret } from '../../hooks/usePendingCaret';
 import { useEmojiStore } from '../../stores/useEmojiStore';
 import { useServerStore } from '../../stores/useServerStore';
+import { usePlus } from '../../utils/plus';
 import {
   customToken,
   emojiDataReady,
@@ -47,6 +48,7 @@ export default function EmojiAutocomplete({ inputRef, value, onChange, serverId 
   const [selected, setSelected] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [caret, setCaret] = useState(0);
+  const plus = usePlus();
   const byServer = useEmojiStore((s) => s.byServer);
   const skin = useEmojiStore((s) => s.skin);
   const bump = useEmojiStore((s) => s.bump);
@@ -71,38 +73,43 @@ export default function EmojiAutocomplete({ inputRef, value, onChange, serverId 
   }, [inputRef, value]);
 
   const parsed = getQuery(value, Math.min(caret, value.length));
+  const hasColon = value.includes(':');
   const active = !!parsed && dismissed !== `${parsed.start}:${parsed.query}`;
 
   useEffect(() => {
-    if (!active || data) return;
+    // any colon, not only a name being typed: sending turns a pasted :fire: into the emoji too
+    if (!hasColon || data) return;
     loadEmojiData()
       .then((d) => {
         setData(d);
         setReady(true);
       })
       .catch(() => {});
-  }, [active, data]);
+  }, [hasColon, data]);
 
   const options = useMemo<Option[]>(() => {
     if (!active || !parsed) return [];
     const q = parsed.query;
     const out: Option[] = [];
-    // only this server's own emoji (none in DMs), then the shared set
-    const here = serverId ? servers.find((s) => s._id === serverId) : undefined;
-    for (const e of (here && byServer[here._id]) || []) {
-      if (out.length >= MAX) break;
-      const name = e.name.toLowerCase();
-      if (name.startsWith(q) || (q.length >= 3 && name.includes(q))) {
-        out.push({
-          key: e._id,
-          insert: `:${e.name}: `,
-          freq: customToken(e),
-          src: e.url,
-          label: e.name,
-          source: here!.name,
-        });
+    // this server's own emoji (none in DMs; with Camp Plus, every server you're in), then the shared set
+    const usable = servers
+      .filter((s) => s._id === serverId || plus)
+      .sort((a, b) => Number(b._id === serverId) - Number(a._id === serverId));
+    for (const here of usable)
+      for (const e of byServer[here._id] ?? []) {
+        if (out.length >= MAX) break;
+        const name = e.name.toLowerCase();
+        if (name.startsWith(q) || (q.length >= 3 && name.includes(q))) {
+          out.push({
+            key: e._id,
+            insert: `:${e.name}: `,
+            freq: customToken(e),
+            src: e.url,
+            label: e.name,
+            source: here.name,
+          });
+        }
       }
-    }
     if (ready && data) {
       for (const e of searchEmoji(data, q, MAX)) {
         if (out.length >= MAX) break;
@@ -111,7 +118,7 @@ export default function EmojiAutocomplete({ inputRef, value, onChange, serverId 
       }
     }
     return out;
-  }, [active, parsed?.query, servers, serverId, byServer, ready, data, skin]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [active, parsed?.query, servers, serverId, byServer, ready, data, skin, plus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => setSelected(0), [parsed?.query]);
   useEffect(() => {

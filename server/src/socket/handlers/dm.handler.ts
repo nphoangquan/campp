@@ -5,6 +5,8 @@ import { Conversation } from '../../models/Conversation';
 import { DirectMessage } from '../../models/DirectMessage';
 import { previewText, sendPush } from '../../services/push';
 import { dmRefusal } from '../../utils/privacy';
+import { contentRefusal } from '../../utils/plus';
+import { announceDM } from '../announce';
 
 export function registerDMHandlers(io: Server, socket: Socket, userId: string): void {
   // Only the two people in a conversation get its live messages.
@@ -17,7 +19,7 @@ export function registerDMHandlers(io: Server, socket: Socket, userId: string): 
     }
   });
 
-  /** Add or remove your reaction on a DM. Server emoji (`<:name:id>`) aren't used in DMs. */
+  /** Add or remove your reaction on a DM. Server emoji (`<:name:id>`) need Camp Plus here. */
   socket.on(
     'toggleDMReaction',
     async (
@@ -26,7 +28,7 @@ export function registerDMHandlers(io: Server, socket: Socket, userId: string): 
     ) => {
       try {
         const emoji = typeof data?.emoji === 'string' ? data.emoji : '';
-        if (!emoji || emoji.length > 64 || emoji.startsWith('<')) {
+        if (!emoji || emoji.length > 64) {
           callback?.({ success: false, error: 'Invalid emoji' });
           return;
         }
@@ -42,6 +44,13 @@ export function registerDMHandlers(io: Server, socket: Socket, userId: string): 
         }
 
         const existing = message.reactions.find((r) => r.emoji === emoji);
+        // taking your own reaction back is always allowed, even after Plus ends
+        const removing = !!existing?.users.some((u) => u.toString() === userId);
+        const notAllowed = emoji.startsWith('<') && !removing ? await contentRefusal(userId, emoji, null) : null;
+        if (notAllowed) {
+          callback?.({ success: false, ...notAllowed });
+          return;
+        }
         if (existing) {
           const i = existing.users.findIndex((u) => u.toString() === userId);
           if (i >= 0) existing.users.splice(i, 1);
@@ -116,9 +125,10 @@ export function registerDMHandlers(io: Server, socket: Socket, userId: string): 
           return;
         }
         const other = conversation.participants.map(String).find((p) => p !== userId);
-        const refusal = other ? await dmRefusal(userId, other) : null;
+        const blocked = other ? await dmRefusal(userId, other) : null;
+        const refusal = blocked ? { error: blocked } : await contentRefusal(userId, data.content ?? '', null);
         if (refusal) {
-          callback?.({ success: false, error: refusal });
+          callback?.({ success: false, ...refusal });
           return;
         }
 
@@ -138,7 +148,7 @@ export function registerDMHandlers(io: Server, socket: Socket, userId: string): 
           'username displayName avatar banner status'
         );
 
-        io.to(`dm:${data.conversationId}`).emit('dmReceived', populated);
+        announceDM(conversation, populated);
         callback?.({ success: true, message: populated });
 
         // The other side gets a push on devices where they turned it on, if Camp isn't open

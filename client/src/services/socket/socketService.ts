@@ -1,6 +1,7 @@
 import { io, Socket, type ManagerOptions, type SocketOptions } from 'socket.io-client';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { refreshSession } from '../api/session';
+import { flushDeletes } from '../../utils/pendingDeletes';
 
 // Production (Docker): empty, so the socket uses the page's own address and goes through Nginx's
 // /socket.io/ proxy. Development: the API runs separately on :5000.
@@ -35,6 +36,28 @@ export function stayInRoom(event: 'joinChannel' | 'joinDM', id: string): () => v
   return () => {
     keptRooms.delete(key);
   };
+}
+
+/**
+ * Send something and always get an answer back: if the connection drops or the server stays quiet,
+ * the reply is a failure instead of never coming (which left messages "sending" for good). While
+ * offline it waits, as the Reconnecting banner promises, and goes out once the connection is back.
+ */
+export function ask<T extends { success: boolean; error?: string }>(
+  event: string,
+  data: unknown,
+  reply: (res: T) => void
+): void {
+  if (!socket) return reply({ success: false, error: "You're offline" } as T);
+  if (!socket.connected) {
+    socket.once('connect', () => ask(event, data, reply));
+    return;
+  }
+  socket
+    .timeout(10000)
+    .emit(event, data, (err: Error | null, res: T) =>
+      reply(err ? ({ success: false, error: "Camp didn't answer. Check your connection" } as T) : res)
+    );
 }
 
 export function connectSocket(): Socket {
@@ -80,6 +103,7 @@ export function connectSocket(): Socket {
 }
 
 export function disconnectSocket(): void {
+  flushDeletes();
   if (socket) {
     socket.disconnect();
     socket = null;

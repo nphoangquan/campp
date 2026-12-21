@@ -203,7 +203,7 @@ export const BLUEPRINTS: Blueprint[] = [
     name: 'Start from scratch',
     tagline: 'One text channel, one voice room. Build the rest your way.',
     group: 'friends',
-    icon: 'sparkle',
+    icon: 'blank',
     categories: [
       { name: 'Text channels', channels: [{ name: 'general', type: 'text' }] },
       { name: 'Voice channels', channels: [{ name: 'General', type: 'voice' }] },

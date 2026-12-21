@@ -4,6 +4,7 @@ import { useEmojiStore } from '../../stores/useEmojiStore';
 import { useServerStore } from '../../stores/useServerStore';
 import type { CustomEmoji } from '../../services/api/server.api';
 import { initials } from '../../utils/identity';
+import { usePlus } from '../../utils/plus';
 import {
   Activity,
   Clock,
@@ -94,7 +95,7 @@ export interface EmojiPickerProps {
   label?: string;
   /**
    * The server whose own emoji can be used here (its pack shows after Frequently used).
-   * Leave empty in DMs: only the shared unicode set is offered there.
+   * Leave empty in DMs. With Camp Plus, the packs of every other server you're in follow.
    */
   serverId?: string | null;
 }
@@ -122,9 +123,20 @@ export default function EmojiPicker({
   const setSkin = useEmojiStore((s) => s.setSkin);
   const frequent = useEmojiStore((s) => s.frequent);
   const bump = useEmojiStore((s) => s.bump);
-  const pack = useEmojiStore((s) => (serverId ? s.byServer[serverId] : undefined));
   const loadServer = useEmojiStore((s) => s.loadServer);
-  const server = useServerStore((s) => (serverId ? s.servers.find((x) => x._id === serverId) : undefined));
+  const byServer = useEmojiStore((s) => s.byServer);
+  const servers = useServerStore((s) => s.servers);
+  const plus = usePlus();
+  // this server's pack first; with Camp Plus, every other server you're in follows
+  const packs = useMemo(
+    () =>
+      servers
+        .filter((s) => s._id === serverId || plus)
+        .sort((a, b) => Number(b._id === serverId) - Number(a._id === serverId))
+        .map((s) => ({ server: s, emojis: byServer[s._id] ?? [] }))
+        .filter((p) => p.emojis.length > 0),
+    [servers, byServer, serverId, plus]
+  );
 
   const panelRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -143,11 +155,12 @@ export default function EmojiPicker({
     if (serverId) loadServer(serverId);
   }, [serverId, loadServer]);
 
-  // Focus search on open, give focus back on close.
+  // Give focus back on close, unless the opener already moved it (the composer takes it after a pick).
   useEffect(() => {
-    searchRef.current?.focus({ preventScroll: true });
     const back = restoreFocus.current;
-    return () => back?.focus?.({ preventScroll: true });
+    return () => {
+      if (document.activeElement === document.body) back?.focus?.({ preventScroll: true });
+    };
   }, []);
 
   /* ---------- sections ---------- */
@@ -164,10 +177,12 @@ export default function EmojiPicker({
     for (const k of ranked.length >= 6 ? ranked : [...ranked, ...STARTER.filter((s) => !ranked.includes(s))]) {
       if (freqCells.length >= cols * 2) break;
       if (k.startsWith('<')) {
-        // a server emoji only counts here if it belongs to this server
+        // a server emoji only counts here if it can be used here
         const id = k.slice(k.lastIndexOf(':') + 1, -1);
-        const ce = pack?.find((e) => e._id === id);
-        if (ce && server) freqCells.push(customCell(ce, server.name, 'f-'));
+        for (const p of packs) {
+          const ce = p.emojis.find((e) => e._id === id);
+          if (ce) freqCells.push(customCell(ce, p.server.name, 'f-'));
+        }
       } else {
         const e = byU.get(k);
         if (e) freqCells.push(unicodeCell(e, skin, 'Frequently used', 'f-'));
@@ -175,13 +190,13 @@ export default function EmojiPicker({
     }
     if (freqCells.length) out.push({ id: 'frequent', title: 'Frequently used', icon: Clock, cells: freqCells });
 
-    // This server's own emoji, when it has some
-    if (server && pack?.length) {
+    // Server emoji: this server's, then (with Plus) the others'
+    for (const { server, emojis } of packs) {
       out.push({
         id: `server-${server._id}`,
         title: server.name,
         serverIcon: { name: server.name, icon: server.icon },
-        cells: pack.map((e) => customCell(e, server.name)),
+        cells: emojis.map((e) => customCell(e, server.name)),
       });
     }
 
@@ -195,19 +210,19 @@ export default function EmojiPicker({
       });
     }
     return out;
-  }, [data, frequent, pack, server, skin, cols]);
+  }, [data, frequent, packs, skin, cols]);
 
   const results = useMemo<Section[] | null>(() => {
     const q = query.trim().toLowerCase().replace(/^:|:$/g, '');
     if (!q || !data) return null;
     const custom: Cell[] = [];
-    if (server)
-      for (const e of pack ?? []) if (e.name.toLowerCase().includes(q)) custom.push(customCell(e, server.name, 'r-'));
+    for (const { server, emojis } of packs)
+      for (const e of emojis) if (e.name.toLowerCase().includes(q)) custom.push(customCell(e, server.name, 'r-'));
     const uni = searchEmoji(data, q).map((e) =>
       unicodeCell(e, skin, CATEGORIES.find((c) => c.id === e.g)?.label ?? '', 'r-')
     );
     return [{ id: 'results', title: 'Search results', icon: Search, cells: [...custom, ...uni] }];
-  }, [query, data, server, pack, skin]);
+  }, [query, data, packs, skin]);
 
   const shown = results ?? sections;
   const flat = useMemo(() => shown.flatMap((s) => s.cells), [shown]);
@@ -316,6 +331,12 @@ export default function EmojiPicker({
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
   }, [anchor]);
+
+  // Focus search once placed: until then the panel is hidden, and a hidden field can't take focus.
+  const placed = pos !== null;
+  useEffect(() => {
+    if (placed) searchRef.current?.focus({ preventScroll: true });
+  }, [placed]);
 
   const onHover = useCallback((cell: Cell) => setPreview(cell), []);
 

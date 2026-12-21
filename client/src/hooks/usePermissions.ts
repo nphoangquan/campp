@@ -118,7 +118,8 @@ export function usePermissions() {
 
   /**
    * Permissions inside one channel, the same way the server works them out: role bits, then the
-   * Everyone (Member role) override, then the other roles' overrides with allow beating deny.
+   * Everyone (Member role) override, then the other roles' overrides with allow beating deny,
+   * then the person's own entry.
    * Owner and Administrator skip overrides; no View channel means nothing else applies.
    * Until roles have loaded this answers yes, so the composer doesn't flash a locked state.
    */
@@ -130,17 +131,19 @@ export function usePermissions() {
       if (!state.ready) return true;
       let p = bits;
       const overrides = channel?.permissionOverrides ?? [];
-      const ev = overrides.find((o) => String(o.roleId) === state.everyone);
+      const ev = overrides.find((o) => !o.member && String(o.roleId) === state.everyone);
       if (ev) p = (p & ~ev.deny) | ev.allow;
       let allow = 0;
       let deny = 0;
       for (const o of overrides) {
         const id = String(o.roleId);
-        if (id === state.everyone || !state.held.includes(id)) continue;
+        if (o.member || id === state.everyone || !state.held.includes(id)) continue;
         allow |= o.allow;
         deny |= o.deny;
       }
       p = (p & ~deny) | allow;
+      const own = overrides.find((o) => o.member && String(o.roleId) === me?._id);
+      if (own) p = (p & ~own.deny) | own.allow;
       if (!(p & Permissions.READ_MESSAGES)) return false;
       return (p & perm) === perm;
     };

@@ -36,6 +36,7 @@ async function newcomer() {
   const token = signAccessToken({ userId: String(u._id), email: `new${n}@test.local` });
   return {
     id: String(u._id),
+    get: (url: string) => request(app).get(url).set('Authorization', `Bearer ${token}`),
     join: (code: string) => request(app).post(`/api/servers/join/${code}`).set('Authorization', `Bearer ${token}`),
   };
 }
@@ -134,6 +135,21 @@ describe('revoking invites', () => {
     const { body } = await as(w, 'member').post(srv('/invites'), { maxAgeSeconds: 3600, maxUses: 0 });
     expect((await as(w, 'mod').delete(srv(`/invites/${body.invite.code}`))).status).toBe(403);
     expect((await as(w, 'admin').delete(srv(`/invites/${body.invite.code}`))).status).toBe(200);
+  });
+});
+
+describe('channel unread counts', () => {
+  it('leaves out what was said before someone joined', async () => {
+    const say = (content: string) =>
+      Message.create({ content, authorId: w.ids.owner, channelId: w.general, serverId: w.serverId });
+    await say('old');
+    const code = (await Server.findById(w.serverId))!.inviteCode;
+    const u = await newcomer();
+    expect((await u.join(code)).status).toBe(200);
+    const unread = async () => (await u.get(srv('/unread-counts'))).body.unreadCounts;
+    expect(await unread()).toEqual({});
+    await say('new');
+    expect(await unread()).toEqual({ [w.general]: 1 });
   });
 });
 

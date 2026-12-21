@@ -10,7 +10,7 @@ import { Webhook, type IWebhook } from '../models/Webhook';
 import { AuditLog } from '../models/AuditLog';
 import { getMemberAccess } from '../utils/memberPermissions';
 import { Permissions } from '../utils/permissions';
-import { getIO } from '../socket';
+import { announceMessage } from '../socket/announce';
 import { createMentionNotifications } from '../services/notification.service';
 
 const MAX_PER_SERVER = 15;
@@ -256,9 +256,7 @@ export async function executeWebhook(req: Request, res: Response): Promise<void>
       'authorId',
       'username displayName avatar banner status'
     );
-    getIO()
-      ?.to(`channel:${String(channel._id)}`)
-      .emit('messageReceived', populated);
+    announceMessage(populated);
     res.status(201).json({ id: String(message._id) });
   } catch (error) {
     console.error('Execute webhook error:', error);

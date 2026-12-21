@@ -52,7 +52,7 @@ export function useNotifications() {
         const n = new Notification(title, {
           body: options?.body,
           tag: options?.tag ?? 'camp-message',
-          icon: '/favicon.ico',
+          icon: '/icon-192.png',
         });
         n.onclick = () => {
           window.focus();

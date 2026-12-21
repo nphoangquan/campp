@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import CampToaster from './components/ui/CampToaster';
 import { useAuthStore } from './stores/useAuthStore';
@@ -8,20 +8,29 @@ import { authApi } from './services/api/auth.api';
 import { refreshSession } from './services/api/session';
 import { setDesktopNotificationsEnabled } from './hooks/useNotifications';
 import AppLoader from './components/ui/AppLoader';
-import LoginPage from './pages/LoginPage';
-import RegisterPage from './pages/RegisterPage';
-import ForgotPasswordPage from './pages/ForgotPasswordPage';
-import VerifyOtpPage from './pages/VerifyOtpPage';
-import ResetPasswordPage from './pages/ResetPasswordPage';
-import AppPage from './pages/AppPage';
-import InvitePage from './pages/InvitePage';
-import WelcomePage from './pages/WelcomePage';
-import NotFoundPage from './pages/NotFoundPage';
+
+// each page loads on first visit (sign-in and the app are separate downloads)
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/RegisterPage'));
+const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
+const VerifyOtpPage = lazy(() => import('./pages/VerifyOtpPage'));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
+const loadApp = () => import('./pages/AppPage');
+const AppPage = lazy(loadApp);
+const InvitePage = lazy(() => import('./pages/InvitePage'));
+const WelcomePage = lazy(() => import('./pages/WelcomePage'));
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
+const PlusReturnPage = lazy(() => import('./pages/PlusReturnPage'));
+const LegalPage = lazy(() => import('./pages/legal/LegalPage'));
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuthStore();
   const location = useLocation();
-  return isAuthenticated ? <>{children}</> : <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  return isAuthenticated ? (
+    <>{children}</>
+  ) : (
+    <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
+  );
 }
 
 function GuestRoute({ children }: { children: React.ReactNode }) {
@@ -59,6 +68,7 @@ export default function App() {
       }
       setLoaderMessage(undefined);
       useAuthStore.getState().setAccessToken(r.accessToken);
+      loadApp().catch(() => {}); // signed in: fetch the app now, not after getMe (the route reports a failure)
       try {
         const { user } = await authApi.getMe();
         if (cancelled) return;
@@ -101,106 +111,120 @@ export default function App() {
   return (
     <BrowserRouter>
       <CampToaster theme={resolvedTheme} />
-      <Routes>
-        <Route
-          path="/login"
-          element={
-            <GuestRoute>
-              <LoginPage />
-            </GuestRoute>
-          }
-        />
-        <Route
-          path="/register"
-          element={
-            <GuestRoute>
-              <RegisterPage />
-            </GuestRoute>
-          }
-        />
-        <Route
-          path="/forgot-password"
-          element={
-            <GuestRoute>
-              <ForgotPasswordPage />
-            </GuestRoute>
-          }
-        />
-        <Route
-          path="/forgot-password/verify"
-          element={
-            <GuestRoute>
-              <VerifyOtpPage />
-            </GuestRoute>
-          }
-        />
-        <Route
-          path="/forgot-password/reset"
-          element={
-            <GuestRoute>
-              <ResetPasswordPage />
-            </GuestRoute>
-          }
-        />
-        <Route
-          path="/channels"
-          element={
-            <ProtectedRoute>
-              <AppPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/channels/@me"
-          element={
-            <ProtectedRoute>
-              <AppPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/channels/@me/:conversationId"
-          element={
-            <ProtectedRoute>
-              <AppPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/channels/:serverId"
-          element={
-            <ProtectedRoute>
-              <AppPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/channels/:serverId/:channelId"
-          element={
-            <ProtectedRoute>
-              <AppPage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/welcome"
-          element={
-            <ProtectedRoute>
-              <WelcomePage />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/invite/:code"
-          element={
-            <ProtectedRoute>
-              <InvitePage />
-            </ProtectedRoute>
-          }
-        />
-        <Route path="/" element={<Navigate to="/channels" replace />} />
-        <Route path="*" element={<NotFoundPage />} />
-      </Routes>
+      <Suspense fallback={<AppLoader />}>
+        <Routes>
+          <Route
+            path="/login"
+            element={
+              <GuestRoute>
+                <LoginPage />
+              </GuestRoute>
+            }
+          />
+          <Route
+            path="/register"
+            element={
+              <GuestRoute>
+                <RegisterPage />
+              </GuestRoute>
+            }
+          />
+          <Route
+            path="/forgot-password"
+            element={
+              <GuestRoute>
+                <ForgotPasswordPage />
+              </GuestRoute>
+            }
+          />
+          <Route
+            path="/forgot-password/verify"
+            element={
+              <GuestRoute>
+                <VerifyOtpPage />
+              </GuestRoute>
+            }
+          />
+          <Route
+            path="/forgot-password/reset"
+            element={
+              <GuestRoute>
+                <ResetPasswordPage />
+              </GuestRoute>
+            }
+          />
+          <Route
+            path="/channels"
+            element={
+              <ProtectedRoute>
+                <AppPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/channels/@me"
+            element={
+              <ProtectedRoute>
+                <AppPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/channels/@me/:conversationId"
+            element={
+              <ProtectedRoute>
+                <AppPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/channels/:serverId"
+            element={
+              <ProtectedRoute>
+                <AppPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/channels/:serverId/:channelId"
+            element={
+              <ProtectedRoute>
+                <AppPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/welcome"
+            element={
+              <ProtectedRoute>
+                <WelcomePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/invite/:code"
+            element={
+              <ProtectedRoute>
+                <InvitePage />
+              </ProtectedRoute>
+            }
+          />
+          {/* where payOS, VNPAY and PayPal send people back to */}
+          <Route
+            path="/plus/return/:orderId"
+            element={
+              <ProtectedRoute>
+                <PlusReturnPage />
+              </ProtectedRoute>
+            }
+          />
+          {/* public: readable signed in or out */}
+          <Route path="/terms" element={<LegalPage kind="terms" />} />
+          <Route path="/privacy" element={<LegalPage kind="privacy" />} />
+          <Route path="/" element={<Navigate to="/channels" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

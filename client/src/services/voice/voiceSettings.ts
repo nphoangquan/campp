@@ -6,6 +6,8 @@ import { create } from 'zustand';
  * push-to-talk key is held. webrtcService reads these when it opens the mic and on every tick.
  */
 export type InputMode = 'voice' | 'ptt';
+/** isolation = all browser clean-up on; studio = all off (music, good mics); custom = pick */
+export type InputProfile = 'isolation' | 'studio' | 'custom';
 export interface PttKey {
   code: string;
   label: string;
@@ -17,10 +19,13 @@ export interface VoiceSettings {
   echoCancellation: boolean;
   noiseSuppression: boolean;
   autoGainControl: boolean;
+  inputProfile: InputProfile;
   mode: InputMode;
   pttKey: PttKey;
   /** 'auto' = always open while unmuted; a number = open only above this level (0–100) */
   sensitivity: 'auto' | number;
+  /** How loud soundboard sounds play for you (0–1) */
+  soundVolume: number;
 }
 
 const KEY = 'camp-voice-settings';
@@ -31,14 +36,23 @@ const DEFAULTS: VoiceSettings = {
   echoCancellation: true,
   noiseSuppression: true,
   autoGainControl: true,
+  inputProfile: 'isolation',
   mode: 'voice',
   pttKey: { code: 'Backquote', label: '`' },
   sensitivity: 'auto',
+  soundVolume: 1,
 };
 
 function read(): VoiceSettings {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+    const saved = JSON.parse(localStorage.getItem(KEY) || '{}') as Partial<VoiceSettings>;
+    const s = { ...DEFAULTS, ...saved };
+    if (!saved.inputProfile) {
+      // saved before profiles existed: name what the switches already are
+      const on = [s.echoCancellation, s.noiseSuppression, s.autoGainControl];
+      s.inputProfile = on.every(Boolean) ? 'isolation' : on.some(Boolean) ? 'custom' : 'studio';
+    }
+    return s;
   } catch {
     return DEFAULTS;
   }
@@ -57,6 +71,24 @@ export const useVoiceSettings = create<State>((set, get) => ({
     localStorage.setItem(KEY, JSON.stringify(rest));
   },
 }));
+
+/** Pick a profile: isolation and studio set the clean-up switches; custom keeps them as they are */
+export function setInputProfile(p: InputProfile): void {
+  const on = p === 'isolation';
+  useVoiceSettings
+    .getState()
+    .set(
+      p === 'custom'
+        ? { inputProfile: p }
+        : { inputProfile: p, echoCancellation: on, noiseSuppression: on, autoGainControl: on }
+    );
+}
+
+export const INPUT_PROFILES: { value: InputProfile; label: string; hint: string }[] = [
+  { value: 'isolation', label: 'Voice isolation', hint: 'Your voice, with background noise and echo cut out' },
+  { value: 'studio', label: 'Studio', hint: 'Untouched sound, for music or a good mic' },
+  { value: 'custom', label: 'Custom', hint: 'Choose each clean-up step yourself' },
+];
 
 /** getUserMedia audio constraints for the chosen mic and clean-up options */
 export function micConstraints(s: VoiceSettings = useVoiceSettings.getState()): MediaTrackConstraints {
@@ -97,6 +129,14 @@ export async function routeToOutput(el: HTMLMediaElement, outputId = useVoiceSet
   }
 }
 
+/** A device list for a picker: "Default" first, then each device (named once access is allowed) */
+export const deviceOptions = (list: MediaDeviceInfo[], fallback: string) => [
+  { value: '', label: 'Default', hint: 'Whatever your system uses' },
+  ...list
+    .filter((d) => d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications')
+    .map((d, i) => ({ value: d.deviceId, label: d.label || `${fallback} ${i + 1}` })),
+];
+
 /** Mic, speaker and camera lists. Labels only appear once the site has mic/camera access. */
 export async function listDevices(): Promise<Record<'audioinput' | 'audiooutput' | 'videoinput', MediaDeviceInfo[]>> {
   const all = navigator.mediaDevices?.enumerateDevices ? await navigator.mediaDevices.enumerateDevices() : [];
@@ -113,6 +153,8 @@ export async function listDevices(): Promise<Record<'audioinput' | 'audiooutput'
  */
 export function levelMeter(stream: MediaStream): { read: () => number; stop: () => void } {
   const ctx = new AudioContext();
+  // made after waiting for the mic, Chrome may start it suspended: it would read 0 forever
+  if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
   const src = ctx.createMediaStreamSource(stream);
   const analyser = ctx.createAnalyser();
   analyser.fftSize = 1024;

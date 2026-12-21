@@ -11,9 +11,10 @@ export const ROLE_RANK: Record<MemberRole, number> = { member: 1, moderator: 2, 
 export const VIEW_CHANNEL = Permissions.READ_MESSAGES;
 
 type LeanRole = { _id: unknown; type: MemberRole; isSystemRole: boolean; permissions: number };
-type Override = { roleId: unknown; allow: number; deny: number };
+type Override = { roleId: unknown; member?: boolean; allow: number; deny: number };
 
 export interface MemberAccess {
+  userId: string;
   isOwner: boolean;
   isMember: boolean;
   /** Bits from the member's system role, the base Member role and any custom roles. */
@@ -49,6 +50,7 @@ function accessFrom(server: IServer, roles: LeanRole[], userId: string): MemberA
   const member = server.members.find((m) => m.userId.toString() === userId);
   if (isOwner) {
     return {
+      userId,
       isOwner,
       isMember: true,
       perms: ALL_PERMISSIONS,
@@ -61,6 +63,7 @@ function accessFrom(server: IServer, roles: LeanRole[], userId: string): MemberA
   }
   if (!member) {
     return {
+      userId,
       isOwner,
       isMember: false,
       perms: 0,
@@ -77,6 +80,7 @@ function accessFrom(server: IServer, roles: LeanRole[], userId: string): MemberA
   );
   const perms = held.reduce((acc, r) => acc | (r.permissions ?? 0), 0);
   return {
+    userId,
     isOwner,
     isMember: true,
     perms,
@@ -149,17 +153,19 @@ export function channelPermsFor(access: MemberAccess, channel: Pick<IChannel, 'p
   if (access.isOwner || access.perms & Permissions.ADMINISTRATOR) return ALL_PERMISSIONS;
   let perms = access.perms;
   const overrides = (channel.permissionOverrides ?? []) as Override[];
-  const everyone = overrides.find((o) => String(o.roleId) === access.everyoneRoleId);
+  const everyone = overrides.find((o) => !o.member && String(o.roleId) === access.everyoneRoleId);
   if (everyone) perms = (perms & ~everyone.deny) | everyone.allow;
   let allow = 0;
   let deny = 0;
   for (const o of overrides) {
     const id = String(o.roleId);
-    if (id === access.everyoneRoleId || !access.roleIds.includes(id)) continue;
+    if (o.member || id === access.everyoneRoleId || !access.roleIds.includes(id)) continue;
     allow |= o.allow;
     deny |= o.deny;
   }
   perms = (perms & ~deny) | allow;
+  const own = overrides.find((o) => o.member && String(o.roleId) === access.userId);
+  if (own) perms = (perms & ~own.deny) | own.allow;
   // muted, or hasn't agreed to the rules yet: can read, can't talk
   if (isMuted(access) || access.pendingRules || access.pendingVerification) perms &= ~MUTED_DENY;
   return perms & VIEW_CHANNEL ? perms : 0;
@@ -242,6 +248,10 @@ export function removeFromServerRooms(
   const io = getIO();
   if (!io || userIds.length === 0) return;
   const sid = String(serverId);
+  const gone = new Set(userIds.map(String));
+  void import('../socket/handlers/voice.handler')
+    .then(({ dropFromVoice }) => dropFromVoice(io, 'removed', (server, u) => server === sid && gone.has(u.userId)))
+    .catch((err) => console.error('Voice removal error:', err));
   void (async () => {
     const { Channel } = await import('../models/Channel');
     const channelRooms = (await Channel.find({ serverId: sid }).select('_id').lean()).map(

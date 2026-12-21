@@ -1,13 +1,14 @@
 import { Request, Response } from 'express';
 import { canUsePicture, HEX_COLOR, PICTURE_ERROR } from '../utils/pictureRef';
-import bcrypt from 'bcryptjs';
+import bcrypt from 'bcrypt';
 import mongoose from 'mongoose';
-import { User } from '../models/User';
+import { User, usernameTaken } from '../models/User';
 import { Server as ServerModel } from '../models/Server';
 import { updateProfileSchema, updatePasswordSchema } from '../validators/user.validator';
 import { z } from 'zod';
 import { Channel } from '../models/Channel';
 import { fold, KEYWORDS_MAX, validTime, validTimeZone } from '../utils/notifyPrefs';
+import { clearTries, takeTry, TOO_MANY_TRIES } from '../utils/tries';
 
 export async function updateProfile(req: Request, res: Response): Promise<void> {
   const userId = req.user!.userId;
@@ -27,7 +28,7 @@ export async function updateProfile(req: Request, res: Response): Promise<void> 
 
     const updates: Record<string, unknown> = {};
     if (result.data.username !== undefined) {
-      const existing = await User.findOne({ username: result.data.username, _id: { $ne: userId } });
+      const existing = await usernameTaken(result.data.username, userId);
       if (existing) {
         res.status(409).json({ error: 'This username is already taken' });
         return;
@@ -58,7 +59,7 @@ export async function updateProfile(req: Request, res: Response): Promise<void> 
       return;
     }
 
-    const userObj = updated.toObject ? updated.toObject() : updated;
+    const userObj = updated.toJSON();
     if (!userObj.mutedServers) userObj.mutedServers = [];
     res.json({ user: userObj });
   } catch (error) {
@@ -83,11 +84,17 @@ export async function updatePassword(req: Request, res: Response): Promise<void>
       return;
     }
 
+    const key = `password:${userId}`;
+    if (!takeTry(key, 10)) {
+      res.status(429).json({ error: TOO_MANY_TRIES });
+      return;
+    }
     const isMatch = await user.comparePassword(result.data.currentPassword);
     if (!isMatch) {
       res.status(401).json({ error: 'Current password is incorrect' });
       return;
     }
+    clearTries(key);
 
     const passwordHash = await bcrypt.hash(result.data.newPassword, 12);
     await User.findByIdAndUpdate(userId, {

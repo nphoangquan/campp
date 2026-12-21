@@ -84,6 +84,7 @@ function stubRoles(roles = ROLES) {
 /** A non-owner member holding exactly these roles. */
 function access(perms: number, roleIds: string[], extra: Partial<MemberAccess> = {}): MemberAccess {
   return {
+    userId: 'u-test',
     isOwner: false,
     isMember: true,
     perms,
@@ -95,7 +96,7 @@ function access(perms: number, roleIds: string[], extra: Partial<MemberAccess> =
   };
 }
 
-const channel = (overrides: { roleId: string; allow: number; deny: number }[]) => ({
+const channel = (overrides: { roleId: string; member?: boolean; allow: number; deny: number }[]) => ({
   permissionOverrides: overrides as never,
 });
 
@@ -148,6 +149,25 @@ describe('channelPermsFor', () => {
 
   it('returns the role bits when the channel has no overrides', () => {
     expect(channelPermsFor(access(base, [ROLE_EVERYONE]), channel([]))).toBe(base);
+  });
+
+  it('a member override beats the role overrides, both ways (Discord)', () => {
+    const CONNECT = Permissions.CONNECT_VOICE;
+    // a private voice room: everyone denied, one person let in by name
+    const room = channel([
+      { roleId: ROLE_EVERYONE, allow: 0, deny: CONNECT },
+      { roleId: 'u-test', member: true, allow: CONNECT, deny: 0 },
+    ]);
+    expect(channelPermsFor(access(base, [ROLE_EVERYONE]), room) & CONNECT).toBe(CONNECT);
+    expect(channelPermsFor(access(base, [ROLE_EVERYONE], { userId: 'someone-else' }), room) & CONNECT).toBe(0);
+    // a role lets the team in, but this one person is kept out
+    const ch = channel([
+      { roleId: ROLE_TEAM, allow: CONNECT, deny: 0 },
+      { roleId: 'u-test', member: true, allow: 0, deny: CONNECT },
+    ]);
+    expect(channelPermsFor(access(base, [ROLE_EVERYONE, ROLE_TEAM]), ch) & CONNECT).toBe(0);
+    // a member entry never counts as a role, even if ids looked alike
+    expect(channelPermsFor(access(base, [ROLE_EVERYONE, 'u-test'], { userId: 'x' }), ch) & CONNECT).toBe(CONNECT);
   });
 
   it('applies the Everyone override', () => {

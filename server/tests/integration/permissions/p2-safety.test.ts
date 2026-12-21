@@ -7,7 +7,7 @@
  */
 
 import request from 'supertest';
-import bcrypt from 'bcryptjs';
+import bcrypt from 'bcrypt';
 import app from '../../../src/app';
 import { Message } from '../../../src/models/Message';
 import { Notification } from '../../../src/models/Notification';

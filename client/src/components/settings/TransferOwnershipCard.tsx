@@ -100,7 +100,7 @@ export default function TransferOwnershipCard() {
               aria-modal="true"
               aria-labelledby="transfer-title"
               onMouseDown={(e) => e.stopPropagation()}
-              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm overflow-hidden animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
+              className="bg-surface rounded-xl shadow-[var(--shadow-pop)] w-full max-w-sm max-h-[88dvh] overflow-y-auto animate-[pop-in_160ms_ease-out] motion-reduce:animate-none"
             >
               <div className="p-6">
                 <div className="flex items-center gap-3 mb-3">

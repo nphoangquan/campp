@@ -87,9 +87,17 @@ services:
         VITE_API_URL: ${VITE_API_URL:-/api}
         # Để trống: socket kết nối cùng địa chỉ với trang, đi qua /socket.io/ của nginx
         VITE_SOCKET_URL: ${VITE_SOCKET_URL:-}
+        # Báo lỗi Sentry trong trình duyệt (docs/monitoring.md); để trống = tắt
+        VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
+        VITE_SENTRY_RELEASE: ${VITE_SENTRY_RELEASE:-}
     image: nphoangquan/camp-client:latest
     container_name: camp-client
     restart: unless-stopped
+    environment:
+      # Nguồn ngoài trang được phép gọi/tải (docs/security.md). VITE_SOCKET_URL được thêm tự động
+      # (socket nối thẳng tới server); CSP_EXTRA_ORIGINS cho nơi lưu file R2 và Sentry, đặt trong
+      # shell hoặc .env cạnh file này, như VITE_SOCKET_URL.
+      CSP_EXTRA_ORIGINS: ${VITE_SOCKET_URL:-} ${CSP_EXTRA_ORIGINS:-}
     ports:
       - '3000:80'
     depends_on:

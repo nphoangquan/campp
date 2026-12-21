@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { clearDrafts } from '@/hooks/useDraft';
+import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { matches } from '../../utils/keybinds';
 import { MARK_SERVER_READ_EVENT } from './hotkeyEvents';
 import { showNotifyToast, type NotifyPayload } from '../ui/NotifyToast';
@@ -8,10 +9,11 @@ import WelcomeDialog from './WelcomeDialog';
 import { inQuietHours } from '../../utils/quietHours';
 import { playPing } from '../../utils/sounds';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
-import { Maximize2, Minimize2 } from '../ui/icons';
 import ConnectionStatus from '../ui/ConnectionStatus';
 import { INBOX_REFRESH_EVENT } from '../ui/InboxButton';
 import ShortcutSheet from '../ui/ShortcutSheet';
+import TermsGate from '../ui/TermsGate';
+import PlusOffer from '../ui/PlusOffer';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useServerStore } from '../../stores/useServerStore';
 import { invalidateRoles } from '../../hooks/usePermissions';
@@ -43,11 +45,10 @@ import DMSidebar from '../dm/DMSidebar';
 import DMChat from '../dm/DMChat';
 import FriendsPage from '../dm/FriendsPage';
 import InboxButton from '../ui/InboxButton';
-import VoiceCallView from '@/components/voice/VoiceCallView';
 import type { Channel, Message, DirectMessage } from '../../types';
 
 type AppView = 'server' | 'dm' | 'discover';
-type DMSubView = 'friends' | 'conversation';
+type DMSubView = 'friends' | 'plus' | 'conversation';
 
 import AmbientField from '../firstrun/AmbientField';
 import { useActivityStore } from '../../stores/useActivityStore';
@@ -55,10 +56,34 @@ import { disablePush } from '../../services/push';
 import { useThreadStore } from '../../stores/useThreadStore';
 import { OPEN_EVENTS_EVENT } from '../../services/api/event.api';
 import { threadApi } from '../../services/api/thread.api';
-import DiscoverPage from './DiscoverPage';
 import { CampMenuHost } from '../ui/CampMenu';
 import { resyncPush } from '../../services/push';
 import { OPEN_SERVER_SETTINGS_EVENT } from './ChannelSidebar';
+
+// opened rarely: loaded on first use
+const VoiceCallView = lazy(() => import('@/components/voice/VoiceCallView'));
+const DiscoverPage = lazy(() => import('./DiscoverPage'));
+const PlusShowcase = lazy(() => import('../dm/PlusShowcase'));
+const VoicePopout = lazy(() => import('@/components/voice/VoicePopout'));
+
+const loadConversations = () => {
+  dmApi
+    .getConversations()
+    .then(({ conversations }) => useDMStore.getState().setConversations(conversations))
+    .catch(() => {
+      /* the Messages page loads them again and says when it can't */
+    });
+};
+
+/** Nothing of one account may be left for the next person who signs in on this tab. */
+const forgetAccount = () => {
+  for (const s of [useServerStore, useMessageStore, useDMStore, useThreadStore, useActivityStore])
+    (s as { setState: (v: unknown, replace: true) => void; getInitialState: () => unknown }).setState(
+      s.getInitialState(),
+      true
+    );
+  clearDrafts();
+};
 
 export default function AppLayout() {
   const {
@@ -67,7 +92,9 @@ export default function AppLayout() {
     conversationId: urlConversationId,
   } = useParams<{ serverId?: string; channelId?: string; conversationId?: string }>();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, state: routeState } = useLocation();
+  // The Camp Plus page shares Friends' address; the history entry says which, so reload and Back work.
+  const onPlusPage = !!(routeState as { plus?: boolean } | null)?.plus;
 
   const isDMView = pathname.startsWith('/channels/@me');
   const effectiveServerId = isDMView ? '@me' : urlServerId;
@@ -89,14 +116,7 @@ export default function AppLayout() {
     setUnreadCounts,
     clearUnread,
   } = useServerStore();
-  const {
-    setMessages,
-    setCurrentChannelId,
-    setHasMore,
-    setLoading,
-    clear: clearMessages,
-    hasCachedMessages,
-  } = useMessageStore();
+  const { refresh, setCurrentChannelId, setLoading, clear: clearMessages, hasCachedMessages } = useMessageStore();
   const { setCurrentConversation, conversations } = useDMStore();
 
   const isDesktop = useMediaQuery('(min-width: 1024px)');
@@ -107,45 +127,38 @@ export default function AppLayout() {
   const [dmSubView, setDMSubView] = useState<DMSubView>('friends');
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
   const [urlRestored, setUrlRestored] = useState(false);
+  const [channelsFor, setChannelsFor] = useState<string | null>(null); // the server whose channels have arrived
   const [channelSidebarOpen, setChannelSidebarOpen] = useState(false);
   const [memberListOpen, setMemberListOpen] = useState(false);
   // Phones: Friends is a screen of its own on top of the Messages home
   const [mobileFriends, setMobileFriends] = useState(false);
+  const [mobilePlus, setMobilePlus] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
-  type VoicePanelMode = 'center' | 'dock' | 'bubble';
-  const [voicePanelMode, setVoicePanelMode] = useState<VoicePanelMode>('bubble');
+  /**
+   * Where the call shows, like Discord: joining never takes you away from what you're reading
+   * (the call shows in the sidebar); "closed" until you open it by clicking the channel, then
+   * the full view, or a small pop-out window you move and resize.
+   */
+  type VoicePanelMode = 'closed' | 'center' | 'popout';
+  const [voicePanelMode, setVoicePanelMode] = useState<VoicePanelMode>('closed');
 
   const voiceConnected = useVoiceStore((s) => s.connected);
-  const voiceChannelName = useVoiceStore((s) => s.channelName);
 
-  const prevVoiceConnectedRef = useRef<boolean>(false);
+  // leaving the call puts the view away; the next call starts in the sidebar again
   useEffect(() => {
-    // When user joins a voice call, open in center (largest) first.
-    // After that, user can dock/bubble manually.
-    const prev = prevVoiceConnectedRef.current;
-    if (!prev && voiceConnected) {
-      setVoicePanelMode('center');
-    }
-    prevVoiceConnectedRef.current = voiceConnected;
+    if (!voiceConnected) setVoicePanelMode('closed');
   }, [voiceConnected]);
 
-  // Auto-dock ONLY when user switches channels while in center mode.
-  // This avoids immediately docking again when user manually expands on a text channel.
+  // opening a text channel from the full call view shows that channel (the call stays in the sidebar)
   const prevChannelIdRef = useRef<string | null>(null);
-  const prevVoicePanelModeRef = useRef<VoicePanelMode>('bubble');
   useEffect(() => {
     const prevChannelId = prevChannelIdRef.current;
-    const prevMode = prevVoicePanelModeRef.current;
     const nextChannelId = currentChannel?._id ?? null;
-
-    const channelChanged = prevChannelId !== null && nextChannelId !== prevChannelId;
-    if (voiceConnected && channelChanged && prevMode === 'center' && currentChannel?.type === 'text') {
-      setVoicePanelMode('dock');
+    if (prevChannelId !== null && nextChannelId !== prevChannelId && currentChannel?.type === 'text') {
+      setVoicePanelMode((m) => (m === 'center' ? 'closed' : m));
     }
-
     prevChannelIdRef.current = nextChannelId;
-    prevVoicePanelModeRef.current = voicePanelMode;
-  }, [voiceConnected, voicePanelMode, currentChannel?._id, currentChannel?.type]);
+  }, [currentChannel?._id, currentChannel?.type]);
 
   useEffect(() => {
     const load = () =>
@@ -156,6 +169,10 @@ export default function AppLayout() {
           toast.error("Couldn't load your servers.", { id: 'load-servers', action: { label: 'Retry', onClick: load } })
         );
     load();
+    // conversations too: the rail counts unread DMs from the start, not once you've opened them
+    loadConversations();
+    window.addEventListener(SOCKET_RECONNECTED_EVENT, loadConversations);
+    return () => window.removeEventListener(SOCKET_RECONNECTED_EVENT, loadConversations);
   }, [setServers]);
 
   // Ask for desktop notifications only when they would have helped: the first time someone
@@ -214,22 +231,19 @@ export default function AppLayout() {
         } else {
           useMessageStore.getState().addMessage(message);
         }
-      } else if (message.channelId && serverStore.currentServer) {
-        serverStore.incrementUnread(message.channelId);
-        const allCh = [
-          ...serverStore.uncategorizedChannels,
-          ...serverStore.categories.flatMap((c) => c.channels || []),
-        ];
-        const where = allCh.find((c) => c._id === message.channelId);
-        if (where && message.authorId._id !== authStore.user?._id) {
-          useActivityStore.getState().push({
-            kind: 'message',
-            userId: message.authorId._id,
-            name: (message.authorId as { displayName?: string }).displayName || 'Someone',
-            place: where.name,
-          });
-        }
       }
+    });
+
+    // Someone else posted in another channel you can see: its badge goes up
+    socket.on('channelActivity', (a: { serverId: string; channelId: string; userId: string; name: string }) => {
+      const st = useServerStore.getState();
+      if (st.currentServer?._id !== a.serverId) return;
+      st.incrementUnread(a.channelId);
+      const where = [...st.uncategorizedChannels, ...st.categories.flatMap((c) => c.channels || [])].find(
+        (c) => c._id === a.channelId
+      );
+      if (where)
+        useActivityStore.getState().push({ kind: 'message', userId: a.userId, name: a.name, place: where.name });
     });
 
     // The server decided I should hear about a message (mention, @everyone, keyword, or "all
@@ -270,9 +284,11 @@ export default function AppLayout() {
         // Only arriving and leaving are news; idle and DND changes stay in the member list.
         const isOff = (st?: string) => !st || st === 'offline' || st === 'invisible';
         if (isOff(before.status) !== isOff(status)) {
-          useActivityStore
-            .getState()
-            .push({ kind: isOff(status) ? 'offline' : 'online', userId, name: before.displayName || before.username });
+          useActivityStore.getState().push({
+            kind: isOff(status) ? 'offline' : 'online',
+            userId,
+            name: before.nickname || before.displayName || before.username,
+          });
         }
       }
       useServerStore.getState().updateMemberStatus(userId, status);
@@ -302,7 +318,9 @@ export default function AppLayout() {
         offerNotificationsRef.current(`${sender.displayName || 'Someone'} sent you a message.`);
       }
       if (message.conversationId === dmStore.currentConversation?._id) {
-        dmStore.addMessage(message);
+        // on screen: DMChat adds it
+      } else if (!dmStore.conversations.some((c) => c._id === message.conversationId)) {
+        loadConversations(); // someone's first message to you
       } else if (sender?._id && sender._id !== useAuthStore.getState().user?._id) {
         dmStore.setUnread(message.conversationId);
       }
@@ -348,7 +366,7 @@ export default function AppLayout() {
       if (room) {
         const nameOf = (uid: string) => {
           const m = ss.members.find((x) => x._id === uid);
-          return m?.displayName || m?.username || 'Someone';
+          return m?.nickname || m?.displayName || m?.username || 'Someone';
         };
         const prevIds = new Set(prevUsers.map((u) => u.userId));
         const nextIds = new Set(data.users.map((u) => u.userId));
@@ -479,8 +497,14 @@ export default function AppLayout() {
     // a message that pinged me was deleted: its mention left my inbox
     socket.on('inboxChanged', () => window.dispatchEvent(new Event(INBOX_REFRESH_EVENT)));
 
+    // a Camp Plus payment came through (or was refunded), maybe paid in another tab
+    socket.on('plusUpdated', ({ plusUntil, status }: { plusUntil: string | null; status: string }) => {
+      useAuthStore.getState().setPlusUntil(plusUntil);
+      if (status === 'paid') toast.success('Payment received. You have Camp Plus. Thank you!');
+    });
+
     socket.on('sessionRevoked', () => {
-      toast('This device was signed out from another device.');
+      toast('You were signed out of Camp on this device.');
       authLogout();
     });
 
@@ -559,6 +583,7 @@ export default function AppLayout() {
     return () => {
       leaveVoiceChannel();
       disconnectSocket();
+      if (!useAuthStore.getState().isAuthenticated) forgetAccount();
     };
   }, [signedIn, showNotification]);
 
@@ -570,11 +595,10 @@ export default function AppLayout() {
       const open = store.currentChannelId;
       for (const id of Object.keys(store.messageCache)) if (id !== open) store.clearChannel(id);
       if (!open) return;
+      const known = new Set(store.getMessagesForChannel(open).map((m) => m._id));
       messageApi
         .getMessages(open)
-        .then(({ messages }) => {
-          for (const m of messages) useMessageStore.getState().addMessage(m);
-        })
+        .then(({ messages }) => useMessageStore.getState().refresh(open, messages, known))
         .catch(() => {
           /* the next message or a reopen fills the gap */
         });
@@ -603,19 +627,33 @@ export default function AppLayout() {
       return;
     }
 
+    // the last server's channels and people must not stand under this one's name while its own load
+    const { categories: cats, uncategorizedChannels: uncat } = useServerStore.getState();
+    if ([...uncat, ...cats.flatMap((c) => c.channels || [])].some((c) => String(c.serverId) !== serverId)) {
+      setChannelData([], []);
+      setMembers([]);
+    }
+
+    // answers that arrive after moving on to another server are dropped
+    const left = () => useServerStore.getState().currentServer?._id !== serverId;
     const loadServerData = () => {
       const failed = () =>
+        !left() &&
         toast.error("Couldn't load this server's channels and members.", {
           id: 'load-server-data',
           action: { label: 'Retry', onClick: loadServerData },
         });
       serverApi
         .getChannels(serverId)
-        .then(({ categories, uncategorized }) => setChannelData(categories, uncategorized))
+        .then(({ categories, uncategorized }) => {
+          if (left()) return;
+          setChannelData(categories, uncategorized);
+          setChannelsFor(serverId);
+        })
         .catch(failed);
       serverApi
         .getUnreadCounts(serverId)
-        .then(({ unreadCounts }) => setUnreadCounts(unreadCounts))
+        .then(({ unreadCounts }) => !left() && setUnreadCounts(unreadCounts))
         .catch(() => {
           /* counts are a nicety; channels still work without them */
         });
@@ -626,12 +664,13 @@ export default function AppLayout() {
       serverApi
         .getMembers(serverId, { limit: PAGE })
         .then(async ({ members, hasMore }) => {
+          if (left()) return;
           setMembers(members);
           let all = members;
           while (hasMore && all.length < MAX) {
-            if (useServerStore.getState().currentServer?._id !== serverId) return;
+            if (left()) return;
             const next = await serverApi.getMembers(serverId, { limit: PAGE, offset: all.length });
-            if (useServerStore.getState().currentServer?._id !== serverId) return;
+            if (left()) return;
             const seen = new Set(all.map((a) => a._id));
             all = [...all, ...next.members.filter((m) => !seen.has(m._id))];
             hasMore = !!next.hasMore && next.members.length > 0;
@@ -645,6 +684,8 @@ export default function AppLayout() {
 
   // Restore state from URL on load / refresh
   useEffect(() => {
+    // no DM on screen: new ones count as unread again
+    if (effectiveServerId !== '@me' || !effectiveChannelId) useDMStore.getState().setCurrentConversation(null);
     if (!effectiveServerId) {
       setAppView('server');
       setCurrentServer(null);
@@ -668,7 +709,7 @@ export default function AppLayout() {
       setCurrentServer(null);
       setCurrentChannel(null);
       setCurrentConversationId(effectiveChannelId || null);
-      setDMSubView(effectiveChannelId ? 'conversation' : 'friends');
+      setDMSubView(effectiveChannelId ? 'conversation' : onPlusPage ? 'plus' : 'friends');
       if (effectiveChannelId) {
         setCurrentConversationId(effectiveChannelId);
         const convs = useDMStore.getState().conversations;
@@ -767,7 +808,16 @@ export default function AppLayout() {
     return () => {
       cancelled = true;
     };
-  }, [effectiveServerId, effectiveChannelId, setCurrentServer, setCurrentChannel, setChannelData, addServer, navigate]);
+  }, [
+    effectiveServerId,
+    effectiveChannelId,
+    onPlusPage,
+    setCurrentServer,
+    setCurrentChannel,
+    setChannelData,
+    addServer,
+    navigate,
+  ]);
 
   // Sync state to URL when user selects server/channel
   useEffect(() => {
@@ -810,27 +860,39 @@ export default function AppLayout() {
     setCurrentChannel(text.find((c) => c._id === lastId) ?? text[0]);
   }, [urlRestored, appView, currentServer, currentChannel, categories, uncategorizedChannels, setCurrentChannel]);
 
+  const loadRef = useRef<(channelId: string) => Promise<void>>(async () => {});
   const loadMessages = useCallback(
     async (channelId: string) => {
       setCurrentChannelId(channelId);
 
-      if (hasCachedMessages(channelId)) {
-        setLoading(false);
-        return;
-      }
-
-      setLoading(true);
+      // A list kept from before shows at once, then catches up: nothing reached it while you were
+      // in another channel.
+      const known = new Set(
+        useMessageStore
+          .getState()
+          .getMessagesForChannel(channelId)
+          .map((m) => m._id)
+      );
+      const stillOpen = () => useMessageStore.getState().currentChannelId === channelId;
+      setLoading(!hasCachedMessages(channelId));
       try {
         const { messages } = await messageApi.getMessages(channelId);
-        setMessages(channelId, messages, messages.length >= 50);
+        refresh(channelId, messages, known);
       } catch (error) {
         console.error('Failed to load messages:', error);
+        if (stillOpen())
+          toast.error("Couldn't load the latest messages.", {
+            id: 'load-messages',
+            action: { label: 'Retry', onClick: () => void loadRef.current(channelId) },
+          });
       } finally {
-        setLoading(false);
+        if (stillOpen()) setLoading(false);
       }
     },
-    [setMessages, setHasMore, setLoading, setCurrentChannelId, hasCachedMessages]
+    [refresh, setLoading, setCurrentChannelId, hasCachedMessages]
   );
+
+  loadRef.current = loadMessages;
 
   useEffect(() => {
     if (!currentChannel) {
@@ -844,7 +906,20 @@ export default function AppLayout() {
 
     loadMessages(channelId);
 
+    // What you read while here is read: mark it again when you leave or put the tab away (it was
+    // only marked on opening, so everything since came back as unread)
+    const readHere = () => {
+      if (currentChannel.type !== 'text' || !useAuthStore.getState().accessToken) return;
+      if (useServerStore.getState().keepUnread === channelId) return;
+      serverApi.markChannelRead(channelId).catch(() => {
+        /* the unread mark is best-effort */
+      });
+    };
+    const onHide = () => document.visibilityState === 'hidden' && readHere();
+    document.addEventListener('visibilitychange', onHide);
+
     if (currentChannel.type === 'text') {
+      useServerStore.setState({ keepUnread: null });
       serverApi
         .markChannelRead(channelId)
         .then((unread) => {
@@ -858,6 +933,8 @@ export default function AppLayout() {
     }
 
     return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      readHere();
       leaveRoom();
       getSocket()?.emit('leaveChannel', channelId);
     };
@@ -930,12 +1007,14 @@ export default function AppLayout() {
     }
   };
 
-  const handleSelectFriends = () => {
-    setDMSubView('friends');
+  const openDMHome = (view: 'friends' | 'plus') => {
+    setDMSubView(view);
     setCurrentConversationId(null);
     setCurrentConversation(null);
-    navigate('/channels/@me');
+    navigate('/channels/@me', { state: view === 'plus' ? { plus: true } : null });
   };
+  const handleSelectFriends = () => openDMHome('friends');
+  const handleSelectPlus = () => openDMHome('plus');
 
   // The app is a fixed frame: the page itself never scrolls (no stray page scrollbars on phones).
   useEffect(() => {
@@ -966,7 +1045,7 @@ export default function AppLayout() {
       } else if (matches(e, 'markServerRead') && useServerStore.getState().currentServer) {
         e.preventDefault();
         window.dispatchEvent(new Event(MARK_SERVER_READ_EVENT));
-      } else if ((matches(e, 'toggleMute') || matches(e, 'toggleDeafen')) && useVoiceStore.getState().connected) {
+      } else if (matches(e, 'toggleMute') || matches(e, 'toggleDeafen')) {
         e.preventDefault();
         if (matches(e, 'toggleMute')) void toggleMute();
         else toggleDeafen();
@@ -1009,9 +1088,17 @@ export default function AppLayout() {
     handleSelectFriends();
   };
 
+  // Until the channels arrive (or the one about to open is picked), don't claim there are none
+  const openingServer = currentServer
+    ? channelsFor !== currentServer._id ||
+      [...uncategorizedChannels, ...categories.flatMap((c) => c.channels || [])].some((c) => c.type === 'text')
+    : !!effectiveServerId;
+
   return (
     <div className="flex h-dvh bg-bg overflow-hidden">
       <ConnectionStatus />
+      <TermsGate onLogout={handleLogout} />
+      <PlusOffer />
       <ShortcutSheet />
       <CampMenuHost />
       <WelcomeDialog />
@@ -1021,11 +1108,15 @@ export default function AppLayout() {
 
       {appView === 'discover' ? (
         isTabletOrLarger ? (
-          <DiscoverPage onOpenServer={handleSelectServer} />
+          <Suspense fallback={null}>
+            <DiscoverPage onOpenServer={handleSelectServer} />
+          </Suspense>
         ) : (
           <div className="flex-1 min-w-0 flex bg-rail">
             <ServerList onSelectServer={handleSelectServer} />
-            <DiscoverPage onOpenServer={handleSelectServer} />
+            <Suspense fallback={null}>
+              <DiscoverPage onOpenServer={handleSelectServer} />
+            </Suspense>
           </div>
         )
       ) : appView === 'server' ? (
@@ -1033,22 +1124,27 @@ export default function AppLayout() {
           <>
             {/* Desktop: original 3-column layout */}
             <ChannelSidebar
+              openingServer={openingServer}
               onLogout={requestLogout}
               onReopenVoicePanel={() => setVoicePanelMode('center')}
-              callVisible={voiceConnected && voicePanelMode !== 'bubble'}
+              callVisible={voiceConnected && voicePanelMode !== 'closed'}
             />
             <>
               {/* Center (wide) voice view like original (figure 1) */}
               {voiceConnected && voicePanelMode === 'center' ? (
                 <div className="flex-1 flex min-w-0">
-                  <VoiceCallView
-                    onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)}
-                    onMinimize={() => setVoicePanelMode('dock')}
-                  />
+                  <Suspense fallback={null}>
+                    <VoiceCallView
+                      onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)}
+                      onMinimize={() => setVoicePanelMode('closed')}
+                      onPopout={() => setVoicePanelMode('popout')}
+                    />
+                  </Suspense>
                 </div>
               ) : (
                 <>
                   <ChatArea
+                    openingServer={openingServer}
                     onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)}
                     membersOpen={membersVisible}
                     onToggleMembers={toggleMembers}
@@ -1059,66 +1155,15 @@ export default function AppLayout() {
                 </>
               )}
 
-              {/* Voice call dock: keep call running while navigating text channels/servers */}
-              {voiceConnected && voicePanelMode !== 'center' && (
-                <div
-                  className="fixed z-30"
-                  style={{
-                    right: currentServer && membersVisible ? 256 : 16,
-                    bottom: voicePanelMode === 'dock' ? 92 : 16,
-                  }}
-                >
-                  {/* Bubble (small) */}
-                  {voicePanelMode === 'bubble' && (
-                    <button
-                      type="button"
-                      onClick={() => setVoicePanelMode('center')}
-                      className="pop h-10 pl-3 pr-4 rounded-full text-fg hover:bg-surface-2 cursor-pointer flex items-center gap-2 transition-colors"
-                      title="Open the call"
-                    >
-                      <span className="w-2 h-2 rounded-full bg-online" aria-hidden="true" />
-                      <span className="text-sm font-semibold truncate max-w-[220px]">
-                        {voiceChannelName || 'Voice channel'}
-                      </span>
-                      <Maximize2 className="w-3.5 h-3.5 text-fg-3" />
-                    </button>
-                  )}
-
-                  {/* Dock (corner) */}
-                  {voicePanelMode === 'dock' && (
-                    <div className="pop w-[340px] h-[204px] rounded-xl overflow-hidden">
-                      <div className="h-10 pl-3 pr-1.5 flex items-center justify-between bg-surface shadow-[0_1px_0_var(--line)] relative z-[2]">
-                        <div className="flex items-center gap-2 text-sm min-w-0">
-                          <span className="w-2 h-2 rounded-full bg-online shrink-0" aria-hidden="true" />
-                          <span className="text-fg font-semibold truncate">{voiceChannelName || 'Voice channel'}</span>
-                        </div>
-                        <div className="flex items-center gap-0.5">
-                          <button
-                            type="button"
-                            onClick={() => setVoicePanelMode('center')}
-                            aria-label="Expand call"
-                            title="Expand"
-                            className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer"
-                          >
-                            <Maximize2 className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setVoicePanelMode('bubble')}
-                            aria-label="Shrink to a pill"
-                            title="Shrink"
-                            className="w-8 h-8 rounded-lg flex items-center justify-center text-fg-3 hover:text-fg hover:bg-surface-2 cursor-pointer"
-                          >
-                            <Minimize2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-                      <div className="h-[164px] flex">
-                        <VoiceCallView compact onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)} />
-                      </div>
-                    </div>
-                  )}
-                </div>
+              {/* Pop-out: the call in a small window that stays put while you browse */}
+              {voiceConnected && voicePanelMode === 'popout' && (
+                <Suspense fallback={null}>
+                  <VoicePopout
+                    onExpand={() => setVoicePanelMode('center')}
+                    onClose={() => setVoicePanelMode('closed')}
+                    onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)}
+                  />
+                </Suspense>
               )}
             </>
           </>
@@ -1145,6 +1190,7 @@ export default function AppLayout() {
               >
                 {!isTabletOrLarger && <ServerList onSelectServer={handleSelectServer} isHome={false} />}
                 <ChannelSidebar
+                  openingServer={openingServer}
                   onLogout={requestLogout}
                   onClose={() => setChannelSidebarOpen(false)}
                   onChannelSelect={() => setChannelSidebarOpen(false)}
@@ -1160,14 +1206,17 @@ export default function AppLayout() {
 
             {voiceConnected && voicePanelMode === 'center' && (
               <div className="fixed inset-0 z-40 bg-bg flex" role="dialog" aria-label="Voice call">
-                <VoiceCallView
-                  onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)}
-                  onMinimize={() => setVoicePanelMode('bubble')}
-                />
+                <Suspense fallback={null}>
+                  <VoiceCallView
+                    onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)}
+                    onMinimize={() => setVoicePanelMode('closed')}
+                  />
+                </Suspense>
               </div>
             )}
 
             <ChatArea
+              openingServer={openingServer}
               onOpenDM={(id: string) => navigate(`/channels/@me/${id}`)}
               onOpenChannelSidebar={() => setChannelSidebarOpen(true)}
               onOpenMemberList={() => setMemberListOpen(true)}
@@ -1211,10 +1260,15 @@ export default function AppLayout() {
             view={dmSubView}
             currentConversationId={currentConversationId}
             onSelectFriends={handleSelectFriends}
+            onSelectPlus={handleSelectPlus}
             onSelectConversation={handleSelectConversation}
             onLogout={requestLogout}
           />
-          {dmSubView === 'friends' ? (
+          {dmSubView === 'plus' ? (
+            <Suspense fallback={null}>
+              <PlusShowcase />
+            </Suspense>
+          ) : dmSubView === 'friends' ? (
             <FriendsPage onOpenDM={handleSelectConversation} />
           ) : currentConversationId ? (
             <DMChat conversationId={currentConversationId} />
@@ -1248,6 +1302,10 @@ export default function AppLayout() {
           {/* Phones: Messages home (server rail + list), with Friends and each chat as their own screens */}
           {currentConversationId && dmSubView === 'conversation' ? (
             <DMChat conversationId={currentConversationId} onOpenDMSidebar={backToMessages} showMenuButton />
+          ) : mobilePlus ? (
+            <Suspense fallback={null}>
+              <PlusShowcase onBack={() => setMobilePlus(false)} />
+            </Suspense>
           ) : mobileFriends ? (
             <FriendsPage onOpenDM={handleSelectConv} onBack={() => setMobileFriends(false)} />
           ) : (
@@ -1258,6 +1316,7 @@ export default function AppLayout() {
                 view="dm"
                 currentConversationId={null}
                 onSelectFriends={() => setMobileFriends(true)}
+                onSelectPlus={() => setMobilePlus(true)}
                 onSelectConversation={handleSelectConv}
                 onLogout={requestLogout}
               />

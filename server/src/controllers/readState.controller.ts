@@ -82,8 +82,8 @@ export async function getUnreadCounts(req: Request, res: Response): Promise<void
       res.status(404).json({ error: 'Server not found' });
       return;
     }
-    const isMember = server.members.some((m) => m.userId.toString() === userId);
-    if (!isMember) {
+    const member = server.members.find((m) => m.userId.toString() === userId);
+    if (!member) {
       res.status(403).json({ error: 'You are not a member of this server' });
       return;
     }
@@ -103,12 +103,9 @@ export async function getUnreadCounts(req: Request, res: Response): Promise<void
     const lastRead = new Map(states.map((r) => [String(r.channelId), r.lastReadAt]));
     const counts = await Promise.all(
       channelIds.map((id) => {
-        const since = lastRead.get(id);
-        return Message.countDocuments({
-          channelId: id,
-          deleted: false,
-          ...(since ? { createdAt: { $gt: since } } : {}),
-        })
+        // never opened: what was said before you joined is history, not unread
+        const since = lastRead.get(id) ?? member.joinedAt;
+        return Message.countDocuments({ channelId: id, deleted: false, createdAt: { $gt: since } })
           .limit(LIMITS.UNREAD_COUNT_CAP)
           .then((n) => [id, n] as const);
       })

@@ -1,3 +1,5 @@
+import CampMark from './CampMark';
+
 interface Props {
   message?: string;
 }
@@ -15,8 +17,10 @@ export default function AppLoader({ message }: Props) {
       aria-label={message || 'Loading'}
     >
       <div className="flex items-center gap-3.5" aria-hidden="true">
-        <span className="block w-px h-12 bg-current" />
-        <span className="block w-7 h-[7px] border-y-2 border-tick-now animate-[al-pulse_1s_ease-in-out_infinite_alternate] motion-reduce:animate-none" />
+        <CampMark
+          size={40}
+          dotClassName="animate-[al-pulse_1s_ease-in-out_infinite_alternate] motion-reduce:animate-none"
+        />
         <span className="font-bold text-[20px] leading-none tracking-[-0.01em]">CAMP</span>
       </div>
       {message && <p className="text-fg-3 text-sm max-w-[32ch] text-center px-6">{message}</p>}

@@ -28,11 +28,16 @@ interface EmojiState {
   loadServers: (serverIds: string[]) => Promise<void>;
   upsert: (emoji: CustomEmoji) => void;
   remove: (serverId: string, emojiId: string) => void;
+  /** Fetch an emoji by id that isn't in any loaded pack (another server's, sent with Camp Plus). */
+  resolve: (id: string) => void;
   bump: (key: string) => void;
   setSkin: (tone: number) => void;
 }
 
 const inflight = new Map<string, Promise<void>>();
+// ids asked for once (found or not), and the batch waiting to go out
+const asked = new Set<string>();
+let queue: string[] = [];
 
 export const useEmojiStore = create<EmojiState>((set, get) => ({
   byServer: {},
@@ -83,6 +88,25 @@ export const useEmojiStore = create<EmojiState>((set, get) => ({
         byId,
       };
     }),
+
+  resolve: (id) => {
+    if (get().byId[id] || asked.has(id)) return;
+    asked.add(id);
+    queue.push(id);
+    if (queue.length > 1) return;
+    // one request for every emoji a freshly rendered list needs
+    setTimeout(() => {
+      const ids = queue;
+      queue = [];
+      for (let i = 0; i < ids.length; i += 100) {
+        const chunk = ids.slice(i, i + 100);
+        serverApi
+          .lookupEmojis(chunk)
+          .then((emojis) => set((s) => ({ byId: { ...s.byId, ...Object.fromEntries(emojis.map((e) => [e._id, e])) } })))
+          .catch(() => chunk.forEach((id) => asked.delete(id)));
+      }
+    }, 50);
+  },
 
   bump: (key) => {
     const frequent = { ...get().frequent, [key]: (get().frequent[key] ?? 0) + 1 };

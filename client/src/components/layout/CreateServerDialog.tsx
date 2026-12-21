@@ -28,7 +28,6 @@ import {
   Poll,
   Shield,
   Shuffle,
-  Sparkles,
   Trophy,
   Users,
   Volume2,
@@ -57,7 +56,7 @@ const ICONS: Record<string, ComponentType<{ className?: string }>> = {
   image: Image,
   question: HelpCircle,
   shield: Shield,
-  sparkle: Sparkles,
+  blank: Hash,
   users: Users,
   game: Gamepad,
   trophy: Trophy,
@@ -71,7 +70,7 @@ const ICONS: Record<string, ComponentType<{ className?: string }>> = {
   pin: MapPin,
 };
 const IconFor = ({ name, className }: { name: string; className?: string }) => {
-  const C = ICONS[name] ?? Sparkles;
+  const C = ICONS[name] ?? Hash;
   return <C className={className} />;
 };
 
