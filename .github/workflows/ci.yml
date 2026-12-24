@@ -28,9 +28,9 @@ jobs:
       run:
         working-directory: client
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -63,9 +63,9 @@ jobs:
       # Integration tests use their own throwaway databases (campp-test-w<n>), see tests/helpers/world.ts
       MONGODB_URI: mongodb://127.0.0.1:27017/campp-test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
