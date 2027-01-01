@@ -10,6 +10,7 @@ import { env } from './config/env';
 import { initPush } from './services/push';
 import routes from './routes';
 import { errorHandler, notFound } from './middleware/error.middleware';
+import { requestCounter } from './utils/counters';
 import { healthReport, parseTrustProxy } from './utils/lifecycle';
 import { verifyAccessToken } from './utils/jwt';
 import path from 'path';
@@ -74,6 +75,7 @@ app.use(
     max: 30,
     skip: (req) => req.method === 'GET' || req.path === '/refresh-token' || req.path === '/logout',
     message: { error: "You're doing that a lot. Wait a minute, then try again." },
+    store: requestCounter('auth'),
     standardHeaders: true,
     legacyHeaders: false,
   })
@@ -86,6 +88,7 @@ app.use(
     windowMs: 60 * 1000,
     max: 20,
     message: { error: 'Too many link previews at once. They will load again in a minute.' },
+    store: requestCounter('preview'),
     standardHeaders: true,
     legacyHeaders: false,
   })
@@ -98,6 +101,7 @@ app.use(
     windowMs: 60 * 1000,
     max: 30,
     message: { error: "You're doing that a lot. Wait a minute, then try again." },
+    store: requestCounter('refresh'),
     standardHeaders: true,
     legacyHeaders: false,
   })
@@ -127,6 +131,7 @@ app.use(
     keyGenerator: rateKey,
     skip: (req) => req.path === '/auth/refresh-token',
     message: { error: "You're doing that a lot. Wait a minute, then try again." },
+    store: requestCounter('api'),
     standardHeaders: true,
     legacyHeaders: false,
   })

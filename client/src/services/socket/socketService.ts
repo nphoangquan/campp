@@ -8,7 +8,10 @@ import { flushDeletes } from '../../utils/pendingDeletes';
 const SOCKET_URL: string | undefined =
   import.meta.env.VITE_SOCKET_URL || (import.meta.env.DEV ? 'http://localhost:5000' : undefined);
 
-/** Fired on window after the socket comes back, so open views can catch up on what they missed. */
+/**
+ * Fired on window after the socket comes back, so open views can catch up on what they missed. With
+ * detail 'catchUp' the connection itself held (so calls did too), but the server missed some events.
+ */
 export const SOCKET_RECONNECTED_EVENT = 'camp:socket-reconnected';
 
 let socket: Socket | null = null;
@@ -78,6 +81,14 @@ export function connectSocket(): Socket {
     if (hasConnectedBefore) window.dispatchEvent(new Event(SOCKET_RECONNECTED_EVENT));
     hasConnectedBefore = true;
   });
+
+  // spread out, or everyone's app would ask for messages in the same instant
+  socket.on('catchUp', () =>
+    window.setTimeout(
+      () => window.dispatchEvent(new CustomEvent(SOCKET_RECONNECTED_EVENT, { detail: 'catchUp' })),
+      Math.random() * 3000
+    )
+  );
 
   // The server's auth check refused the token (it expired while we were away). Socket.IO doesn't
   // retry these by itself: get a fresh token and connect again. A dead session signs out.

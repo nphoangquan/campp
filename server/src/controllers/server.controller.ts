@@ -1,8 +1,8 @@
 import mongoose from 'mongoose';
 import { canUsePicture, HEX_COLOR, PICTURE_ERROR } from '../utils/pictureRef';
 import { escapeRegex } from '../utils/paging';
-import { checkRaid, joinsPausedUntil, pausedMessage } from '../utils/safety';
-import { announceJoin } from './community.controller';
+import { joinsPausedUntil, pausedMessage } from '../utils/safety';
+import { addMember } from './community.controller';
 import { Request, Response } from 'express';
 import { Server } from '../models/Server';
 import { Category } from '../models/Category';
@@ -14,11 +14,13 @@ import {
   notifyPermissionsChanged,
   Permissions,
   removeFromServerRooms,
+  takeOutMembers,
 } from '../utils/memberPermissions';
 import { AuditLog } from '../models/AuditLog';
 import { consumeInvite, resolveInvite } from './invite.controller';
 import { getIO } from '../socket';
 import { User } from '../models/User';
+import { Invite } from '../models/Invite';
 import { Ban } from '../models/Ban';
 import { initDefaultRoles } from './role.controller';
 import crypto from 'crypto';
@@ -311,21 +313,14 @@ export async function joinServerByInvite(req: Request, res: Response): Promise<v
       return;
     }
 
-    server.members.push({
-      userId: userId as any,
-      role: 'member',
-      customRoleIds: [],
-      joinedAt: new Date(),
-      nickname: '',
-      mutedUntil: null,
-      joinedVia: { kind: 'invite', code: invite?.code ?? server.inviteCode, inviterId: invite?.createdBy ?? null },
+    const joined = await addMember(server._id, userId, {
+      kind: 'invite',
+      code: invite?.code ?? server.inviteCode,
+      inviterId: invite?.createdBy ?? null,
     });
-    await server.save();
-    await User.findByIdAndUpdate(userId, { $push: { servers: server._id } });
-    void announceJoin(server._id, userId);
-    void checkRaid(server._id);
-
-    res.json({ server, alreadyMember: false });
+    // pressed Join twice: the other press got them in, so this one didn't use the invite
+    if (!joined && invite) await Invite.updateOne({ _id: invite._id }, { $inc: { uses: -1 } });
+    res.json({ server: joined ?? server, alreadyMember: !joined });
   } catch (error) {
     console.error('Join server error:', error);
     res.status(500).json({ error: 'Failed to join server' });
@@ -348,9 +343,8 @@ export async function leaveServer(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    await Server.findByIdAndUpdate(serverId, { $pull: { members: { userId } } });
+    await takeOutMembers(server._id, [userId]);
     removeFromServerRooms(serverId, [userId], 'left');
-    await User.findByIdAndUpdate(userId, { $pull: { servers: serverId } });
     res.json({ message: 'Left the server' });
   } catch (error) {
     console.error('Leave server error:', error);

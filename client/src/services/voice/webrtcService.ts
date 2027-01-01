@@ -477,7 +477,8 @@ function stopScreenShare(): void {
 
 // The connection dropped and came back during a call: the server took you out of it, so join again
 // (it used to look like you were still in the call while nobody could hear you).
-window.addEventListener(SOCKET_RECONNECTED_EVENT, () => {
+window.addEventListener(SOCKET_RECONNECTED_EVENT, (e) => {
+  if ((e as CustomEvent).detail === 'catchUp') return; // the call never dropped
   const { connected, channelId, channelName, serverId } = useVoiceStore.getState();
   if (!connected || !channelId || !serverId) return;
   leaveVoiceChannel();

@@ -9,14 +9,8 @@ jest.mock('../../../src/models/Channel', () => ({
 }));
 
 import type { Server, Socket } from 'socket.io';
-import {
-  addVoiceUser,
-  getVoiceUsers,
-  handleVoiceDisconnect,
-  registerVoiceHandlers,
-  voiceSocketOf,
-  type VoiceUser,
-} from '../../../src/socket/handlers/voice.handler';
+import { handleVoiceDisconnect, registerVoiceHandlers } from '../../../src/socket/handlers/voice.handler';
+import { findVoice, joinVoice, voiceUsersIn, type VoiceUser } from '../../../src/socket/voiceStore';
 
 const user = (socketId: string, userId = 'u1'): VoiceUser => ({
   socketId,
@@ -26,21 +20,22 @@ const user = (socketId: string, userId = 'u1'): VoiceUser => ({
   camera: false,
   screenShare: false,
 });
-const io = {} as Server;
+const addVoiceUser = (channelId: string, u: VoiceUser) => joinVoice({ ...u, channelId, serverId: 'srv' }, 8);
+const io = { to: () => ({ emit: () => {} }) } as unknown as Server;
 
 describe('voice sessions', () => {
-  it('a second tab joining takes over the first one’s place', () => {
-    addVoiceUser('c1', user('tabA'));
-    addVoiceUser('c1', user('tabB'));
-    expect(getVoiceUsers('c1')).toHaveLength(1);
-    expect(voiceSocketOf('u1')).toBe('tabB');
+  it('a second tab joining takes over the first one’s place', async () => {
+    await addVoiceUser('c1', user('tabA'));
+    await addVoiceUser('c1', user('tabB'));
+    expect(await voiceUsersIn('c1')).toHaveLength(1);
+    expect((await findVoice('u1'))?.socketId).toBe('tabB');
   });
 
-  it('closing the other tab keeps you in voice; closing the voice tab takes you out', () => {
-    handleVoiceDisconnect(io, 'u1', 'tabA');
-    expect(voiceSocketOf('u1')).toBe('tabB');
-    handleVoiceDisconnect(io, 'u1', 'tabB');
-    expect(voiceSocketOf('u1')).toBeNull();
+  it('closing the other tab keeps you in voice; closing the voice tab takes you out', async () => {
+    await handleVoiceDisconnect(io, 'u1', 'tabA');
+    expect((await findVoice('u1'))?.socketId).toBe('tabB');
+    await handleVoiceDisconnect(io, 'u1', 'tabB');
+    expect(await findVoice('u1')).toBeNull();
   });
 });
 
@@ -58,38 +53,36 @@ describe('soundboard', () => {
       { id: socketId, on: (e: string, f: never) => (on[e] = f) } as unknown as Socket,
       userId
     );
-    return (sound: unknown) => {
-      let reply = { success: false } as { success: boolean; error?: string };
-      on.voiceSound(sound, (r: typeof reply) => (reply = r));
-      return reply;
-    };
+    return (sound: unknown) =>
+      new Promise<{ success: boolean; error?: string }>((reply) => on.voiceSound(sound, reply));
   };
   beforeEach(() => (sent.length = 0));
 
-  it('plays to the call you are in, and only there', () => {
-    addVoiceUser('room', user('s1', 'anna'));
-    expect(connect('anna', 's1')('quack')).toEqual({ success: true });
+  it('plays to the call you are in, and only there', async () => {
+    await addVoiceUser('room', user('s1', 'anna'));
+    expect(await connect('anna', 's1')('quack')).toEqual({ success: true });
     expect(sent).toEqual([{ room: 'voice:room', event: 'voiceSound', data: { userId: 'anna', sound: 'quack' } }]);
   });
 
-  it('refuses outside a call, from another tab, without a voice, deafened, or with a bad id', () => {
-    expect(connect('nobody', 'x')('quack').success).toBe(false);
-    addVoiceUser('room', user('s2', 'ben'));
-    expect(connect('ben', 'otherTab')('quack').success).toBe(false);
-    expect(connect('ben', 's2')({ $gt: '' }).success).toBe(false);
-    expect(connect('ben', 's2')('<script>').success).toBe(false);
-    addVoiceUser('room', { ...user('s2', 'ben'), suppressed: true });
-    expect(connect('ben', 's2')('quack').success).toBe(false);
-    addVoiceUser('room', { ...user('s2', 'ben'), deafened: true });
-    expect(connect('ben', 's2')('quack').success).toBe(false);
+  it('refuses outside a call, from another tab, without a voice, deafened, or with a bad id', async () => {
+    expect((await connect('nobody', 'x')('quack')).success).toBe(false);
+    await addVoiceUser('room', user('s2', 'ben'));
+    expect((await connect('ben', 'otherTab')('quack')).success).toBe(false);
+    expect((await connect('ben', 's2')({ $gt: '' })).success).toBe(false);
+    expect((await connect('ben', 's2')('<script>')).success).toBe(false);
+    await addVoiceUser('room', { ...user('s2', 'ben'), suppressed: true });
+    expect((await connect('ben', 's2')('quack')).success).toBe(false);
+    await addVoiceUser('room', { ...user('s2', 'ben'), deafened: true });
+    expect((await connect('ben', 's2')('quack')).success).toBe(false);
     expect(sent).toHaveLength(0);
   });
 
-  it('stops someone spamming', () => {
-    addVoiceUser('room', user('s3', 'cara'));
+  it('stops someone spamming', async () => {
+    await addVoiceUser('room', user('s3', 'cara'));
     const play = connect('cara', 's3');
-    const ok = Array.from({ length: 8 }, () => play('quack').success).filter(Boolean);
+    const all = await Promise.all(Array.from({ length: 8 }, () => play('quack')));
+    const ok = all.filter((r) => r.success);
     expect(ok).toHaveLength(5);
-    expect(play('quack').error).toMatch(/Try again in/);
+    expect((await play('quack')).error).toMatch(/Try again in/);
   });
 });

@@ -4,7 +4,7 @@ import { sendWait, slowDownMessage } from '../../utils/sendRate';
 import { enforceAutomod } from '../../utils/automod';
 import { Message } from '../../models/Message';
 import { Channel } from '../../models/Channel';
-import { Server as ServerModel } from '../../models/Server';
+import { Server as ServerModel, type IServer } from '../../models/Server';
 import { getMemberChannelPermissions, hasChannelPermission } from '../../utils/channelPermission';
 import { Permissions } from '../../utils/permissions';
 import { resolveMentions, createMentionNotifications } from '../../services/notification.service';
@@ -14,7 +14,7 @@ import { noteThreadMessage } from '../../controllers/thread.controller';
 import { socketMessageSchema } from '../../validators/server.validator';
 import { softDeleteMessage } from '../../utils/softDelete';
 import { contentRefusal } from '../../utils/plus';
-import { LIMITS } from '../../utils/limits';
+import { toggleReactionOn } from '../../utils/reactions';
 import { announceMessage } from '../announce';
 
 export function registerMessageHandlers(io: Server, socket: Socket, userId: string): void {
@@ -30,7 +30,7 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
       callback?: (res: { success: boolean; message?: unknown; error?: string }) => void
     ) => {
       try {
-        const tooFast = sendWait(`msg:${userId}`);
+        const tooFast = await sendWait(`msg:${userId}`);
         if (tooFast) {
           callback?.({ success: false, error: slowDownMessage(tooFast), retryAfter: tooFast, tooFast: true } as never);
           return;
@@ -48,7 +48,7 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
           return;
         }
 
-        const server = await ServerModel.findById(channel.serverId);
+        const server = await ServerModel.findById(channel.serverId).lean<IServer>();
         if (!server) {
           callback?.({ success: false, error: 'Server not found' });
           return;
@@ -284,33 +284,16 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
           return;
         }
 
-        let added = false;
-        const existingReaction = message.reactions.find((r) => r.emoji === data.emoji);
-        if (existingReaction) {
-          const userIndex = existingReaction.users.findIndex((u) => u.toString() === userId);
-          if (userIndex >= 0) {
-            existingReaction.users.splice(userIndex, 1);
-            if (existingReaction.users.length === 0) {
-              message.reactions = message.reactions.filter((r) => r.emoji !== data.emoji);
-            }
-          } else {
-            existingReaction.users.push(userId as any);
-            added = true;
-          }
-        } else {
-          if (message.reactions.length >= LIMITS.REACTIONS_PER_MESSAGE) {
-            callback?.({ success: false, error: 'This message has too many different reactions' });
-            return;
-          }
-          message.reactions.push({ emoji: data.emoji, users: [userId as any] });
-          added = true;
+        const result = await toggleReactionOn(Message, message._id, userId, data.emoji);
+        if (!result || result === 'full') {
+          const error = result ? 'This message has too many different reactions' : 'Message not found';
+          callback?.({ success: false, error });
+          return;
         }
-
-        await message.save();
-        if (added) void notifyReaction(message, userId, data.emoji);
+        if (result.added) void notifyReaction(message, userId, data.emoji);
         io.to(`channel:${message.channelId}`).emit('reactionUpdated', {
           messageId: data.messageId,
-          reactions: message.reactions,
+          reactions: result.reactions,
         });
         callback?.({ success: true });
       } catch (error) {

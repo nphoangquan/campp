@@ -62,12 +62,9 @@ export async function endSessions(userId: string, filter: { only?: string[]; exc
   await Session.deleteMany({ _id: { $in: ended } });
   const io = getIO();
   if (io) {
-    for (const sock of await io.in(`user:${userId}`).fetchSockets()) {
-      if (ended.includes(String(sock.data.sid))) {
-        sock.emit('sessionRevoked');
-        sock.disconnect(true);
-      }
-    }
+    const rooms = ended.map((id) => `session:${id}`);
+    io.to(rooms).emit('sessionRevoked');
+    io.in(rooms).disconnectSockets(true);
   }
   return ended.length;
 }

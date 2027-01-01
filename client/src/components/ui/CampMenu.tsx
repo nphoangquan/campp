@@ -83,8 +83,6 @@ export function openMenuAt(el: HTMLElement, spec: MenuSpec, shift = false): void
   useMenuStore.getState().show(r.left, r.bottom + 4, spec, shift);
 }
 
-export const closeCampMenu = () => useMenuStore.getState().close();
-
 /** Window event (detail: username) that puts @username into the open channel's composer. */
 export const INSERT_MENTION_EVENT = 'camp:insert-mention';
 

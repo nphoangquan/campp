@@ -1,0 +1,70 @@
+# ============================================================
+# docker-compose.scale.yml — Chạy 2 server Camp song song (docs/scaling.md)
+#
+# Dùng cùng các file kia, sau docker-compose.prod.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.scale.yml up -d
+#
+# Redis chuyển sự kiện giữa hai server và giữ trạng thái chung (ai online, ai trong phòng thoại, các
+# giới hạn). Cần REDIS_PASSWORD trong shell hoặc .env cạnh file này (chữ và số).
+# Bỏ file này khỏi lệnh là quay về một server, không cần đổi gì khác.
+# ============================================================
+
+services:
+  redis:
+    image: redis:8-alpine
+    container_name: camp-redis
+    restart: unless-stopped
+    # noeviction: đầy bộ nhớ thì báo lỗi, không âm thầm xoá ai khỏi phòng thoại.
+    # appendonly: khởi động lại Redis không làm mất trạng thái (mất tối đa 1 giây cuối)
+    command:
+      - sh
+      - -c
+      - >-
+        exec redis-server --requirepass "$$REDIS_PASSWORD" --maxmemory 128mb --maxmemory-policy noeviction
+        --appendonly yes --appendfsync everysec --save ""
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?dat REDIS_PASSWORD (chu va so)}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    mem_limit: 256m
+    cpus: 0.5
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+  server:
+    environment: &redis-url
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  server2:
+    extends:
+      file: docker-compose.yml
+      service: server
+    image: nphoangquan/camp-server:1.0.0
+    container_name: camp-server-2
+    # nginx gọi tên "server" và nhận địa chỉ của cả hai
+    networks:
+      default:
+        aliases:
+          - server
+    ports: !reset []
+    environment: *redis-url
+    depends_on:
+      redis:
+        condition: service_healthy
+    mem_limit: 768m
+    cpus: 1
+    logging: *logging
+
+volumes:
+  redis-data:

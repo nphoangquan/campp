@@ -22,9 +22,6 @@ export interface LegalDoc {
   sections: Section[];
 }
 
-/** Shown as "Last updated"; keep in step with TERMS_VERSION on the server. */
-export const LEGAL_UPDATED = '2026-12-16';
-
 const privacyEn: LegalDoc = {
   title: 'Privacy Policy',
   updated: 'Last updated 16 December 2026',

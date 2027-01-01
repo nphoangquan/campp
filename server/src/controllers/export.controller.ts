@@ -6,9 +6,9 @@ import { DirectMessage } from '../models/DirectMessage';
 import { Channel } from '../models/Channel';
 import { Notification } from '../models/Notification';
 import { PlusOrder } from '../models/PlusOrder';
+import { hit } from '../utils/counters';
 
 /** One export per person every 10 minutes (it reads everything they ever wrote). */
-const lastExport = new Map<string, number>();
 const COOLDOWN_MS = 10 * 60_000;
 
 /**
@@ -19,12 +19,6 @@ const COOLDOWN_MS = 10 * 60_000;
  */
 export async function exportMyData(req: Request, res: Response): Promise<void> {
   const userId = req.user!.userId;
-  const last = lastExport.get(userId) ?? 0;
-  if (Date.now() - last < COOLDOWN_MS) {
-    const wait = Math.ceil((COOLDOWN_MS - (Date.now() - last)) / 60_000);
-    res.status(429).json({ error: `You just downloaded your data. You can do it again in ${wait} min.` });
-    return;
-  }
   try {
     const me = await User.findById(userId)
       .select(
@@ -37,7 +31,12 @@ export async function exportMyData(req: Request, res: Response): Promise<void> {
       res.status(404).json({ error: 'User not found' });
       return;
     }
-    lastExport.set(userId, Date.now());
+    const turn = await hit(`export:${userId}`, 1, COOLDOWN_MS);
+    if (!turn.ok) {
+      const wait = Math.ceil(turn.waitMs / 60_000);
+      res.status(429).json({ error: `You just downloaded your data. You can do it again in ${wait} min.` });
+      return;
+    }
 
     const servers = await Server.find({ 'members.userId': userId }).select('name ownerId members createdAt').lean();
     const serverInfo = servers.map((s) => {

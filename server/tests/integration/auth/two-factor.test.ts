@@ -97,6 +97,20 @@ describe('signing in', () => {
   });
 });
 
+describe('the same code sent twice at once', () => {
+  const bothAtOnce = async (code: string) => {
+    const { ticket } = (await request(app).post('/api/auth/login').send({ email: EMAIL, password: PASSWORD })).body;
+    const send = () => request(app).post('/api/auth/2fa/login').send({ ticket, code });
+    return (await Promise.all([send(), send()])).map((r) => r.status).sort();
+  };
+
+  it('signs in once, with an app code or a backup code', async () => {
+    await User.updateOne({ email: EMAIL }, { $unset: { twoFactorLastStep: 1 } });
+    expect(await bothAtOnce(nextCode())).toEqual([200, 400]);
+    expect(await bothAtOnce(backupCodes[2])).toEqual([200, 400]);
+  });
+});
+
 describe('turning it off', () => {
   it('needs a code, then sign-in goes back to password only', async () => {
     expect((await request(app).post('/api/auth/2fa/disable').set(authed()).send({ code: '111111' })).status).toBe(400);

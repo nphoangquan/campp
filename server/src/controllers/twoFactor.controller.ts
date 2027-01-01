@@ -79,19 +79,28 @@ async function useCode(userId: string, code: string): Promise<'ok' | 'bad' | 'of
   const user = await User.findById(userId).select(SECRET_FIELDS);
   if (!user?.twoFactorEnabled || !user.twoFactorSecret) return 'off';
   const key = `2fa:${userId}`;
-  if (!takeTry(key, MAX_TRIES)) return 'locked';
+  if (!(await takeTry(key, MAX_TRIES))) return 'locked';
   const step = verifyTotp(code, user.twoFactorSecret, user.twoFactorLastStep ?? -1);
   if (step !== null) {
-    user.twoFactorLastStep = step;
-    await user.save();
-    clearTries(key);
+    // only if no one else used a code meanwhile: the same code sent twice at once signs in once
+    const used = await User.updateOne(
+      { _id: userId, twoFactorLastStep: user.twoFactorLastStep ?? null },
+      { $set: { twoFactorLastStep: step } }
+    );
+    if (!used.modifiedCount) return 'bad';
+    await clearTries(key);
     return 'ok';
   }
   const i = findBackupCode(code, user.twoFactorBackupCodes ?? []);
   if (i >= 0) {
-    user.twoFactorBackupCodes!.splice(i, 1); // each backup code works once
-    await user.save();
-    clearTries(key);
+    // each backup code works once, also when sent twice at once
+    const spent = user.twoFactorBackupCodes![i];
+    const used = await User.updateOne(
+      { _id: userId, twoFactorBackupCodes: spent },
+      { $pull: { twoFactorBackupCodes: spent } }
+    );
+    if (!used.modifiedCount) return 'bad';
+    await clearTries(key);
     return 'ok';
   }
   return 'bad';

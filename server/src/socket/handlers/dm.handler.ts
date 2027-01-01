@@ -7,6 +7,7 @@ import { previewText, sendPush } from '../../services/push';
 import { dmRefusal } from '../../utils/privacy';
 import { contentRefusal } from '../../utils/plus';
 import { announceDM } from '../announce';
+import { toggleReactionOn } from '../../utils/reactions';
 
 export function registerDMHandlers(io: Server, socket: Socket, userId: string): void {
   // Only the two people in a conversation get its live messages.
@@ -43,33 +44,28 @@ export function registerDMHandlers(io: Server, socket: Socket, userId: string): 
           return;
         }
 
-        const existing = message.reactions.find((r) => r.emoji === emoji);
         // taking your own reaction back is always allowed, even after Plus ends
-        const removing = !!existing?.users.some((u) => u.toString() === userId);
+        const removing = message.reactions.some(
+          (r) => r.emoji === emoji && r.users.some((u) => u.toString() === userId)
+        );
         const notAllowed = emoji.startsWith('<') && !removing ? await contentRefusal(userId, emoji, null) : null;
         if (notAllowed) {
           callback?.({ success: false, ...notAllowed });
           return;
         }
-        if (existing) {
-          const i = existing.users.findIndex((u) => u.toString() === userId);
-          if (i >= 0) existing.users.splice(i, 1);
-          else existing.users.push(userId as any);
-          if (existing.users.length === 0) message.reactions = message.reactions.filter((r) => r.emoji !== emoji);
-        } else {
-          if (message.reactions.length >= 20) {
-            callback?.({ success: false, error: 'This message has too many reactions' });
-            return;
-          }
-          message.reactions.push({ emoji, users: [userId as any] });
+        const result = await toggleReactionOn(DirectMessage, message._id, userId, emoji);
+        if (!result || result === 'full') {
+          callback?.({
+            success: false,
+            error: result ? 'This message has too many reactions' : 'Message not found',
+          });
+          return;
         }
-        message.markModified('reactions');
-        await message.save();
 
         io.to(`dm:${message.conversationId}`).emit('dmReactionUpdated', {
           messageId: String(message._id),
           conversationId: String(message.conversationId),
-          reactions: message.reactions.map((r) => ({ emoji: r.emoji, users: r.users.map(String) })),
+          reactions: result.reactions,
         });
         callback?.({ success: true });
       } catch (error) {
@@ -94,7 +90,7 @@ export function registerDMHandlers(io: Server, socket: Socket, userId: string): 
       callback?: (res: { success: boolean; message?: unknown; error?: string }) => void
     ) => {
       try {
-        const tooFast = sendWait(`dm:${userId}`);
+        const tooFast = await sendWait(`dm:${userId}`);
         if (tooFast) {
           callback?.({ success: false, error: slowDownMessage(tooFast), retryAfter: tooFast, tooFast: true } as never);
           return;

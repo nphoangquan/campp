@@ -44,6 +44,12 @@ describe('checkProductionEnv', () => {
     expect(problems.every((p) => /example value/.test(p))).toBe(true);
   });
 
+  it('rejects the example MongoDB password', () => {
+    const uri = (pass: string) => `mongodb://camp:${pass}@mongo:27017/campp?authSource=admin`;
+    expect(checkProductionEnv({ ...base, MONGODB_URI: uri('CHANGE_ME_MONGO_PASSWORD') }).problems).toHaveLength(1);
+    expect(checkProductionEnv({ ...base, MONGODB_URI: uri('0f3a9c') }).problems).toEqual([]);
+  });
+
   it('rejects the same secret used twice', () => {
     const { problems } = checkProductionEnv({ ...base, JWT_REFRESH_SECRET: base.JWT_ACCESS_SECRET });
     expect(problems).toContain('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be different.');

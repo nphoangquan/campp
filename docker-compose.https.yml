@@ -1,0 +1,48 @@
+# ============================================================
+# docker-compose.https.yml — HTTPS (docs/deploy.md)
+#
+# Dùng cùng hai file kia:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.https.yml up -d
+#
+# Caddy đứng trước nginx: tự xin và gia hạn chứng chỉ Let's Encrypt, bật HTTP/2 và HTTP/3,
+# chuyển http sang https. Địa chỉ lấy từ CLIENT_URL (https://tenmien), nên compose phải đọc được
+# biến này: đặt trong shell hoặc .env cạnh file này. Thêm một proxy nên TRUST_PROXY=2.
+# ============================================================
+
+services:
+  client:
+    # Chỉ Caddy mở cổng ra ngoài: vào thẳng nginx là bỏ qua HTTPS và giả được địa chỉ IP
+    ports: !reset []
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: camp-caddy
+    restart: unless-stopped
+    command:
+      - caddy
+      - reverse-proxy
+      - --from
+      - ${CLIENT_URL:?dat CLIENT_URL=https://tenmien}
+      - --to
+      - client:80
+      - --header-down
+      - 'Strict-Transport-Security: max-age=15552000'
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp' # HTTP/3
+    volumes:
+      # Giữ chứng chỉ qua các lần chạy lại; mất nó thì phải xin lại và dễ chạm giới hạn Let's Encrypt
+      - caddy-data:/data
+    depends_on:
+      - client
+    mem_limit: 128m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: '5m'
+        max-file: '3'
+
+volumes:
+  caddy-data:

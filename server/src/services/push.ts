@@ -5,6 +5,7 @@ import { getIO } from '../socket';
 import { User } from '../models/User';
 import { inQuietHours } from '../utils/notifyPrefs';
 import { assertPublicHost, publicHttpsAgent } from '../utils/publicFetch';
+import { isConnected } from '../socket/cluster';
 
 /**
  * Web push for mentions and DMs, to devices that turned it on. Only sent to people with no Camp
@@ -27,7 +28,6 @@ export function initPush(): void {
   }
 }
 
-export const pushEnabled = (): boolean => configured;
 export const pushPublicKey = (): string | null => (configured ? env.VAPID_PUBLIC_KEY! : null);
 
 export interface PushPayload {
@@ -51,19 +51,14 @@ export function previewText(content: string, fallback = 'Sent an attachment'): s
   return text.length > 140 ? `${text.slice(0, 139)}…` : text;
 }
 
-async function isConnected(userId: string): Promise<boolean> {
-  const io = getIO();
-  if (!io) return false;
-  const sockets = await io.in(`user:${userId}`).fetchSockets();
-  return sockets.length > 0;
-}
-
 /** Sends to every device of these users who isn't currently connected. Never throws. */
 export async function sendPush(userIds: string[], payload: PushPayload): Promise<void> {
   if (!configured || userIds.length === 0) return;
   try {
-    const away: string[] = [];
-    for (const id of new Set(userIds)) if (!(await isConnected(id))) away.push(id);
+    const io = getIO();
+    const ids = [...new Set(userIds)];
+    const here = await Promise.all(ids.map((id) => !!io && isConnected(io, id)));
+    const away = ids.filter((_, i) => !here[i]);
     if (!away.length) return;
     // quiet hours: nothing buzzes (the inbox still has it in the morning)
     const quiet = new Set(

@@ -6,6 +6,8 @@ import { Role } from '../models/Role';
 import { Channel } from '../models/Channel';
 import { Message } from '../models/Message';
 import { AuditLog } from '../models/AuditLog';
+import { User } from '../models/User';
+import { checkRaid } from '../utils/safety';
 import { getMemberAccess, notifyPermissionsChanged } from '../utils/memberPermissions';
 import { Permissions } from '../utils/permissions';
 import { announceMessage } from '../socket/announce';
@@ -186,11 +188,41 @@ export async function acceptRules(req: Request, res: Response): Promise<void> {
   }
 }
 
+/** Makes someone a member; null when they already are (two clicks at once add one). */
+export async function addMember(
+  serverId: mongoose.Types.ObjectId,
+  userId: string,
+  joinedVia: NonNullable<IServer['members'][number]['joinedVia']>
+) {
+  const server = await Server.findOneAndUpdate(
+    { _id: serverId, 'members.userId': { $ne: userId } },
+    {
+      $push: {
+        members: {
+          userId,
+          role: 'member',
+          customRoleIds: [],
+          joinedAt: new Date(),
+          nickname: '',
+          mutedUntil: null,
+          joinedVia,
+        },
+      },
+    },
+    { returnDocument: 'after' }
+  );
+  if (!server) return null;
+  await User.findByIdAndUpdate(userId, { $addToSet: { servers: serverId } });
+  void announceJoin(serverId, userId);
+  void checkRaid(serverId);
+  return server;
+}
+
 /**
  * After someone joins: a "joined" line in the system channel, if the server set one.
  * Fire-and-forget; a failure here never blocks the join.
  */
-export async function announceJoin(serverId: mongoose.Types.ObjectId | string, userId: string): Promise<void> {
+async function announceJoin(serverId: mongoose.Types.ObjectId | string, userId: string): Promise<void> {
   try {
     const server = await Server.findById(serverId).select('onboarding');
     const channelId = server?.onboarding?.systemChannelId;

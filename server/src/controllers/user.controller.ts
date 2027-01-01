@@ -85,7 +85,7 @@ export async function updatePassword(req: Request, res: Response): Promise<void>
     }
 
     const key = `password:${userId}`;
-    if (!takeTry(key, 10)) {
+    if (!(await takeTry(key, 10))) {
       res.status(429).json({ error: TOO_MANY_TRIES });
       return;
     }
@@ -94,7 +94,7 @@ export async function updatePassword(req: Request, res: Response): Promise<void>
       res.status(401).json({ error: 'Current password is incorrect' });
       return;
     }
-    clearTries(key);
+    await clearTries(key);
 
     const passwordHash = await bcrypt.hash(result.data.newPassword, 12);
     await User.findByIdAndUpdate(userId, {
@@ -156,19 +156,6 @@ export async function toggleMuteServer(req: Request, res: Response): Promise<voi
   } catch (error) {
     console.error('Toggle mute server error:', error);
     res.status(500).json({ error: 'Failed to update notification settings' });
-  }
-}
-
-export async function getMutedServers(req: Request, res: Response): Promise<void> {
-  const userId = req.user!.userId;
-
-  try {
-    const user = await User.findById(userId).select('mutedServers').lean();
-    const mutedServers = (user?.mutedServers ?? []).map((id: mongoose.Types.ObjectId) => id.toString());
-    res.json({ mutedServers });
-  } catch (error) {
-    console.error('Get muted servers error:', error);
-    res.status(500).json({ error: 'Failed to load settings' });
   }
 }
 

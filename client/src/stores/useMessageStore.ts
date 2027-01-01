@@ -36,7 +36,6 @@ interface MessageState {
   clear: () => void;
   clearChannel: (channelId: string) => void;
   getMessagesForChannel: (channelId: string | null) => Message[];
-  getHasMoreForChannel: (channelId: string | null) => boolean;
   hasCachedMessages: (channelId: string) => boolean;
 }
 
@@ -246,11 +245,6 @@ export const useMessageStore = create<MessageState>((set, get) => ({
   getMessagesForChannel: (channelId) => {
     if (!channelId) return [];
     return get().messageCache[channelId]?.messages ?? [];
-  },
-
-  getHasMoreForChannel: (channelId) => {
-    if (!channelId) return true;
-    return get().messageCache[channelId]?.hasMore ?? true;
   },
 
   hasCachedMessages: (channelId) => {

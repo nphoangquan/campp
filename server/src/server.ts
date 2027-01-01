@@ -15,13 +15,15 @@ import { initSocket } from './socket';
 import { User } from './models/User';
 import { markShuttingDown } from './utils/lifecycle';
 import { startEventNotices } from './controllers/event.controller';
+import { connectRedis } from './config/redis';
+import { startHeartbeat } from './socket/cluster';
 import { startVoiceSpeakSweep } from './socket/handlers/voice.handler';
 
 /** How long a shutdown may take before the process is stopped anyway. */
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 async function main() {
-  await connectDatabase();
+  await Promise.all([connectDatabase(), connectRedis()]);
   // once: moderator roles made before Move/Deafen Members existed get them (voice moderation)
   await Role.collection
     .updateMany(
@@ -32,11 +34,6 @@ async function main() {
       }
     )
     .catch((e) => console.error('Role migration error:', e));
-
-  // Nobody is connected yet: people left "online" by a crash would look online until they came back
-  await User.updateMany({ status: { $in: ['online', 'idle', 'dnd'] } }, { status: 'offline' }).catch((e) =>
-    console.error('Presence reset error:', e)
-  );
 
   const httpServer = createServer(app);
 
@@ -50,6 +47,14 @@ async function main() {
   });
 
   initSocket(io);
+  const cluster = await startHeartbeat(io);
+  // Nobody is connected yet: people left "online" by a crash would look online until they came back.
+  // With other servers running, they notice a crash themselves.
+  if (cluster.alone) {
+    await User.updateMany({ status: { $in: ['online', 'idle', 'dnd'] } }, { status: 'offline' }).catch((e) =>
+      console.error('Presence reset error:', e)
+    );
+  }
   // "Starting now" notices for scheduled events
   const eventTimer = startEventNotices();
   // mutes in voice lift when they run out (text checks the date on every message)
@@ -91,6 +96,7 @@ async function main() {
       if (err && (err as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING') {
         console.error('Error closing the HTTP server:', err);
       }
+      await cluster.stop();
       try {
         await mongoose.disconnect();
       } catch (dbErr) {

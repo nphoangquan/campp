@@ -2,7 +2,9 @@ import { Role } from '../models/Role';
 import type { IServer, MemberRole } from '../models/Server';
 import type { IChannel } from '../models/Channel';
 import { ALL_PERMISSIONS, Permissions, hasPermission } from './permissions';
+import type { Server as SocketServer } from 'socket.io';
 import { getIO } from '../socket';
+import { onEveryNode } from '../socket/everyNode';
 
 /** Base role order, highest last. The owner sits above all of them. */
 export const ROLE_RANK: Record<MemberRole, number> = { member: 1, moderator: 2, admin: 3 };
@@ -210,23 +212,47 @@ export function notifyPermissionsChanged(serverId: unknown, channelId?: string):
   void import('../socket/handlers/voice.handler')
     .then(({ refreshVoiceSpeak }) => refreshVoiceSpeak(io, String(serverId)))
     .catch((err) => console.error('Voice speak refresh error:', err));
-  void (async () => {
-    const { Server } = await import('../models/Server');
-    const { Channel } = await import('../models/Channel');
-    const server = await Server.findById(String(serverId));
-    if (!server) return;
-    const channels = await Channel.find(channelId ? { _id: channelId } : { serverId: server._id }).select(
-      'permissionOverrides'
-    );
-    const roles = await loadRoles(server._id);
-    for (const ch of channels) {
-      const room = `channel:${String(ch._id)}`;
-      for (const sock of await io.in(room).fetchSockets()) {
-        const uid = (sock.data as { userId?: string })?.userId;
-        if (uid && !canViewChannel(accessFrom(server, roles, uid), ch)) sock.leave(room);
-      }
+  leaveHiddenChannels(String(serverId), channelId ?? '');
+}
+
+const leaveHiddenChannels = onEveryNode('leaveHiddenChannels', checkRooms);
+
+/** Takes people connected to this server out of the live rooms of a server or channels they can't see any more. */
+export async function checkRooms(io: SocketServer, serverId: string, channelId: string): Promise<void> {
+  const { Server } = await import('../models/Server');
+  const { Channel } = await import('../models/Channel');
+  const server = await Server.findById(serverId);
+  const members = new Set(server?.members.map((m) => String(m.userId)));
+  for (const id of [...(io.sockets.adapter.rooms.get(`server:${serverId}`) ?? [])]) {
+    const sock = io.sockets.sockets.get(id);
+    if (!sock || members.has(String(sock.data.userId))) continue;
+    sock.leave(`server:${serverId}`);
+    sock.emit('removedFromServer', { serverId, reason: server ? 'left' : 'deleted' });
+  }
+  if (!server) return;
+  const channels = await Channel.find(channelId ? { _id: channelId } : { serverId }).select('permissionOverrides');
+  const roles = await loadRoles(server._id);
+  for (const ch of channels) {
+    const room = `channel:${String(ch._id)}`;
+    for (const id of [...(io.sockets.adapter.rooms.get(room) ?? [])]) {
+      const sock = io.sockets.sockets.get(id);
+      if (sock && !canViewChannel(accessFrom(server, roles, String(sock.data.userId)), ch)) sock.leave(room);
     }
-  })().catch((err) => console.error('Permission refresh error:', err));
+  }
+}
+
+/**
+ * Ends these memberships. Raises the version, because others may be about to save a change to
+ * "member number 5": without it that change would land on whoever has moved into that place.
+ */
+export async function takeOutMembers(serverId: unknown, userIds: string[]): Promise<void> {
+  const { Server } = await import('../models/Server');
+  const { User } = await import('../models/User');
+  await Server.updateOne(
+    { _id: String(serverId) },
+    { $pull: { members: { userId: { $in: userIds } } }, $inc: { __v: 1 } }
+  );
+  await User.updateMany({ _id: { $in: userIds } }, { $pull: { servers: serverId } });
 }
 
 export type RemovalReason = 'left' | 'kicked' | 'banned' | 'deleted';
@@ -250,7 +276,7 @@ export function removeFromServerRooms(
   const sid = String(serverId);
   const gone = new Set(userIds.map(String));
   void import('../socket/handlers/voice.handler')
-    .then(({ dropFromVoice }) => dropFromVoice(io, 'removed', (server, u) => server === sid && gone.has(u.userId)))
+    .then(({ dropFromVoice }) => dropFromVoice(io, 'removed', (e) => e.serverId === sid && gone.has(e.userId)))
     .catch((err) => console.error('Voice removal error:', err));
   void (async () => {
     const { Channel } = await import('../models/Channel');
@@ -258,10 +284,7 @@ export function removeFromServerRooms(
       (c) => `channel:${String(c._id)}`
     );
     for (const uid of userIds.map(String)) {
-      for (const sock of await io.in(`user:${uid}`).fetchSockets()) {
-        sock.leave(`server:${sid}`);
-        for (const room of channelRooms) sock.leave(room);
-      }
+      io.in(`user:${uid}`).socketsLeave([`server:${sid}`, ...channelRooms]);
       io.to(`user:${uid}`).emit('removedFromServer', { serverId: sid, reason, serverName });
     }
   })().catch((err) => console.error('Room cleanup error:', err));

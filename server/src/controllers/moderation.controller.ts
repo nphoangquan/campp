@@ -1,6 +1,5 @@
 import { Request, Response } from 'express';
 import { Server } from '../models/Server';
-import { User } from '../models/User';
 import { Ban } from '../models/Ban';
 import { AuditLog } from '../models/AuditLog';
 import {
@@ -9,6 +8,7 @@ import {
   outranks,
   Permissions,
   removeFromServerRooms,
+  takeOutMembers,
 } from '../utils/memberPermissions';
 import { beforeFilter } from '../utils/paging';
 
@@ -47,10 +47,7 @@ export async function kickMember(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    server.members = server.members.filter((m) => m.userId.toString() !== memberId);
-    await server.save();
-
-    await User.findByIdAndUpdate(memberId, { $pull: { servers: serverId } });
+    await takeOutMembers(serverId, [memberId]);
 
     await AuditLog.create({
       serverId,
@@ -110,10 +107,7 @@ export async function banMember(req: Request, res: Response): Promise<void> {
       reason: reason || '',
     });
 
-    server.members = server.members.filter((m) => m.userId.toString() !== memberId);
-    await server.save();
-
-    await User.findByIdAndUpdate(memberId, { $pull: { servers: serverId } });
+    await takeOutMembers(serverId, [memberId]);
 
     await AuditLog.create({
       serverId,

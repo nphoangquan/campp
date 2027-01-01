@@ -29,7 +29,8 @@ jest.mock('../../../src/utils/memberPermissions', () => ({
 }));
 
 import type { Server, Socket } from 'socket.io';
-import { registerVoiceHandlers, type VoiceUser } from '../../../src/socket/handlers/voice.handler';
+import { registerVoiceHandlers } from '../../../src/socket/handlers/voice.handler';
+import type { VoiceUser } from '../../../src/socket/voiceStore';
 
 type Reply = { success: boolean; users?: VoiceUser[]; error?: string };
 const io = { to: () => ({ emit: () => {} }) } as unknown as Server;

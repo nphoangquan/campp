@@ -1,6 +1,6 @@
 import apiClient from './client';
 import { dedupe } from './dedupe';
-import type { Message, Attachment, Reaction } from '../../types';
+import type { Message, Attachment } from '../../types';
 
 export const messageApi = {
   getMessages: (channelId: string, before?: string): Promise<{ messages: Message[] }> =>
@@ -47,11 +47,6 @@ export const messageApi = {
 
   deleteMessage: async (messageId: string): Promise<void> => {
     await apiClient.delete(`/channels/messages/${messageId}`);
-  },
-
-  toggleReaction: async (messageId: string, emoji: string): Promise<{ reactions: Reaction[]; channelId: string }> => {
-    const res = await apiClient.post(`/channels/messages/${messageId}/reactions`, { emoji });
-    return res.data;
   },
 
   togglePin: async (messageId: string): Promise<{ message: Message }> => {

@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { Notification } from '../models/Notification';
 import { User } from '../models/User';
-import { Server as ServerModel } from '../models/Server';
+import { Server as ServerModel, type IServer } from '../models/Server';
 import { Channel } from '../models/Channel';
 import { usersWhoCanView } from '../utils/memberPermissions';
 import { Role } from '../models/Role';
@@ -12,6 +12,7 @@ import { Permissions } from '../utils/permissions';
 import type { IChannel } from '../models/Channel';
 import { getIO } from '../socket';
 import { inQuietHours, levelFor, matchKeyword, suppressesEveryone } from '../utils/notifyPrefs';
+import { hit } from '../utils/counters';
 
 export interface ResolvedMentions {
   mentionIds: mongoose.Types.ObjectId[];
@@ -40,7 +41,9 @@ export async function resolveMentions(
     }
   }
 
-  const server = await ServerModel.findById(serverId);
+  // most messages mention no group: then the member list isn't needed
+  const toGroup = roleNames.length > 0 || hasEveryone || hasHere;
+  const server = toGroup ? await ServerModel.findById(serverId).select('members').lean() : null;
   if (server) {
     for (const roleName of roleNames) {
       const role = await Role.findOne({
@@ -50,7 +53,7 @@ export async function resolveMentions(
       if (role && !role.isSystemRole) {
         for (const m of server.members) {
           const uid = m.userId.toString();
-          const hasRole = m.customRoleIds.some((id: mongoose.Types.ObjectId) => id.toString() === role._id.toString());
+          const hasRole = m.customRoleIds?.some((id: mongoose.Types.ObjectId) => id.toString() === role._id.toString());
           if (hasRole && uid !== authorId && !mentionSet.has(uid)) {
             mentionIds.push(m.userId);
             mentionSet.add(uid);
@@ -99,7 +102,7 @@ export async function createMentionNotifications(
   const authorObjId = new mongoose.Types.ObjectId(authorId);
 
   const [mServer, mChannel] = await Promise.all([
-    ServerModel.findById(serverId),
+    ServerModel.findById(serverId).lean<IServer>(),
     Channel.findById(channelId).select('permissionOverrides name serverId'),
   ]);
   const all = [...resolved.mentionIds, ...resolved.everyoneIds, ...resolved.hereIds].map(String);
@@ -219,9 +222,6 @@ export async function createMentionNotifications(
   for (const [title, ids] of byTitle) await sendPush(ids, { title, body, url, tag: `channel:${channelId}` });
 }
 
-/** One reaction notice per person, message and emoji a minute (toggling doesn't spam). */
-const recentReactions = new Map<string, number>();
-
 /**
  * Someone reacted to a message: tell its author (a live notice only, no inbox entry or push),
  * unless it's their own reaction, the server/channel is set to "nothing" for them, they can't
@@ -235,12 +235,8 @@ export async function notifyReaction(
   try {
     const authorId = String(message.authorId);
     if (!message.serverId || authorId === reactorId) return;
-    const key = `${String(message._id)}:${reactorId}:${emoji}`;
-    const now = Date.now();
-    if ((recentReactions.get(key) ?? 0) > now - 60_000) return;
-    recentReactions.set(key, now);
-    if (recentReactions.size > 5000)
-      for (const [k, t] of recentReactions) if (t < now - 60_000) recentReactions.delete(k);
+    // one notice per person, message and emoji a minute (toggling doesn't spam)
+    if (!(await hit(`react:${String(message._id)}:${reactorId}:${emoji}`, 1, 60_000)).ok) return;
 
     const [server, channel, author, reactor] = await Promise.all([
       ServerModel.findById(message.serverId),

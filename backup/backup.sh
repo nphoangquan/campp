@@ -27,8 +27,6 @@ backup_once() {
   log "dumping the database"
   mongodump --uri="$MONGODB_URI" --gzip --archive="$db.tmp" --quiet || return 1
   gzip -t "$db.tmp" || return 1
-  mv "$db.tmp" "$db" || return 1
-  log "database ok: $(du -h "$db" | cut -f1)"
 
   if [ -d /uploads ] && [ -n "$(ls -A /uploads 2>/dev/null)" ]; then
     tar -czf "$up.tmp" -C /uploads . || return 1
@@ -37,9 +35,13 @@ backup_once() {
     log "uploads ok: $(du -h "$up" | cut -f1)"
   fi
 
+  # last: this file marks the day as done, so a failed uploads copy above is tried again
+  mv "$db.tmp" "$db" || return 1
+  log "database ok: $(du -h "$db" | cut -f1)"
+
   # newest KEEP days stay; date-named files sort by age
   for prefix in camp uploads; do
-    ls -1 "$DIR"/"$prefix"-*.gz 2>/dev/null | sort -r | tail -n +"$((KEEP + 1))" | while read -r old; do
+    { ls -1 "$DIR"/"$prefix"-*.gz 2>/dev/null || true; } | sort -r | tail -n +"$((KEEP + 1))" | while read -r old; do
       rm -f "$old" && log "removed $(basename "$old")"
     done
   done

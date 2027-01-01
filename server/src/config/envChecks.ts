@@ -11,11 +11,12 @@ export interface ProductionEnv {
   JWT_ACCESS_SECRET: string;
   JWT_REFRESH_SECRET: string;
   CLIENT_URL: string;
+  MONGODB_URI?: string;
   PAYMENT_SANDBOX?: boolean;
 }
 
 /**
- * Problems stop a production server from starting (weak, placeholder or shared JWT secrets);
+ * Problems stop a production server from starting (weak, placeholder or shared secrets);
  * warnings are printed but allowed (a localhost CLIENT_URL is normal when running Docker locally).
  */
 export function checkProductionEnv(env: ProductionEnv): { problems: string[]; warnings: string[] } {
@@ -33,6 +34,9 @@ export function checkProductionEnv(env: ProductionEnv): { problems: string[]; wa
   }
   if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
     problems.push('JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be different.');
+  }
+  if (/change_me/i.test(env.MONGODB_URI ?? '')) {
+    problems.push('MONGODB_URI still has the example password; use a random one (also in MONGO_INITDB_ROOT_PASSWORD).');
   }
   if (/localhost|127\.0\.0\.1/.test(env.CLIENT_URL)) {
     warnings.push(

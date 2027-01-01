@@ -6,7 +6,7 @@
 
 jest.mock('../../../src/models/User', () => ({
   User: {
-    findByIdAndUpdate: jest.fn(() => Promise.resolve()),
+    updateOne: jest.fn(() => Promise.resolve({ modifiedCount: 1 })),
     findById: jest.fn(() => ({
       select: () => ({ lean: () => Promise.resolve({ servers: ['s1'], friends: ['f1', 'u1'] }) }),
     })),
@@ -16,15 +16,15 @@ jest.mock('../../../src/models/Conversation', () => ({
   Conversation: { find: jest.fn(() => ({ distinct: () => Promise.resolve(['u1', 'd1', 'f1']) })) },
 }));
 
-import type { Server, Socket } from 'socket.io';
+import type { Server } from 'socket.io';
 import { User } from '../../../src/models/User';
 import { handlePresenceDisconnect, presenceRooms } from '../../../src/socket/handlers/presence.handler';
 
 function fakes(stillConnected: number) {
   const emit = jest.fn();
   const to = jest.fn(() => ({ emit }));
-  const io = { in: jest.fn(() => ({ fetchSockets: () => Promise.resolve(new Array(stillConnected).fill({})) })) };
-  return { io: io as unknown as Server, socket: { to } as unknown as Socket, emit, to };
+  const rooms = new Map([['user:u1', new Set(Array.from({ length: stillConnected }, (_, i) => `tab${i}`))]]);
+  return { io: { to, sockets: { adapter: { rooms } } } as unknown as Server, emit, to };
 }
 
 describe('presence', () => {
@@ -35,16 +35,16 @@ describe('presence', () => {
   });
 
   it('stays online while another connection is open', async () => {
-    const { io, socket, emit } = fakes(1);
-    await handlePresenceDisconnect(io, socket, 'u1');
-    expect(User.findByIdAndUpdate).not.toHaveBeenCalled();
+    const { io, emit } = fakes(1);
+    await handlePresenceDisconnect(io, 'u1');
+    expect(User.updateOne).not.toHaveBeenCalled();
     expect(emit).not.toHaveBeenCalled();
   });
 
   it('goes offline when the last connection closes, to those rooms', async () => {
-    const { io, socket, emit, to } = fakes(0);
-    await handlePresenceDisconnect(io, socket, 'u1');
-    expect(User.findByIdAndUpdate).toHaveBeenCalledWith('u1', { status: 'offline' });
+    const { io, emit, to } = fakes(0);
+    await handlePresenceDisconnect(io, 'u1');
+    expect(User.updateOne).toHaveBeenCalledWith({ _id: 'u1', status: { $ne: 'offline' } }, { status: 'offline' });
     expect(to).toHaveBeenCalledWith(expect.arrayContaining(['server:s1', 'user:f1', 'user:d1']));
     expect(emit).toHaveBeenCalledWith('userStatusChanged', { userId: 'u1', status: 'offline' });
   });

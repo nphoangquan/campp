@@ -1,10 +1,10 @@
 import mongoose from 'mongoose';
+import { redis } from '../config/redis';
 
 /** Set once a shutdown starts, so /api/health reports 503 and load balancers stop sending traffic. */
 let shuttingDown = false;
 const startedAt = Date.now();
 
-export const isShuttingDown = () => shuttingDown;
 export const markShuttingDown = () => {
   shuttingDown = true;
 };
@@ -16,6 +16,8 @@ export function healthReport() {
     ok: !shuttingDown && dbConnected,
     status: shuttingDown ? 'shutting-down' : dbConnected ? 'ok' : 'degraded',
     db: dbConnected ? 'connected' : 'disconnected',
+    // told, but not unhealthy: every server would go down with it while chat still works without
+    redis: !redis ? 'off' : redis.isReady ? 'connected' : 'disconnected',
     uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
   };
 }

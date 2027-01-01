@@ -1,3 +1,4 @@
+import os from 'os';
 import sharp from 'sharp';
 import { Message } from '../models/Message';
 import { DirectMessage } from '../models/DirectMessage';
@@ -9,9 +10,25 @@ import { Upload, type IUploadVariant } from '../models/Upload';
 import type { KindRule } from '../config/uploadKinds';
 import type { Sniffed } from '../utils/sniff';
 import { INLINE_EXT, newKey, storage } from './storage';
+import { myTurn } from '../utils/counters';
 
 /** Pictures bigger than this many pixels are refused (decompression bombs). */
 const MAX_PIXELS = 50_000_000;
+
+// sharp counts the machine's cores, not the container's share; every extra thread costs memory
+sharp.concurrency(os.availableParallelism());
+
+let last: Promise<unknown> = Promise.resolve();
+/**
+ * One file at a time: a big photo takes hundreds of MB while it is re-encoded, so a few at once
+ * would run the server out of memory and take everyone offline.
+ * shortcut: one line for the whole server, move to a worker when people wait long for uploads
+ */
+function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  const run = last.then(job);
+  last = run.catch(() => undefined);
+  return run;
+}
 
 export class MediaError extends Error {
   constructor(
@@ -46,11 +63,19 @@ async function webpVariant(folder: string, pipeline: Sharp): Promise<IUploadVari
   return { ...saved, width: info.width, height: info.pageHeight ?? info.height, size: data.length };
 }
 
+/** `raw` may be a function, so the bytes are only read into memory when the file's turn comes. */
+export const processFile = (
+  raw: Buffer | (() => Promise<Buffer>),
+  rule: KindRule,
+  sniffed: Sniffed,
+  name: string
+): Promise<Processed> => inTurn(async () => clean(typeof raw === 'function' ? await raw() : raw, rule, sniffed, name));
+
 /**
  * Turn a checked upload into what's served. Pictures are always re-encoded, which drops
  * EXIF (camera, GPS position), fixes rotation and catches files that only pretend to be images.
  */
-export async function processFile(raw: Buffer, rule: KindRule, sniffed: Sniffed, name: string): Promise<Processed> {
+async function clean(raw: Buffer, rule: KindRule, sniffed: Sniffed, name: string): Promise<Processed> {
   const folder = rule.folder;
   if (sniffed.kind !== 'image' || !rule.image) {
     // video, audio, documents: stored as they came; anything a browser shouldn't render inline downloads
@@ -255,13 +280,14 @@ export async function releaseUploads(urls: string[]): Promise<void> {
 }
 
 export function startUploadCleanup(): NodeJS.Timeout {
-  const t = setInterval(
-    () =>
-      void cleanupPendingUploads()
-        .then(() => cleanupUnusedUploads())
-        .catch((e) => console.error('Upload cleanup error:', e)),
-    15 * 60_000
-  );
+  const every = 15 * 60_000;
+  const t = setInterval(() => {
+    void (async () => {
+      if (!(await myTurn('uploads', every))) return;
+      await cleanupPendingUploads();
+      await cleanupUnusedUploads();
+    })().catch((e) => console.error('Upload cleanup error:', e));
+  }, every);
   t.unref();
   return t;
 }

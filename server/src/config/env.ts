@@ -13,6 +13,8 @@ const envSchema = z.object({
   JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
   JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
   CLIENT_URL: z.string().default('http://localhost:5173'),
+  /** Needed to run more than one server (docs/scaling.md); unset = one server, state kept in memory */
+  REDIS_URL: z.string().optional(),
   /** How many proxies sit in front of the API (see utils/lifecycle.ts parseTrustProxy). */
   TRUST_PROXY: z.string().optional(),
   /**

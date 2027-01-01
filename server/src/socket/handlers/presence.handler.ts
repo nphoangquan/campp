@@ -1,6 +1,7 @@
 import { Server, Socket } from 'socket.io';
 import { Conversation } from '../../models/Conversation';
 import { User } from '../../models/User';
+import { isConnected, noteConnection, showOffline } from '../cluster';
 
 export function registerPresenceHandlers(io: Server, socket: Socket, userId: string): void {
   // Typing indicators
@@ -47,6 +48,9 @@ export async function presenceRooms(userId: string): Promise<string[]> {
 }
 
 export async function handlePresenceConnect(io: Server, socket: Socket, userId: string): Promise<void> {
+  // before any wait: a tab closed meanwhile must not join after it has left
+  socket.join(`user:${userId}`);
+  await noteConnection(io, userId);
   const user = await User.findById(userId).catch(() => null);
   const isInvisible = user?.invisibleMode === true;
 
@@ -64,18 +68,16 @@ export async function handlePresenceConnect(io: Server, socket: Socket, userId: 
     socket.emit('initialStatus', { status });
   }
 
-  socket.join(`user:${userId}`);
-  if (user?.servers) {
+  if (user?.servers && !socket.disconnected) {
     for (const serverId of user.servers) {
       socket.join(`server:${serverId}`);
     }
   }
 }
 
-export async function handlePresenceDisconnect(io: Server, socket: Socket, userId: string): Promise<void> {
+export async function handlePresenceDisconnect(io: Server, userId: string): Promise<void> {
   // still connected elsewhere (another tab, or a reload that reconnected first): stay as you are
-  if ((await io.in(`user:${userId}`).fetchSockets()).length) return;
-  await User.findByIdAndUpdate(userId, { status: 'offline' }).catch(() => null);
-  const rooms = await presenceRooms(userId);
-  if (rooms.length) socket.to(rooms).emit('userStatusChanged', { userId, status: 'offline' });
+  await noteConnection(io, userId);
+  if (await isConnected(io, userId)) return;
+  await showOffline(io, userId);
 }
