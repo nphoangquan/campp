@@ -73,12 +73,5 @@ export function maxFor(kind: UploadKind, family: string, plus: boolean): number 
   return Math.max(free, PLUS_ATTACHMENT_MAX[family] ?? 0);
 }
 
-export const isUploadKind = (k: unknown): k is UploadKind => typeof k === 'string' && k in UPLOAD_KINDS;
-
-/** The largest file any kind accepts (the direct-upload stream stops past this) */
-export const MAX_UPLOAD_BYTES = Math.max(
-  ...Object.values(UPLOAD_KINDS).flatMap((r) => Object.values(r.max).map((n) => n ?? 0))
-);
-
 /** How many uploads one person may start per hour */
 export const UPLOADS_PER_HOUR = 120;

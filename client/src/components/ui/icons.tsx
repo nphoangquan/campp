@@ -38,7 +38,6 @@ import {
   DotsThreeVertical,
   Eye as PhEye,
   EyeSlash,
-  FileText as PhFileText,
   Gavel as PhGavel,
   GearSix,
   Hash as PhHash,
@@ -74,7 +73,6 @@ import {
   Scroll,
   Shield as PhShield,
   SignOut,
-  SlidersHorizontal as PhSlidersHorizontal,
   Smiley,
   SmileySticker,
   QrCode as PhQrCode,
@@ -85,7 +83,6 @@ import {
   Tag as PhTag,
   Trash,
   User as PhUser,
-  UserCircle as PhUserCircle,
   UserMinus as PhUserMinus,
   UserPlus as PhUserPlus,
   Users as PhUsers,
@@ -155,7 +152,6 @@ export const DoorOpen = make(PhDoorOpen);
 export const Edit2 = make(PencilSimple);
 export const Eye = make(PhEye);
 export const EyeOff = make(EyeSlash);
-export const FileText = make(PhFileText);
 export const Gavel = make(PhGavel);
 export const Hash = make(PhHash);
 export const Headphones = make(PhHeadphones);
@@ -200,7 +196,6 @@ export const Download = make(DownloadSimple);
 export const ExternalLink = make(ArrowSquareOut);
 export const Settings = make(GearSix);
 export const Shield = make(PhShield);
-export const SlidersHorizontal = make(PhSlidersHorizontal);
 export const Smile = make(Smiley);
 export const SmilePlus = make(SmileySticker);
 export const QrCode = make(PhQrCode);
@@ -211,7 +206,6 @@ export const Tag = make(PhTag);
 export const Trash2 = make(Trash);
 export const Unlock = make(LockOpen);
 export const User = make(PhUser);
-export const UserCircle = make(PhUserCircle);
 export const UserMinus = make(PhUserMinus);
 export const UserPlus = make(PhUserPlus);
 export const UserRound = make(PhUser);

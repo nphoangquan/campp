@@ -6,7 +6,6 @@
  * - Permissions constants (giá trị bitfield)
  * - getRolePermissions: lấy permission theo role
  * - hasPermission: kiểm tra quyền đơn lẻ
- * - computeMemberPermissions: tính quyền thực tế có channel override
  * - hasChannelPermission: kiểm tra quyền trong channel
  *
  * Map với Excel: TC_079–TC_084 (permission override/effect),
@@ -21,7 +20,6 @@ import {
   MEMBER_PERMISSIONS,
   getRolePermissions,
   hasPermission,
-  computeMemberPermissions,
 } from '../../../src/utils/permissions';
 
 import { hasChannelPermission } from '../../../src/utils/channelPermission';
@@ -93,40 +91,6 @@ describe('hasPermission', () => {
 
     const tooMuch = Permissions.SEND_MESSAGES | Permissions.BAN_MEMBERS;
     expect(hasPermission(MEMBER_PERMISSIONS, tooMuch)).toBe(false);
-  });
-});
-
-describe('computeMemberPermissions', () => {
-  /** Không có override → trả về quyền gốc của role */
-  it('should return base role permissions when no overrides', () => {
-    expect(computeMemberPermissions('member')).toBe(MEMBER_PERMISSIONS);
-  });
-
-  /** Admin luôn nhận ALL_PERMISSIONS bất kể override */
-  it('should return ALL_PERMISSIONS for admin regardless of overrides', () => {
-    const overrides = [{ roleId: 'role1', allow: 0, deny: ALL_PERMISSIONS }];
-    expect(computeMemberPermissions('admin', overrides, ['role1'])).toBe(ALL_PERMISSIONS);
-  });
-
-  /** Override deny tắt quyền SEND_MESSAGES của member */
-  it('should deny permissions via channel override', () => {
-    const overrides = [{ roleId: 'role1', allow: 0, deny: Permissions.SEND_MESSAGES }];
-    const result = computeMemberPermissions('member', overrides, ['role1']);
-    expect(result & Permissions.SEND_MESSAGES).toBeFalsy();
-  });
-
-  /** Override allow bật thêm quyền MANAGE_MESSAGES cho member */
-  it('should allow additional permissions via channel override', () => {
-    const overrides = [{ roleId: 'role1', allow: Permissions.MANAGE_MESSAGES, deny: 0 }];
-    const result = computeMemberPermissions('member', overrides, ['role1']);
-    expect(result & Permissions.MANAGE_MESSAGES).toBeTruthy();
-  });
-
-  /** Override không ảnh hưởng nếu roleId không khớp */
-  it('should ignore overrides for non-matching roleIds', () => {
-    const overrides = [{ roleId: 'other-role', allow: 0, deny: Permissions.SEND_MESSAGES }];
-    const result = computeMemberPermissions('member', overrides, ['my-role']);
-    expect(result & Permissions.SEND_MESSAGES).toBeTruthy();
   });
 });
 

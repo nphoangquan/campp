@@ -76,24 +76,3 @@ export function hasPermission(userPerms: number, perm: number): boolean {
   if (userPerms & Permissions.ADMINISTRATOR) return true;
   return (userPerms & perm) === perm;
 }
-
-export function computeMemberPermissions(
-  memberRole: MemberRole,
-  channelOverrides?: { roleId: string; allow: number; deny: number }[],
-  memberRoleIds?: string[]
-): number {
-  let perms = getRolePermissions(memberRole);
-
-  if (perms & Permissions.ADMINISTRATOR) return ALL_PERMISSIONS;
-
-  if (channelOverrides && memberRoleIds) {
-    for (const override of channelOverrides) {
-      if (memberRoleIds.includes(override.roleId)) {
-        perms &= ~override.deny;
-        perms |= override.allow;
-      }
-    }
-  }
-
-  return perms;
-}

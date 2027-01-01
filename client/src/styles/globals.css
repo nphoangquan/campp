@@ -3,13 +3,6 @@
 
 @theme {
   /* Theme-aware surfaces (values live in :root / [data-theme='dark'] below) */
-  --color-layer-0: var(--rail);
-  --color-layer-1: var(--surface);
-  --color-layer-2: var(--bg);
-  --color-layer-3: var(--surface-2);
-  --color-layer-4: var(--raised);
-  --color-layer-5: var(--line-strong);
-  --color-layer-6: var(--line-strong);
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
@@ -43,30 +36,12 @@
   --color-ember-pale: #ffe08a;
   --color-ember-night: #0b0d12;
 
-  /* Legacy accent names now resolve to the new roles:
-     solid accent = primary action (ink / paper), light accent text = link blue */
-  --color-accent-50: var(--surface-2);
-  --color-accent-100: var(--surface-2);
-  --color-accent-200: var(--link);
-  --color-accent-300: var(--link);
-  --color-accent-400: var(--link);
-  --color-accent-500: var(--primary);
-  --color-accent-600: var(--primary-hover);
-  --color-accent-700: var(--primary-hover);
-  --color-accent-900: var(--raised);
-
   /* Status colors */
   --color-online: var(--online);
   --color-idle: var(--idle);
   --color-dnd: #eb4b4b;
 
   /* Semantic */
-  --color-success-400: #4ade80;
-  --color-success-500: #22c55e;
-  --color-warning-400: #fbbf24;
-  --color-warning-500: #f59e0b;
-  --color-danger-300: var(--mention);
-  --color-danger-400: var(--mention);
   --color-danger-500: #d63a3a;
 
   /* Font */
@@ -374,13 +349,6 @@
 /* A dark scope inside a light page (the Camp Plus night): the colour utilities are linked on <html>,
    so link them again here or they keep the light values. */
 :root [data-theme='dark'] {
-  --color-layer-0: var(--rail);
-  --color-layer-1: var(--surface);
-  --color-layer-2: var(--bg);
-  --color-layer-3: var(--surface-2);
-  --color-layer-4: var(--raised);
-  --color-layer-5: var(--line-strong);
-  --color-layer-6: var(--line-strong);
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
@@ -404,15 +372,6 @@
   --color-tick-now: var(--tick-now);
   --color-online: var(--online);
   --color-idle: var(--idle);
-  --color-accent-50: var(--surface-2);
-  --color-accent-100: var(--surface-2);
-  --color-accent-200: var(--link);
-  --color-accent-300: var(--link);
-  --color-accent-400: var(--link);
-  --color-accent-500: var(--primary);
-  --color-accent-600: var(--primary-hover);
-  --color-accent-700: var(--primary-hover);
-  --color-accent-900: var(--raised);
   color-scheme: dark;
 }
 /* Camp Plus campfire (PlusMark.tsx). Reduced motion: the global rule stops these on their resting frame. */

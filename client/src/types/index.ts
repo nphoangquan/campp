@@ -327,7 +327,3 @@ export interface DirectMessage {
   createdAt: string;
   updatedAt: string;
 }
-
-export interface ApiError {
-  error: string;
-}

@@ -19,11 +19,6 @@ export const userApi = {
     return res.data;
   },
 
-  getMutedServers: async (): Promise<{ mutedServers: string[] }> => {
-    const res = await apiClient.get<{ mutedServers: string[] }>('/users/me/muted-servers');
-    return res.data;
-  },
-
   toggleMuteServer: async (serverId: string): Promise<{ muted: boolean; mutedServers: string[] }> => {
     const res = await apiClient.patch<{ muted: boolean; mutedServers: string[] }>(
       `/users/me/muted-servers/${serverId}`
