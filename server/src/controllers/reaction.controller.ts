@@ -5,7 +5,7 @@ import { Channel } from '../models/Channel';
 import { Server } from '../models/Server';
 import { getMemberChannelPermissions, hasChannelPermission } from '../utils/channelPermission';
 import { Permissions } from '../utils/permissions';
-import { LIMITS } from '../utils/limits';
+import { toggleReactionOn } from '../utils/reactions';
 import { contentRefusal } from '../utils/plus';
 
 export async function toggleReaction(req: Request, res: Response): Promise<void> {
@@ -43,32 +43,17 @@ export async function toggleReaction(req: Request, res: Response): Promise<void>
       return;
     }
 
-    let added = false;
-    const existingReaction = message.reactions.find((r) => r.emoji === emoji);
-
-    if (existingReaction) {
-      const userIndex = existingReaction.users.findIndex((u) => u.toString() === userId);
-      if (userIndex >= 0) {
-        existingReaction.users.splice(userIndex, 1);
-        if (existingReaction.users.length === 0) {
-          message.reactions = message.reactions.filter((r) => r.emoji !== emoji);
-        }
-      } else {
-        existingReaction.users.push(userId as any);
-        added = true;
-      }
-    } else {
-      if (message.reactions.length >= LIMITS.REACTIONS_PER_MESSAGE) {
-        res.status(400).json({ error: 'This message has too many different reactions' });
-        return;
-      }
-      message.reactions.push({ emoji, users: [userId as any] });
-      added = true;
+    const result = await toggleReactionOn(Message, message._id, userId, emoji);
+    if (result === 'full') {
+      res.status(400).json({ error: 'This message has too many different reactions' });
+      return;
     }
-
-    await message.save();
-    if (added) void notifyReaction(message, userId, emoji);
-    res.json({ reactions: message.reactions, channelId: message.channelId });
+    if (!result) {
+      res.status(404).json({ error: 'Message not found' });
+      return;
+    }
+    if (result.added) void notifyReaction(message, userId, emoji);
+    res.json({ reactions: result.reactions, channelId: message.channelId });
   } catch (error) {
     console.error('Toggle reaction error:', error);
     res.status(500).json({ error: 'Failed to toggle reaction' });

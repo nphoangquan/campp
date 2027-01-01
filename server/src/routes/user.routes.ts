@@ -5,7 +5,6 @@ import {
   updateProfile,
   updatePassword,
   toggleMuteServer,
-  getMutedServers,
   updatePrivacySettings,
   updateNotificationPrefs,
   updateNotificationSettings,
@@ -22,7 +21,6 @@ router.put('/me', updateProfile);
 router.get('/me/terms', getTermsStatus);
 router.post('/me/terms', acceptTerms);
 router.put('/me/password', updatePassword);
-router.get('/me/muted-servers', getMutedServers);
 router.patch('/me/muted-servers/:serverId', toggleMuteServer);
 router.patch('/me/privacy', updatePrivacySettings);
 router.patch('/me/notifications', updateNotificationSettings);

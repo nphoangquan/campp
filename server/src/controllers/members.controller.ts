@@ -12,6 +12,7 @@ import {
   outranks,
   removeFromServerRooms,
   ROLE_RANK,
+  takeOutMembers,
   type MemberAccess,
 } from '../utils/memberPermissions';
 import { Permissions } from '../utils/permissions';
@@ -158,9 +159,8 @@ export async function listMembers(req: Request, res: Response): Promise<void> {
 async function removeMembers(server: IServer, userIds: string[], reason: 'kicked') {
   if (!userIds.length) return;
   const gone = new Set(userIds);
-  await Server.updateOne({ _id: server._id }, { $pull: { members: { userId: { $in: userIds } } } });
+  await takeOutMembers(server._id, userIds);
   server.members = server.members.filter((m) => !gone.has(String(m.userId)));
-  await User.updateMany({ _id: { $in: userIds } }, { $pull: { servers: server._id } });
   removeFromServerRooms(server._id, userIds, reason, server.name);
 }
 

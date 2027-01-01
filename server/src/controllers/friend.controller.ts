@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { User } from '../models/User';
-import { Conversation } from '../models/Conversation';
+import { conversationBetween } from '../utils/conversation';
 import { emitToUser } from '../socket';
 import { eitherBlocked, shareAFriend } from '../utils/privacy';
 
@@ -46,6 +46,36 @@ export async function searchUsers(req: Request, res: Response): Promise<void> {
   }
 }
 
+// Friend lists change one entry at a time in the database: loading and saving whole lists lost or
+// doubled people when two requests arrived together.
+const pending = (id: string) => ({ 'friendRequests.incoming': id, 'friendRequests.outgoing': id });
+
+/** Sends a friend request; returns why it can't be sent, or null. */
+async function request(userId: string, targetId: string): Promise<{ status: number; error: string } | null> {
+  const [me, target] = await Promise.all([User.findById(userId).lean(), User.findById(targetId).lean()]);
+  if (!me || !target || target.deletedAt) return { status: 404, error: 'User not found' };
+  const has = (list: unknown[]) => list.some((id) => String(id) === targetId);
+  if (has(me.friends)) return { status: 400, error: 'Already friends' };
+  if (has(me.friendRequests.outgoing)) return { status: 400, error: 'Friend request already sent' };
+  if (has(me.friendRequests.incoming)) {
+    return { status: 400, error: 'This user already sent you a request. Accept it instead.' };
+  }
+  // Privacy: blocks (either way) and the target's request setting
+  if (
+    eitherBlocked(me, target) ||
+    target.allowFriendRequests === 'none' ||
+    (target.allowFriendRequests === 'friends_of_friends' && !shareAFriend(me, target))
+  ) {
+    return { status: 403, error: 'This user is not accepting friend requests from you' };
+  }
+  await Promise.all([
+    User.updateOne({ _id: userId }, { $addToSet: { 'friendRequests.outgoing': targetId } }),
+    User.updateOne({ _id: targetId }, { $addToSet: { 'friendRequests.incoming': userId } }),
+  ]);
+  emitToUser(targetId, 'friendListUpdate', { type: 'incoming' });
+  return null;
+}
+
 export async function sendFriendRequestByUsername(req: Request, res: Response): Promise<void> {
   const userId = req.user!.userId;
   const username = ((req.body.username as string) || '').trim().toLowerCase();
@@ -70,43 +100,11 @@ export async function sendFriendRequestByUsername(req: Request, res: Response): 
     }
 
     const targetId = targetUser._id.toString();
-    const [currentUser, target] = await Promise.all([User.findById(userId), User.findById(targetId)]);
-
-    if (!currentUser || !target) {
-      res.status(404).json({ error: 'User not found' });
+    const refused = await request(userId, targetId);
+    if (refused) {
+      res.status(refused.status).json({ error: refused.error });
       return;
     }
-
-    if (currentUser.friends.some((f) => f.toString() === targetId)) {
-      res.status(400).json({ error: 'Already friends' });
-      return;
-    }
-
-    if (currentUser.friendRequests.outgoing.some((f) => f.toString() === targetId)) {
-      res.status(400).json({ error: 'Friend request already sent' });
-      return;
-    }
-
-    if (currentUser.friendRequests.incoming.some((f) => f.toString() === targetId)) {
-      res.status(400).json({ error: 'This user already sent you a request. Accept it instead.' });
-      return;
-    }
-
-    // Privacy: blocks (either way) and the target's request setting
-    if (
-      eitherBlocked(currentUser, target) ||
-      target.allowFriendRequests === 'none' ||
-      (target.allowFriendRequests === 'friends_of_friends' && !shareAFriend(currentUser, target))
-    ) {
-      res.status(403).json({ error: 'This user is not accepting friend requests from you' });
-      return;
-    }
-
-    currentUser.friendRequests.outgoing.push(targetId as any);
-    target.friendRequests.incoming.push(userId as any);
-    await Promise.all([currentUser.save(), target.save()]);
-
-    emitToUser(targetId, 'friendListUpdate', { type: 'incoming' });
     res.json({ message: 'Friend request sent', user: hideInvisible(targetUser) });
   } catch (error) {
     console.error('Send friend request by username error:', error);
@@ -124,43 +122,11 @@ export async function sendFriendRequest(req: Request, res: Response): Promise<vo
   }
 
   try {
-    const [currentUser, targetUser] = await Promise.all([User.findById(userId), User.findById(targetId)]);
-
-    if (!currentUser || !targetUser || targetUser.deletedAt) {
-      res.status(404).json({ error: 'User not found' });
+    const refused = await request(userId, targetId);
+    if (refused) {
+      res.status(refused.status).json({ error: refused.error });
       return;
     }
-
-    if (currentUser.friends.some((f) => f.toString() === targetId)) {
-      res.status(400).json({ error: 'Already friends' });
-      return;
-    }
-
-    if (currentUser.friendRequests.outgoing.some((f) => f.toString() === targetId)) {
-      res.status(400).json({ error: 'Friend request already sent' });
-      return;
-    }
-
-    if (currentUser.friendRequests.incoming.some((f) => f.toString() === targetId)) {
-      res.status(400).json({ error: 'This user already sent you a request. Accept it instead.' });
-      return;
-    }
-
-    // Privacy: blocks (either way) and the target's request setting
-    if (
-      eitherBlocked(currentUser, targetUser) ||
-      targetUser.allowFriendRequests === 'none' ||
-      (targetUser.allowFriendRequests === 'friends_of_friends' && !shareAFriend(currentUser, targetUser))
-    ) {
-      res.status(403).json({ error: 'This user is not accepting friend requests from you' });
-      return;
-    }
-
-    currentUser.friendRequests.outgoing.push(targetId as any);
-    targetUser.friendRequests.incoming.push(userId as any);
-    await Promise.all([currentUser.save(), targetUser.save()]);
-
-    emitToUser(targetId, 'friendListUpdate', { type: 'incoming' });
     res.json({ message: 'Friend request sent' });
   } catch (error) {
     console.error('Send friend request error:', error);
@@ -173,41 +139,23 @@ export async function acceptFriendRequest(req: Request, res: Response): Promise<
   const targetId = getTargetId(req.params);
 
   try {
-    const [currentUser, targetUser] = await Promise.all([User.findById(userId), User.findById(targetId)]);
-
-    if (!currentUser || !targetUser) {
+    if (!(await User.exists({ _id: targetId }))) {
       res.status(404).json({ error: 'User not found' });
       return;
     }
-
-    const hasIncoming = currentUser.friendRequests.incoming.some((f) => f.toString() === targetId);
-    if (!hasIncoming) {
+    // only while the request is still there, so a second press changes nothing
+    const me = await User.findOneAndUpdate(
+      { _id: userId, 'friendRequests.incoming': targetId },
+      { $pull: pending(targetId), $addToSet: { friends: targetId } }
+    );
+    if (!me) {
       res.status(400).json({ error: 'No pending friend request from this user' });
       return;
     }
+    await User.updateOne({ _id: targetId }, { $pull: pending(userId), $addToSet: { friends: userId } });
 
-    currentUser.friendRequests.incoming = currentUser.friendRequests.incoming.filter((f) => f.toString() !== targetId);
-    targetUser.friendRequests.outgoing = targetUser.friendRequests.outgoing.filter((f) => f.toString() !== userId);
-
-    currentUser.friends.push(targetId as any);
-    targetUser.friends.push(userId as any);
-
-    await Promise.all([currentUser.save(), targetUser.save()]);
-
-    emitToUser(targetId, 'friendListUpdate', {
-      type: 'accepted',
-      newFriendId: userId,
-      acceptedBy: currentUser.displayName,
-    });
-
-    let conversation = await Conversation.findOne({
-      participants: { $all: [userId, targetId], $size: 2 },
-    });
-    if (!conversation) {
-      conversation = await Conversation.create({ participants: [userId, targetId] });
-    }
-
-    res.json({ message: 'Friend request accepted', conversationId: conversation._id });
+    emitToUser(targetId, 'friendListUpdate', { type: 'accepted', newFriendId: userId, acceptedBy: me.displayName });
+    res.json({ message: 'Friend request accepted', conversationId: await conversationBetween(userId, targetId) });
   } catch (error) {
     console.error('Accept friend request error:', error);
     res.status(500).json({ error: 'Failed to accept friend request' });
@@ -219,17 +167,14 @@ export async function declineFriendRequest(req: Request, res: Response): Promise
   const targetId = getTargetId(req.params);
 
   try {
-    const [currentUser, targetUser] = await Promise.all([User.findById(userId), User.findById(targetId)]);
-
-    if (!currentUser || !targetUser) {
+    if (!(await User.exists({ _id: targetId }))) {
       res.status(404).json({ error: 'User not found' });
       return;
     }
-
-    currentUser.friendRequests.incoming = currentUser.friendRequests.incoming.filter((f) => f.toString() !== targetId);
-    targetUser.friendRequests.outgoing = targetUser.friendRequests.outgoing.filter((f) => f.toString() !== userId);
-
-    await Promise.all([currentUser.save(), targetUser.save()]);
+    await Promise.all([
+      User.updateOne({ _id: userId }, { $pull: { 'friendRequests.incoming': targetId } }),
+      User.updateOne({ _id: targetId }, { $pull: { 'friendRequests.outgoing': userId } }),
+    ]);
     emitToUser(targetId, 'friendListUpdate', { type: 'declined' });
     res.json({ message: 'Friend request declined' });
   } catch (error) {
@@ -243,17 +188,14 @@ export async function cancelFriendRequest(req: Request, res: Response): Promise<
   const targetId = getTargetId(req.params);
 
   try {
-    const [currentUser, targetUser] = await Promise.all([User.findById(userId), User.findById(targetId)]);
-
-    if (!currentUser || !targetUser) {
+    if (!(await User.exists({ _id: targetId }))) {
       res.status(404).json({ error: 'User not found' });
       return;
     }
-
-    currentUser.friendRequests.outgoing = currentUser.friendRequests.outgoing.filter((f) => f.toString() !== targetId);
-    targetUser.friendRequests.incoming = targetUser.friendRequests.incoming.filter((f) => f.toString() !== userId);
-
-    await Promise.all([currentUser.save(), targetUser.save()]);
+    await Promise.all([
+      User.updateOne({ _id: userId }, { $pull: { 'friendRequests.outgoing': targetId } }),
+      User.updateOne({ _id: targetId }, { $pull: { 'friendRequests.incoming': userId } }),
+    ]);
     emitToUser(targetId, 'friendListUpdate', { type: 'cancelled' });
     res.json({ message: 'Friend request cancelled' });
   } catch (error) {
@@ -267,17 +209,14 @@ export async function removeFriend(req: Request, res: Response): Promise<void> {
   const targetId = getTargetId(req.params);
 
   try {
-    const [currentUser, targetUser] = await Promise.all([User.findById(userId), User.findById(targetId)]);
-
-    if (!currentUser || !targetUser) {
+    if (!(await User.exists({ _id: targetId }))) {
       res.status(404).json({ error: 'User not found' });
       return;
     }
-
-    currentUser.friends = currentUser.friends.filter((f) => f.toString() !== targetId);
-    targetUser.friends = targetUser.friends.filter((f) => f.toString() !== userId);
-
-    await Promise.all([currentUser.save(), targetUser.save()]);
+    await Promise.all([
+      User.updateOne({ _id: userId }, { $pull: { friends: targetId } }),
+      User.updateOne({ _id: targetId }, { $pull: { friends: userId } }),
+    ]);
     emitToUser(targetId, 'friendListUpdate', { type: 'removed' });
     res.json({ message: 'Friend removed' });
   } catch (error) {

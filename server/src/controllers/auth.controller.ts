@@ -14,6 +14,7 @@ import { sendOtpEmail } from '../utils/email';
 import { endSessions, issueTokens, startSession, touchSession } from '../utils/sessions';
 import { Session } from '../models/Session';
 import { signTicket } from '../utils/twoFactor';
+import { clearHits, hit } from '../utils/counters';
 import { clearTries, isLocked, takeTry, TOO_MANY_TRIES } from '../utils/tries';
 import { TERMS_VERSION } from '../config/legal';
 import { deleteAccountData, ownedServerNames } from '../utils/accountDeletion';
@@ -23,14 +24,9 @@ const OTP_MAX_ATTEMPTS = 5;
 const LOGIN_MAX_ATTEMPTS = 10;
 const RESEND_COOLDOWN_MS = 60 * 1000;
 
-// shortcut: in this process's memory, so a restart lets people ask again early; move to Redis with tries.ts
-const resendStore = new Map<string, number>();
-
-// forget what has run out, so made-up addresses can't fill the memory
-setInterval(() => {
-  const now = Date.now();
-  for (const [k, at] of resendStore) if (now - at > RESEND_COOLDOWN_MS) resendStore.delete(k);
-}, 60_000).unref();
+/** One code email a minute per address. False: too soon. Give it back when the email didn't go out. */
+const mayEmail = async (key: string) => (await hit(`resend:${key}`, 1, RESEND_COOLDOWN_MS)).ok;
+const giveBackEmail = (key: string) => clearHits(`resend:${key}`);
 
 const cookieOptions = {
   httpOnly: true,
@@ -62,26 +58,28 @@ export async function register(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    if (isLocked(`reg:${normalizedEmail}`, OTP_MAX_ATTEMPTS)) {
+    if (await isLocked(`reg:${normalizedEmail}`, OTP_MAX_ATTEMPTS)) {
       res.status(429).json({ error: TOO_MANY_TRIES });
       return;
     }
-    const now = Date.now();
-    const lastResend = resendStore.get(`reg:${normalizedEmail}`);
-    if (lastResend != null && now - lastResend < RESEND_COOLDOWN_MS) {
+    if (!(await mayEmail(`reg:${normalizedEmail}`))) {
       res.status(429).json({ error: 'Please wait before requesting another verification code.' });
       return;
     }
 
-    const passwordHash = await bcrypt.hash(password, 12);
-    const code = await newCode(`reg:${normalizedEmail}`, {
-      username,
-      passwordHash,
-      displayName,
-      termsAcceptedAt: new Date(now),
-    });
-    await sendOtpEmail(normalizedEmail, code, 'email-verify');
-    resendStore.set(`reg:${normalizedEmail}`, now);
+    try {
+      const passwordHash = await bcrypt.hash(password, 12);
+      const code = await newCode(`reg:${normalizedEmail}`, {
+        username,
+        passwordHash,
+        displayName,
+        termsAcceptedAt: new Date(),
+      });
+      await sendOtpEmail(normalizedEmail, code, 'email-verify');
+    } catch (error) {
+      await giveBackEmail(`reg:${normalizedEmail}`);
+      throw error;
+    }
 
     res.status(200).json({ requiresVerification: true, email: normalizedEmail });
   } catch (error) {
@@ -106,7 +104,7 @@ export async function verifyRegistration(req: Request, res: Response): Promise<v
       res.status(400).json({ error: 'Invalid or expired code. Please register again.' });
       return;
     }
-    if (!takeTry(otpKey, OTP_MAX_ATTEMPTS)) {
+    if (!(await takeTry(otpKey, OTP_MAX_ATTEMPTS))) {
       res.status(429).json({ error: TOO_MANY_TRIES });
       return;
     }
@@ -140,7 +138,7 @@ export async function verifyRegistration(req: Request, res: Response): Promise<v
     });
 
     await EmailCode.deleteOne({ _id: otpKey });
-    clearTries(otpKey);
+    await clearTries(otpKey);
 
     const { accessToken, refreshToken } = await startSession(req, user);
 
@@ -161,23 +159,26 @@ export async function resendRegistrationOtp(req: Request, res: Response): Promis
     return;
   }
   const normalizedEmail = result.data.email.toLowerCase();
-  if (isLocked(`reg:${normalizedEmail}`, OTP_MAX_ATTEMPTS)) {
+  if (await isLocked(`reg:${normalizedEmail}`, OTP_MAX_ATTEMPTS)) {
     res.status(429).json({ error: TOO_MANY_TRIES });
     return;
   }
-  const now = Date.now();
-  const lastResend = resendStore.get(`reg:${normalizedEmail}`);
-  if (lastResend != null && now - lastResend < RESEND_COOLDOWN_MS) {
+  if (!(await mayEmail(`reg:${normalizedEmail}`))) {
     res.status(429).json({ error: 'Please wait before requesting another code.' });
     return;
   }
-  const code = await renewSignUpCode(`reg:${normalizedEmail}`);
-  if (!code) {
-    res.status(400).json({ error: 'No pending registration. Please register again.' });
-    return;
+  try {
+    const code = await renewSignUpCode(`reg:${normalizedEmail}`);
+    if (!code) {
+      await giveBackEmail(`reg:${normalizedEmail}`);
+      res.status(400).json({ error: 'No pending registration. Please register again.' });
+      return;
+    }
+    await sendOtpEmail(normalizedEmail, code, 'email-verify');
+  } catch (error) {
+    await giveBackEmail(`reg:${normalizedEmail}`);
+    throw error;
   }
-  await sendOtpEmail(normalizedEmail, code, 'email-verify');
-  resendStore.set(`reg:${normalizedEmail}`, now);
   res.json({ message: 'Verification code resent' });
 }
 
@@ -197,8 +198,8 @@ export async function login(req: Request, res: Response): Promise<void> {
     const key = `login:${email.toLowerCase()}`;
     const ownKey = `${key}:${req.ip}`;
     if (
-      !takeTry(key, LOGIN_MAX_ATTEMPTS) &&
-      !(user && (await Session.exists({ userId: user._id, ip: req.ip })) && takeTry(ownKey, LOGIN_MAX_ATTEMPTS))
+      !(await takeTry(key, LOGIN_MAX_ATTEMPTS)) &&
+      !(user && (await Session.exists({ userId: user._id, ip: req.ip })) && (await takeTry(ownKey, LOGIN_MAX_ATTEMPTS)))
     ) {
       res.status(429).json({ error: 'Too many wrong tries. Wait 15 minutes, or reset your password to sign in now.' });
       return;
@@ -214,8 +215,8 @@ export async function login(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    clearTries(key);
-    clearTries(ownKey);
+    await clearTries(key);
+    await clearTries(ownKey);
 
     // Password checks out; with two-factor on, the code comes next (POST /auth/2fa/login)
     if (user.twoFactorEnabled) {
@@ -332,23 +333,20 @@ export async function forgotPassword(req: Request, res: Response): Promise<void>
   const normalizedEmail = email.toLowerCase();
   // Everything below answers the same, and as fast, whether or not the email has an account
   try {
-    if (isLocked(normalizedEmail, OTP_MAX_ATTEMPTS)) {
+    if (await isLocked(normalizedEmail, OTP_MAX_ATTEMPTS)) {
       res.status(429).json({ error: TOO_MANY_TRIES });
       return;
     }
-    const now = Date.now();
-    const lastResend = resendStore.get(normalizedEmail);
-    if (lastResend != null && now - lastResend < RESEND_COOLDOWN_MS) {
+    if (!(await mayEmail(normalizedEmail))) {
       res.status(429).json({ error: 'Please wait before requesting another OTP.' });
       return;
     }
-    resendStore.set(normalizedEmail, now);
     const user = await User.findOne({ email: normalizedEmail });
     const code = await newCode(normalizedEmail); // saved either way, only sent when there is an account
     if (user) {
       sendOtpEmail(normalizedEmail, code, 'password-reset').catch((error) => {
         console.error('ForgotPassword email error:', error);
-        resendStore.delete(normalizedEmail); // let them ask again right away
+        void giveBackEmail(normalizedEmail); // let them ask again right away
       });
     }
     res.status(200).json({ message: 'If an account exists with this email, you will receive an OTP shortly.' });
@@ -366,7 +364,7 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
   }
   const { email, code } = result.data;
   const key = email.toLowerCase();
-  if (!takeTry(key, OTP_MAX_ATTEMPTS)) {
+  if (!(await takeTry(key, OTP_MAX_ATTEMPTS))) {
     res.status(429).json({ error: TOO_MANY_TRIES });
     return;
   }
@@ -376,7 +374,7 @@ export async function verifyOtp(req: Request, res: Response): Promise<void> {
     res.status(400).json({ error: 'Invalid or expired code. Check the latest email, or request a new code.' });
     return;
   }
-  clearTries(key);
+  await clearTries(key);
   res.json({ verified: true });
 }
 
@@ -404,8 +402,8 @@ export async function resetPassword(req: Request, res: Response): Promise<void> 
     user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
     await endSessions(user._id.toString()); // a reset password signs every device out
-    clearTries(key);
-    clearTries(`login:${key}`); // the way back in for someone locked out by another person's guesses
+    await clearTries(key);
+    await clearTries(`login:${key}`); // the way back in for someone locked out by another person's guesses
     res.clearCookie(REFRESH_TOKEN_COOKIE);
     res.json({ message: 'Password updated successfully' });
   } catch (error) {
@@ -432,19 +430,21 @@ export async function requestDeleteAccount(req: Request, res: Response): Promise
       return;
     }
     const key = `del:${user.email}`;
-    if (isLocked(key, OTP_MAX_ATTEMPTS)) {
+    if (await isLocked(key, OTP_MAX_ATTEMPTS)) {
       res.status(429).json({ error: TOO_MANY_TRIES });
       return;
     }
-    const now = Date.now();
-    const lastResend = resendStore.get(key);
-    if (lastResend != null && now - lastResend < RESEND_COOLDOWN_MS) {
+    if (!(await mayEmail(key))) {
       res.status(429).json({ error: 'Please wait before requesting another code.' });
       return;
     }
-    const code = await newCode(key);
-    await sendOtpEmail(user.email, code, 'delete-account');
-    resendStore.set(key, now);
+    try {
+      const code = await newCode(key);
+      await sendOtpEmail(user.email, code, 'delete-account');
+    } catch (error) {
+      await giveBackEmail(key);
+      throw error;
+    }
     res.json({ message: 'Verification code sent to your email.' });
   } catch (error) {
     console.error('RequestDeleteAccount error:', error);
@@ -475,7 +475,7 @@ export async function confirmDeleteAccount(req: Request, res: Response): Promise
       res.status(400).json({ error: 'Invalid or expired code. Please request a new code.' });
       return;
     }
-    if (!takeTry(key, OTP_MAX_ATTEMPTS)) {
+    if (!(await takeTry(key, OTP_MAX_ATTEMPTS))) {
       res.status(429).json({ error: TOO_MANY_TRIES });
       return;
     }
@@ -492,7 +492,7 @@ export async function confirmDeleteAccount(req: Request, res: Response): Promise
     }
 
     await EmailCode.deleteOne({ _id: key });
-    clearTries(key);
+    await clearTries(key);
 
     await deleteAccountData(userId);
     res.clearCookie(REFRESH_TOKEN_COOKIE);

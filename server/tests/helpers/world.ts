@@ -38,7 +38,7 @@ function assertTestDb(uri: string) {
 }
 
 /** One database per Jest worker, so test files running in parallel never wipe each other's data. */
-function workerUri(base: string): string {
+export function workerUri(base: string): string {
   const worker = process.env.JEST_WORKER_ID ?? '1';
   return base.replace(/\/([^/?]+)(\?|$)/, (_m, name: string, q: string) => `/${name}-w${worker}${q}`);
 }

@@ -12,6 +12,7 @@ import { getMemberAccess } from '../utils/memberPermissions';
 import { Permissions } from '../utils/permissions';
 import { announceMessage } from '../socket/announce';
 import { createMentionNotifications } from '../services/notification.service';
+import { hit } from '../utils/counters';
 
 const MAX_PER_SERVER = 15;
 const objectId = z.string().refine((v) => mongoose.isValidObjectId(v), 'Invalid id');
@@ -189,17 +190,9 @@ const postSchema = z.object({
 });
 
 /** 30 posts a minute per webhook, so a runaway script can't flood a channel. */
-const buckets = new Map<string, { count: number; resetAt: number }>();
-function allowed(id: string): number {
-  const now = Date.now();
-  const b = buckets.get(id);
-  if (!b || now >= b.resetAt) {
-    buckets.set(id, { count: 1, resetAt: now + 60_000 });
-    return 0;
-  }
-  if (b.count >= 30) return Math.ceil((b.resetAt - now) / 1000);
-  b.count++;
-  return 0;
+async function waitFor(id: string): Promise<number> {
+  const h = await hit(`hook:${id}`, 30, 60_000);
+  return h.ok ? 0 : Math.max(1, Math.ceil(h.waitMs / 1000));
 }
 
 /**
@@ -225,7 +218,7 @@ export async function executeWebhook(req: Request, res: Response): Promise<void>
       res.status(404).json({ error: 'Unknown webhook' });
       return;
     }
-    const wait = allowed(webhookId);
+    const wait = await waitFor(webhookId);
     if (wait) {
       res.status(429).json({ error: `Too many posts from this webhook. Try again in ${wait}s.`, retryAfter: wait });
       return;

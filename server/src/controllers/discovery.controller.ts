@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
-import { checkRaid, joinsPausedUntil, pausedMessage } from '../utils/safety';
-import { announceJoin } from './community.controller';
+import { joinsPausedUntil, pausedMessage } from '../utils/safety';
+import { addMember } from './community.controller';
 import mongoose from 'mongoose';
 import { Server } from '../models/Server';
 import { User } from '../models/User';
@@ -116,29 +116,7 @@ export async function joinFromDiscovery(req: Request, res: Response): Promise<vo
         .json({ error: `You can be in up to ${LIMITS.SERVERS_PER_USER} servers. Leave one to join this.` });
       return;
     }
-    // Atomic: only adds the member if they aren't in yet (two clicks can't add twice)
-    const updated = await Server.findOneAndUpdate(
-      { _id: server._id, 'members.userId': { $ne: userId } },
-      {
-        $push: {
-          members: {
-            userId,
-            role: 'member',
-            customRoleIds: [],
-            joinedAt: new Date(),
-            nickname: '',
-            mutedUntil: null,
-            joinedVia: { kind: 'discover' },
-          },
-        },
-      },
-      { returnDocument: 'after' }
-    );
-    if (updated) {
-      await User.findByIdAndUpdate(userId, { $addToSet: { servers: server._id } });
-      void announceJoin(server._id, userId);
-      void checkRaid(server._id);
-    }
+    const updated = await addMember(server._id, userId, { kind: 'discover' });
     forgetRecommendations(userId);
     res.json({ server: updated ?? server, alreadyMember: !updated });
   } catch (error) {

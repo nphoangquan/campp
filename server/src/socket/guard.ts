@@ -6,7 +6,7 @@ import type { Socket } from 'socket.io';
  */
 const STRING = new Set(
   (
-    'joinServer leaveServer joinChannel leaveChannel joinDM leaveDM markDMRead dmTypingStart typingStart ' +
+    'joinServer joinChannel leaveChannel joinDM leaveDM markDMRead dmTypingStart typingStart ' +
     'updateStatus deleteMessage joinVoice voiceSound getVoiceStates'
   ).split(' ')
 );

@@ -10,6 +10,7 @@ import { Upload, type IUploadVariant } from '../models/Upload';
 import type { KindRule } from '../config/uploadKinds';
 import type { Sniffed } from '../utils/sniff';
 import { INLINE_EXT, newKey, storage } from './storage';
+import { myTurn } from '../utils/counters';
 
 /** Pictures bigger than this many pixels are refused (decompression bombs). */
 const MAX_PIXELS = 50_000_000;
@@ -279,13 +280,14 @@ export async function releaseUploads(urls: string[]): Promise<void> {
 }
 
 export function startUploadCleanup(): NodeJS.Timeout {
-  const t = setInterval(
-    () =>
-      void cleanupPendingUploads()
-        .then(() => cleanupUnusedUploads())
-        .catch((e) => console.error('Upload cleanup error:', e)),
-    15 * 60_000
-  );
+  const every = 15 * 60_000;
+  const t = setInterval(() => {
+    void (async () => {
+      if (!(await myTurn('uploads', every))) return;
+      await cleanupPendingUploads();
+      await cleanupUnusedUploads();
+    })().catch((e) => console.error('Upload cleanup error:', e));
+  }, every);
   t.unref();
   return t;
 }

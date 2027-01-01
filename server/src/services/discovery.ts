@@ -1,3 +1,4 @@
+import { onEveryNode } from '../socket/everyNode';
 import mongoose from 'mongoose';
 import { Server, type IServer } from '../models/Server';
 import { User } from '../models/User';
@@ -185,7 +186,9 @@ export function rankServers(
 }
 
 const cache = new Map<string, { at: number; cards: DiscoveryCard[] }>();
-export const forgetRecommendations = (userId: string) => cache.delete(userId);
+export const forgetRecommendations = onEveryNode('forgetRecommendations', async (_io, userId: string) => {
+  cache.delete(userId);
+});
 
 /** Recommended servers for one person (cached a few minutes). */
 export async function recommendFor(userId: string, limit = 12): Promise<DiscoveryCard[]> {

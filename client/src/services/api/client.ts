@@ -27,6 +27,14 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
     const original = error.config;
+    // A server is being replaced or the network blinked: reading again is safe, and a moment later
+    // another server answers. Without this, what was missed while away stays missing.
+    const gone = error.response ? [502, 503, 504].includes(error.response.status) : error.code === 'ERR_NETWORK';
+    if (gone && original?.method === 'get' && !original._again) {
+      original._again = true;
+      await new Promise((ok) => window.setTimeout(ok, 2000));
+      return apiClient(original);
+    }
     if (error.response?.status === 401 && original && !original._retry) {
       original._retry = true;
       // One shared refresh for every request that hit 401 at the same time.

@@ -76,7 +76,7 @@ export async function enforceAutomod(
   userId: string,
   content: string
 ): Promise<string | null> {
-  const automod = (await ServerModel.findById(server._id).select('+automod').lean())?.automod;
+  const automod = (await ServerModel.findById(server._id).select('automod').lean())?.automod;
   if (!automod?.enabled) return null;
   const verdict = automodVerdict(automod, content);
   if (!verdict) return null;
@@ -92,8 +92,10 @@ export async function enforceAutomod(
       const minutes = Math.min(Math.max(automod.timeoutMinutes || 10, 1), 7 * 24 * 60);
       const member = server.members.find((m) => String(m.userId) === userId);
       if (member) {
-        member.mutedUntil = new Date(Date.now() + minutes * 60_000);
-        await server.save();
+        await ServerModel.updateOne(
+          { _id: server._id, 'members.userId': userId },
+          { $set: { 'members.$.mutedUntil': new Date(Date.now() + minutes * 60_000) } }
+        );
         muted = true;
         notifyPermissionsChanged(server._id);
       }

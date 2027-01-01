@@ -90,7 +90,7 @@ export async function deleteAccountData(userId: string): Promise<void> {
         },
       }
     ),
-    Server.updateMany({ 'members.userId': userId }, { $pull: { members: { userId } } }),
+    Server.updateMany({ 'members.userId': userId }, { $pull: { members: { userId } }, $inc: { __v: 1 } }),
     Event.updateMany({ interested: userId }, { $pull: { interested: userId } }),
     Notification.deleteMany({ userId }),
     ReadState.deleteMany({ userId }),

@@ -28,6 +28,7 @@ for (const key of [
   'PAYPAL_CLIENT_ID',
   'PAYPAL_CLIENT_SECRET',
   'SENTRY_DSN',
+  'REDIS_URL',
 ]) {
   process.env[key] = '';
 }

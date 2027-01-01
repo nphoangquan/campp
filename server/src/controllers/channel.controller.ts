@@ -151,7 +151,11 @@ export async function deleteChannel(req: Request, res: Response): Promise<void> 
     await Channel.deleteMany({ _id: { $in: threadIds } });
     void purgeChannels([channelId, ...threadIds]);
     const io = getIO();
-    if (io) dropFromVoice(io, 'deleted', (_server, _user, ch) => ch === channelId); // anyone talking in it is out of the call
+    // anyone talking in it is out of the call
+    if (io)
+      void dropFromVoice(io, 'deleted', (e) => e.channelId === channelId).catch((err) =>
+        console.error('Voice removal error:', err)
+      );
     res.json({ message: 'Channel deleted' });
   } catch (error) {
     console.error('Delete channel error:', error);

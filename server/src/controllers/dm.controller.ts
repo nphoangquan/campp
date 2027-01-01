@@ -8,6 +8,7 @@ import { announceDM } from '../socket/announce';
 import { previewText, sendPush } from '../services/push';
 import { dmRefusal } from '../utils/privacy';
 import { contentRefusal } from '../utils/plus';
+import { conversationBetween } from '../utils/conversation';
 
 function mapInvisibleToOffline<T extends { _id?: unknown; status?: string }>(userId: string, arr: T[]): T[] {
   return arr.map((u) => {
@@ -87,8 +88,7 @@ export async function getOrCreateConversation(req: Request, res: Response): Prom
         res.status(403).json({ error: refusal });
         return;
       }
-      const created = await Conversation.create({ participants: [userId, targetId] });
-      conversation = await Conversation.findById(created._id)
+      conversation = await Conversation.findById(await conversationBetween(userId, targetId))
         .populate('participants', 'username displayName avatar banner status')
         .lean();
     }

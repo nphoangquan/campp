@@ -123,7 +123,7 @@ and tests are left to CI because they take longer.
 
 **On every pull request and push to `main` / `develop`**, GitHub Actions (`.github/workflows/ci.yml`)
 runs lint, type-check, format check and build for the client, and the same plus the full test suite
-(against a MongoDB service) for the server, on Node 24 like the Docker images.
+(against MongoDB and Redis services) for the server, on Node 24 like the Docker images.
 
 ## Docker (optional)
 
@@ -144,6 +144,9 @@ Stop: `docker compose down`. For production-style overrides:
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
+
+To run two servers side by side (Redis carries events between them, one can be updated or die while the other
+keeps going), add `-f docker-compose.scale.yml` and set `REDIS_PASSWORD`.
 
 On a real server, add `-f docker-compose.https.yml` as well: Caddy gets the certificate for the address in
 `CLIENT_URL` and serves HTTPS and HTTP/2. Set `TRUST_PROXY=2`.
@@ -195,17 +198,16 @@ campp/
 │   ├── Dockerfile
 │   ├── package.json
 │   └── tsconfig.json
-├── tests/
-│   └── postman/            # API collection and environment
 ├── docker-compose.yml
 ├── docker-compose.prod.yml
+├── docker-compose.scale.yml   # Two servers and Redis
 └── README.md
 ```
 
 ## Tech stack
 
 - Frontend: React, TypeScript, Vite, Tailwind CSS, Zustand, Socket.IO client
-- Backend: Node.js, Express, TypeScript, Socket.IO, MongoDB, Mongoose
+- Backend: Node.js, Express, TypeScript, Socket.IO, MongoDB, Mongoose, Redis (optional, for more than one server)
 - Auth: JWT (access + refresh)
 - Voice: WebRTC
 - Media: local disk or S3-compatible storage (Cloudflare R2), sharp for images

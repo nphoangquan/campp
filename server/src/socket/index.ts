@@ -1,11 +1,12 @@
 import { Server, Socket } from 'socket.io';
 import { verifyAccessToken } from '../utils/jwt';
+import { joinCluster } from './cluster';
 import { guardSocket } from './guard';
 import { registerMessageHandlers } from './handlers/message.handler';
-import { registerVoiceHandlers, handleVoiceDisconnect, getVoiceChannelUsers } from './handlers/voice.handler';
+import { registerVoiceHandlers, handleVoiceDisconnect } from './handlers/voice.handler';
 import { registerPresenceHandlers, handlePresenceConnect, handlePresenceDisconnect } from './handlers/presence.handler';
 import { registerDMHandlers } from './handlers/dm.handler';
-import { Server as ServerModel } from '../models/Server';
+import { Server as ServerModel, type IServer } from '../models/Server';
 import { Channel } from '../models/Channel';
 import { canViewChannel, getMemberAccess } from '../utils/memberPermissions';
 
@@ -24,10 +25,9 @@ export function emitToUser(userId: string, event: string, data: unknown): void {
   ioInstance?.to(`user:${userId}`).emit(event, data);
 }
 
-export { getVoiceChannelUsers };
-
 export function initSocket(io: Server): void {
   ioInstance = io;
+  joinCluster(io);
 
   // Auth middleware
   io.use(async (socket, next) => {
@@ -36,8 +36,8 @@ export function initSocket(io: Server): void {
       if (!token) return next(new Error('Authentication token required'));
       const payload = verifyAccessToken(token);
       (socket as AuthenticatedSocket).userId = payload.userId;
-      socket.data.userId = payload.userId; // readable from fetchSockets()
-      socket.data.sid = payload.sid; // signing a device out disconnects its sockets
+      socket.data.userId = payload.userId;
+      socket.data.sid = payload.sid;
       (socket as AuthenticatedSocket).email = payload.email;
       next();
     } catch {
@@ -49,6 +49,7 @@ export function initSocket(io: Server): void {
     const authSocket = socket as AuthenticatedSocket;
     const { userId } = authSocket;
     guardSocket(socket);
+    socket.join(`session:${socket.data.sid}`); // signing a device out disconnects its sockets
 
     // Listeners go on first: anything the client sends right after connecting (it rejoins its
     // rooms on every reconnect) would be dropped if it arrived during an await below.
@@ -56,19 +57,17 @@ export function initSocket(io: Server): void {
     // Server/Channel room management
     socket.on('joinServer', async (serverId: string) => {
       try {
-        const server = await ServerModel.findById(serverId).select('members.userId');
-        if (server?.members.some((m) => m.userId.toString() === userId)) socket.join(`server:${serverId}`);
+        if (await ServerModel.exists({ _id: serverId, 'members.userId': userId })) socket.join(`server:${serverId}`);
       } catch {
         /* bad id: ignore */
       }
     });
-    socket.on('leaveServer', (serverId: string) => socket.leave(`server:${serverId}`));
     // Only people who can view a channel get its live messages.
     socket.on('joinChannel', async (channelId: string) => {
       try {
         const channel = await Channel.findById(channelId);
         if (!channel) return;
-        const server = await ServerModel.findById(channel.serverId);
+        const server = await ServerModel.findById(channel.serverId).lean<IServer>();
         if (server && canViewChannel(await getMemberAccess(server, userId), channel))
           socket.join(`channel:${channelId}`);
       } catch {
@@ -85,8 +84,11 @@ export function initSocket(io: Server): void {
 
     // Disconnect cleanup
     socket.on('disconnect', async () => {
-      handleVoiceDisconnect(io, userId, socket.id);
-      await handlePresenceDisconnect(io, socket, userId);
+      // each on its own: Redis being away must not leave someone looking online
+      await Promise.all([
+        handleVoiceDisconnect(io, userId, socket.id).catch((err) => console.error('Voice disconnect error:', err)),
+        handlePresenceDisconnect(io, userId),
+      ]);
     });
 
     // Presence (status, user and server rooms), now that every listener is in place.

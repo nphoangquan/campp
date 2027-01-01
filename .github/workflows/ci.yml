@@ -59,7 +59,18 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # for tests/integration/cluster: two real servers sharing it
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
+      TEST_REDIS_URL: redis://127.0.0.1:6379
       # Integration tests use their own throwaway databases (campp-test-w<n>), see tests/helpers/world.ts
       MONGODB_URI: mongodb://127.0.0.1:27017/campp-test
     steps:
