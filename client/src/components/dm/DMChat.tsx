@@ -16,7 +16,7 @@ import { useNavigate } from 'react-router-dom';
 import { useDMStore } from '../../stores/useDMStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { dmApi } from '../../services/api/dm.api';
-import { ask, getSocket, stayInRoom, SOCKET_RECONNECTED_EVENT } from '../../services/socket/socketService';
+import { askToSend, getSocket, stayInRoom, SOCKET_RECONNECTED_EVENT } from '../../services/socket/socketService';
 import { toast } from 'sonner';
 import type { DirectMessage, Attachment, User } from '../../types';
 import MarkdownContent from '../ui/MarkdownContent';
@@ -303,7 +303,7 @@ export default function DMChat({ conversationId, onOpenDMSidebar, showMenuButton
     }
     if (!canSend) return;
     const draft = { text: input, attachments: pendingAttachments };
-    ask(
+    askToSend(
       'sendDM',
       {
         conversationId,

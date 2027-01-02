@@ -10,16 +10,15 @@ import {
 import { useServerStore } from '../../stores/useServerStore';
 import { getSocket } from '../../services/socket/socketService';
 import { avatarStyle, initials } from '../../utils/identity';
+import ServerBanner from '../ui/ServerBanner';
 
 function ServerCard({ s, onOpen }: { s: DiscoveryCard; onOpen: (id: string, joined: boolean) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   return (
     <li className="group rounded-2xl bg-surface ring-1 ring-line overflow-hidden flex flex-col hover:ring-line-strong hover:shadow-[var(--shadow-soft)] transition-shadow">
-      <div
-        className="h-20 shrink-0 bg-surface-2 bg-cover bg-center"
-        style={s.banner ? { backgroundImage: `url(${s.banner})` } : avatarStyle(s._id)}
-        aria-hidden="true"
-      />
+      <div className="h-20 shrink-0 bg-surface-2 overflow-hidden" aria-hidden="true">
+        <ServerBanner id={s._id} banner={s.banner} />
+      </div>
       <div className="px-4 pb-4 -mt-7 flex flex-col flex-1">
         <span
           style={s.icon ? undefined : avatarStyle(s._id)}

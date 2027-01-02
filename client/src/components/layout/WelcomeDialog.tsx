@@ -5,6 +5,7 @@ import { X } from '../ui/icons';
 import { useServerStore } from '../../stores/useServerStore';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { communityApi } from '../../services/api/community.api';
+import ServerBanner from '../ui/ServerBanner';
 
 /** Opens the welcome card for the current server (the composer's "Read the rules" uses it). */
 export const OPEN_WELCOME_EVENT = 'camp:open-welcome';
@@ -78,7 +79,7 @@ export default function WelcomeDialog() {
         className="pop relative w-full max-w-[480px] max-h-[86vh] flex flex-col rounded-xl overflow-hidden"
       >
         <div className="relative h-24 shrink-0 bg-surface-2 overflow-hidden">
-          {server.banner && <img src={server.banner} alt="" className="w-full h-full object-cover" />}
+          <ServerBanner id={server._id} banner={server.banner} />
           <button
             type="button"
             onClick={close}

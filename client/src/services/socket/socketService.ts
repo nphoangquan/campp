@@ -46,7 +46,7 @@ export function stayInRoom(event: 'joinChannel' | 'joinDM', id: string): () => v
  * the reply is a failure instead of never coming (which left messages "sending" for good). While
  * offline it waits, as the Reconnecting banner promises, and goes out once the connection is back.
  */
-export function ask<T extends { success: boolean; error?: string }>(
+export function ask<T extends { success: boolean; error?: string; noAnswer?: boolean }>(
   event: string,
   data: unknown,
   reply: (res: T) => void
@@ -59,8 +59,26 @@ export function ask<T extends { success: boolean; error?: string }>(
   socket
     .timeout(10000)
     .emit(event, data, (err: Error | null, res: T) =>
-      reply(err ? ({ success: false, error: "Camp didn't answer. Check your connection" } as T) : res)
+      reply(err ? ({ success: false, noAnswer: true, error: "Camp didn't answer. Check your connection" } as T) : res)
     );
+}
+
+/**
+ * `ask` for a new message. No answer doesn't mean it wasn't saved (the connection or the server can
+ * go away in between), so it's sent again with the same nonce, and the server saves it only once.
+ * shortcut: after the last try it goes back in the box and a resend is a new message; keep the nonce
+ * with the draft if that ever shows up as a double.
+ */
+export function askToSend<T extends { success: boolean; error?: string; noAnswer?: boolean }>(
+  event: 'sendMessage' | 'sendDM',
+  data: object,
+  reply: (res: T) => void
+): void {
+  // not crypto.randomUUID: browsers only have it on https and localhost
+  const message = { ...data, nonce: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}` };
+  const attempt = (left: number) =>
+    ask<T>(event, message, (res) => (res.noAnswer && left > 0 ? attempt(left - 1) : reply(res)));
+  attempt(2);
 }
 
 export function connectSocket(): Socket {

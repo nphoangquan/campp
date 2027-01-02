@@ -15,6 +15,7 @@ import { socketMessageSchema } from '../../validators/server.validator';
 import { softDeleteMessage } from '../../utils/softDelete';
 import { contentRefusal } from '../../utils/plus';
 import { toggleReactionOn } from '../../utils/reactions';
+import { alreadySent, saveOnce } from '../../utils/sendOnce';
 import { announceMessage } from '../announce';
 
 export function registerMessageHandlers(io: Server, socket: Socket, userId: string): void {
@@ -26,21 +27,40 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
         content: string;
         replyTo?: string;
         attachments?: { url: string; type: string; name: string; size: number; spoiler?: boolean }[];
+        nonce?: string;
       },
       callback?: (res: { success: boolean; message?: unknown; error?: string }) => void
     ) => {
+      /** Show a saved message and answer. `again`: an earlier attempt saved it, maybe without telling anyone */
+      const deliver = async (id: unknown, again: boolean) => {
+        const populated = await Message.findById(id)
+          .populate('authorId', 'username displayName avatar banner status')
+          .populate({
+            path: 'replyTo',
+            select: 'content authorId deleted',
+            populate: { path: 'authorId', select: 'username displayName' },
+          });
+        if (!again) announceMessage(populated);
+        // no unread badge the second time; an app that has the message already ignores it
+        else if (populated && !populated.deleted)
+          io.to(`channel:${populated.channelId}`).emit('messageReceived', populated);
+        callback?.({ success: true, message: populated });
+      };
       try {
-        const tooFast = await sendWait(`msg:${userId}`);
-        if (tooFast) {
-          callback?.({ success: false, error: slowDownMessage(tooFast), retryAfter: tooFast, tooFast: true } as never);
-          return;
-        }
         const parsed = socketMessageSchema.safeParse(data);
         if (!parsed.success) {
           callback?.({ success: false, error: parsed.error.issues[0].message });
           return;
         }
         data = parsed.data;
+        const sent = await alreadySent(Message, userId, data.nonce);
+        if (sent) return await deliver(sent, true);
+
+        const tooFast = await sendWait(`msg:${userId}`);
+        if (tooFast) {
+          callback?.({ success: false, error: slowDownMessage(tooFast), retryAfter: tooFast, tooFast: true } as never);
+          return;
+        }
 
         const channel = await Channel.findById(data.channelId);
         if (!channel) {
@@ -103,6 +123,7 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
           serverId: channel.serverId,
           type: 'default',
           mentions: allMentions,
+          nonce: data.nonce,
         };
 
         if (data.replyTo) {
@@ -117,21 +138,12 @@ export function registerMessageHandlers(io: Server, socket: Socket, userId: stri
           messageData.attachments = data.attachments;
         }
 
-        const message = await Message.create(messageData);
-        createMentionNotifications(message._id, message.channelId, message.serverId, userId, content).catch((err) =>
+        const { id, again } = await saveOnce(Message, messageData);
+        if (again) return await deliver(id, true);
+        createMentionNotifications(id, channel._id, channel.serverId, userId, content).catch((err) =>
           console.error('createMentionNotifications error:', err)
         );
-
-        const populated = await Message.findById(message._id)
-          .populate('authorId', 'username displayName avatar banner status')
-          .populate({
-            path: 'replyTo',
-            select: 'content authorId deleted',
-            populate: { path: 'authorId', select: 'username displayName' },
-          });
-
-        announceMessage(populated);
-        callback?.({ success: true, message: populated });
+        await deliver(id, false);
         void noteThreadMessage(channel);
       } catch (error) {
         console.error('Socket sendMessage error:', error);

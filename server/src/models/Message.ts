@@ -47,6 +47,8 @@ export interface IMessage extends Document {
   /** Posted by a webhook: shown with its name and picture (authorId is whoever made the webhook) */
   webhook?: { id: mongoose.Types.ObjectId; name: string; avatar: string };
   deleted: boolean;
+  /** The sending app's own id for it, so a repeated send is saved once (utils/sendOnce.ts) */
+  nonce?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -147,6 +149,7 @@ const messageSchema = new Schema<IMessage>(
       select: false,
     },
     deleted: { type: Boolean, default: false },
+    nonce: { type: String, select: false },
   },
   { timestamps: true }
 );
@@ -163,5 +166,9 @@ messageSchema.index({ serverId: 1, createdAt: -1 });
 messageSchema.index({ channelId: 1, pinned: 1 });
 // Slow mode: someone's latest message in a channel
 messageSchema.index({ channelId: 1, authorId: 1, _id: -1 });
+messageSchema.index(
+  { authorId: 1, nonce: 1 },
+  { unique: true, partialFilterExpression: { nonce: { $type: 'string' } } }
+);
 
 export const Message = mongoose.model<IMessage>('Message', messageSchema);
