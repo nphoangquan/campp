@@ -1,4 +1,4 @@
-import { ask } from '../../services/socket/socketService';
+import { ask, askToSend } from '../../services/socket/socketService';
 import { giveBack, useDraft } from '../../hooks/useDraft';
 import { cancelDelete, queueDelete } from '../../utils/pendingDeletes';
 import { useRef, useEffect, useState, useCallback, useLayoutEffect } from 'react';
@@ -523,7 +523,7 @@ export default function ChatArea({
       sendChain.current = sendChain.current.then(
         () =>
           new Promise<void>((done) => {
-            ask(
+            askToSend(
               'sendMessage',
               {
                 channelId: currentChannel._id,

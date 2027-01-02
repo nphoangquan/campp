@@ -8,6 +8,7 @@ import { dmRefusal } from '../../utils/privacy';
 import { contentRefusal } from '../../utils/plus';
 import { announceDM } from '../announce';
 import { toggleReactionOn } from '../../utils/reactions';
+import { alreadySent, saveOnce } from '../../utils/sendOnce';
 
 export function registerDMHandlers(io: Server, socket: Socket, userId: string): void {
   // Only the two people in a conversation get its live messages.
@@ -86,21 +87,39 @@ export function registerDMHandlers(io: Server, socket: Socket, userId: string): 
         conversationId: string;
         content: string;
         attachments?: { url: string; type: string; name: string; size: number; spoiler?: boolean }[];
+        nonce?: string;
       },
       callback?: (res: { success: boolean; message?: unknown; error?: string }) => void
     ) => {
-      try {
-        const tooFast = await sendWait(`dm:${userId}`);
-        if (tooFast) {
-          callback?.({ success: false, error: slowDownMessage(tooFast), retryAfter: tooFast, tooFast: true } as never);
-          return;
+      /** An earlier attempt saved it, maybe without telling anyone: finish that and answer */
+      const deliverAgain = async (id: unknown) => {
+        const message = await DirectMessage.findById(id).populate(
+          'authorId',
+          'username displayName avatar banner status'
+        );
+        if (message && !message.deleted) {
+          const conversation = await Conversation.findByIdAndUpdate(message.conversationId, {
+            $max: { lastMessage: message._id },
+          });
+          if (conversation) announceDM(conversation, message);
         }
+        callback?.({ success: true, message });
+      };
+      try {
         const parsed = dmMessageSchema.safeParse(data);
         if (!parsed.success) {
           callback?.({ success: false, error: parsed.error.issues[0].message });
           return;
         }
         data = { ...data, ...parsed.data };
+        const sent = await alreadySent(DirectMessage, userId, data.nonce);
+        if (sent) return await deliverAgain(sent);
+
+        const tooFast = await sendWait(`dm:${userId}`);
+        if (tooFast) {
+          callback?.({ success: false, error: slowDownMessage(tooFast), retryAfter: tooFast, tooFast: true } as never);
+          return;
+        }
 
         const conversation = await Conversation.findById(data.conversationId);
         if (!conversation) {
@@ -132,14 +151,16 @@ export function registerDMHandlers(io: Server, socket: Socket, userId: string): 
           conversationId: data.conversationId,
           authorId: userId,
           content: data.content?.trim() || '',
+          nonce: data.nonce,
         };
         if (hasAttachments) messageData.attachments = data.attachments;
 
-        const message = await DirectMessage.create(messageData);
-        conversation.lastMessage = message._id as any;
+        const { id, again } = await saveOnce(DirectMessage, messageData);
+        if (again) return await deliverAgain(id);
+        conversation.lastMessage = id as any;
         await conversation.save();
 
-        const populated = await DirectMessage.findById(message._id).populate(
+        const populated = await DirectMessage.findById(id).populate(
           'authorId',
           'username displayName avatar banner status'
         );
@@ -153,7 +174,7 @@ export function registerDMHandlers(io: Server, socket: Socket, userId: string): 
           conversation.participants.map(String).filter((id) => id !== userId),
           {
             title: author?.displayName || author?.username || 'New message',
-            body: previewText(message.content),
+            body: previewText(String(messageData.content)),
             url: `/channels/@me/${conversation._id}`,
             tag: `dm:${conversation._id}`,
           }

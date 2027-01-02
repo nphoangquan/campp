@@ -146,7 +146,10 @@ export const useMessageStore = create<MessageState>((set, get) => ({
           ...s.messageCache,
           [channelId]: {
             ...existing,
-            messages: existing.messages.map((m) => (m._id === tempId ? realMessage : m)),
+            // after a reconnect the list may have the real one already
+            messages: existing.messages.some((m) => m._id === realMessage._id)
+              ? existing.messages.filter((m) => m._id !== tempId)
+              : existing.messages.map((m) => (m._id === tempId ? realMessage : m)),
           },
         },
       };

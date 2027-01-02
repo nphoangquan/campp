@@ -130,6 +130,7 @@ export const socketMessageSchema = z
       .default(''),
     replyTo: z.string().optional(),
     attachments: z.array(attachmentSchema).max(5, 'Up to 5 attachments').optional(),
+    nonce: z.string().max(64).optional(),
   })
   .refine(
     (m) => m.content.trim().length > 0 || (m.attachments?.length ?? 0) > 0,
@@ -145,6 +146,7 @@ export const dmMessageSchema = z
       .optional()
       .default(''),
     attachments: z.array(attachmentSchema).max(5, 'Up to 5 attachments').optional(),
+    nonce: z.string().max(64).optional(),
   })
   .refine(
     (m) => m.content.trim().length > 0 || (m.attachments?.length ?? 0) > 0,

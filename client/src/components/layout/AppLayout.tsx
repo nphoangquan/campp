@@ -226,7 +226,7 @@ export default function AppLayout() {
         const messages = msgStore.getMessagesForChannel(serverStore.currentChannel?._id);
         const isOwnMessage = message.authorId._id === authStore.user?._id;
         const tempMsg = messages.find((m) => m._id.startsWith('temp-'));
-        if (isOwnMessage && tempMsg) {
+        if (isOwnMessage && tempMsg && !messages.some((m) => m._id === message._id)) {
           useMessageStore.getState().replaceOptimisticMessage(tempMsg._id, message);
         } else {
           useMessageStore.getState().addMessage(message);
@@ -313,6 +313,8 @@ export default function AppLayout() {
 
     socket.on('dmReceived', (message: DirectMessage) => {
       const dmStore = useDMStore.getState();
+      // a repeated send comes round twice: don't count and ping it again
+      if (dmStore.conversations.some((c) => c.lastMessage?._id === message._id)) return;
       const sender = message.authorId;
       if (sender?._id && sender._id !== useAuthStore.getState().user?._id) {
         offerNotificationsRef.current(`${sender.displayName || 'Someone'} sent you a message.`);

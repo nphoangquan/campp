@@ -7,7 +7,7 @@ import CharCounter, { PLUS_MESSAGE_MAX, useMessageMax } from '../ui/CharCounter'
 import { offerPlusFor } from '../../utils/plus';
 import { threadApi } from '../../services/api/thread.api';
 import { messageApi } from '../../services/api/message.api';
-import { ask, getSocket, SOCKET_RECONNECTED_EVENT, stayInRoom } from '../../services/socket/socketService';
+import { askToSend, getSocket, SOCKET_RECONNECTED_EVENT, stayInRoom } from '../../services/socket/socketService';
 import { mergeLatest, PAGE } from '../../utils/mergeMessages';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useUIStore } from '../../stores/useUIStore';
@@ -197,13 +197,17 @@ export default function ThreadPanel({
     if (!content || sending || content.length > messageMax) return;
     setSending(true);
     atBottom.current = true;
-    ask('sendMessage', { channelId: threadId, content }, (res: { success: boolean; error?: string; plus?: string }) => {
-      setSending(false);
-      if (res.success) setInput('');
-      else if ((res as { tooFast?: boolean }).tooFast)
-        toast.warning('Easy there!', { id: 'too-fast', description: res.error });
-      else if (!offerPlusFor(res)) toast.error(res.error || "Couldn't send. Try again.");
-    });
+    askToSend(
+      'sendMessage',
+      { channelId: threadId, content },
+      (res: { success: boolean; error?: string; plus?: string }) => {
+        setSending(false);
+        if (res.success) setInput('');
+        else if ((res as { tooFast?: boolean }).tooFast)
+          toast.warning('Easy there!', { id: 'too-fast', description: res.error });
+        else if (!offerPlusFor(res)) toast.error(res.error || "Couldn't send. Try again.");
+      }
+    );
   };
 
   const loadEarlier = () => {

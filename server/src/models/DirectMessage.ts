@@ -15,6 +15,8 @@ export interface IDirectMessage extends Document {
   reactions: { emoji: string; users: mongoose.Types.ObjectId[] }[];
   editedAt: Date | null;
   deleted: boolean;
+  /** The sending app's own id for it, so a repeated send is saved once (utils/sendOnce.ts) */
+  nonce?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -57,6 +59,7 @@ const directMessageSchema = new Schema<IDirectMessage>(
     ],
     editedAt: { type: Date, default: null },
     deleted: { type: Boolean, default: false },
+    nonce: { type: String, select: false },
   },
   { timestamps: true }
 );
@@ -64,5 +67,9 @@ const directMessageSchema = new Schema<IDirectMessage>(
 directMessageSchema.index({ conversationId: 1, createdAt: -1 });
 directMessageSchema.index({ 'attachments.url': 1 }, { sparse: true });
 directMessageSchema.index({ conversationId: 1, _id: -1 });
+directMessageSchema.index(
+  { authorId: 1, nonce: 1 },
+  { unique: true, partialFilterExpression: { nonce: { $type: 'string' } } }
+);
 
 export const DirectMessage = mongoose.model<IDirectMessage>('DirectMessage', directMessageSchema);
