@@ -30,6 +30,7 @@ export default function FriendsPage({ onOpenDM, onBack }: Props) {
   const [sendingUsername, setSendingUsername] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const accepting = useRef(new Set<string>());
 
   const loadFriends = useCallback(async () => {
     try {
@@ -102,12 +103,17 @@ export default function FriendsPage({ onOpenDM, onBack }: Props) {
   };
 
   const handleAccept = async (targetId: string) => {
+    // the second half of a double press would fail and report an error
+    if (accepting.current.has(targetId)) return;
+    accepting.current.add(targetId);
     try {
       await friendApi.acceptRequest(targetId);
       toast.success('Friend request accepted');
-      loadFriends();
+      await loadFriends();
     } catch {
       toast.error("Couldn't accept the request. Try again.");
+    } finally {
+      accepting.current.delete(targetId);
     }
   };
 
@@ -194,7 +200,7 @@ export default function FriendsPage({ onOpenDM, onBack }: Props) {
           </span>
           <span className="block text-fg-3 text-[13px] truncate">{sub}</span>
         </span>
-        <span className="flex gap-1.5 shrink-0">{children}</span>
+        <span className="flex items-center gap-1.5 shrink-0">{children}</span>
       </li>
     );
   };
